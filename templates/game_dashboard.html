@@ -28,7 +28,10 @@ body.vx-low-power #dangerPulse.on{animation:none!important;box-shadow:inset 0 0 
 @media(max-width:380px){ .t-timers .t-pill{font-size:18px;padding:4px 7px} }
 
 /* â”€â”€ Map overlays (absolute inside map-wrap) â”€â”€ */
-.map-wrap{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
+.map-wrap{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+#map.vx-tilt{transform:perspective(1200px) rotateX(12deg) scale(1.09);transform-origin:center center}
+#btnTilt{bottom:165px;right:8px;width:44px;height:44px;font-size:12px;background:rgba(20,20,26,.94);color:#fff;border:1px solid var(--border)}
+#btnTilt[aria-pressed=true]{border-color:#fbbf24;color:#fbbf24}
 
 /* Headstart */
 #hsOverlay{position:absolute;inset:0;z-index:400;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px}
@@ -378,8 +381,9 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
     {% endif %}
     <div id="itemBar"></div>
     {% if me.role == 'runner' %}<div id="trackBadge"><i class="fas fa-crosshairs"></i> Tracker op jou! Hunters zien je live nog <span id="trackLeft">90</span>s</div>{% endif %}
+    <button class="mab" id="btnFit" onclick="fitBoth()" title="Kaart resetten" aria-label="Kaart resetten"><i class="fas fa-crosshairs"></i></button>
+    <button class="mab" id="btnTilt" onclick="toggleMapTilt()" title="Satellietfoto kantelen (geen 3D-terrein)" aria-label="Satellietfoto kantelen" aria-pressed="false">2.5D</button>
     {% if me.role == 'hunter' %}
-    <button class="mab" id="btnFit" onclick="fitBoth()" title="{{ 'Jij en de dichtstbijzijnde runner in beeld' if me.role=='hunter' else 'Kaart op jou centreren' }}"><i class="fas fa-expand"></i></button>
     <button class="mab" id="btnCatch" onclick="catchAction()" title="Vangen"><i class="fas fa-circle-notch" id="catchIcon"></i><span class="mab-label" id="catchLabel" style="display:none"></span></button>
     {% endif %}
     <div id="soundHint" onclick="VXSound.unlock()"><i class="fas fa-volume-high"></i> Tik ergens om het geluid aan te zetten</div>
@@ -746,7 +750,7 @@ let notifTimer = null;
 let endScreenShown = false;
 let nearestNextAt = 0, nearestLast = null;
 let offlineRemaining = 0;
-let hunterTargetUntil = 0, hunterTargetName = '';
+let hunterTargetUntil = 0, hunterTargetName = '', mapTargetId=null, mapTilted=false;
 let hunterTargetDuration = 0;
 let classCooldown = 0;
 let countdownTimer = null;
@@ -957,7 +961,9 @@ function initMap() {
     if (e.originalEvent) { mapManuallyMoved = true; lastUserMoveAt = Date.now(); }
   });
   // Long-press to re-center
-  map.on('contextmenu', () => { mapManuallyMoved = false; showToast('Kaart wordt opnieuw ingezoomd', 'info', 2000); });
+  map.on('contextmenu', fitBoth);
+  map.getContainer().addEventListener('pointerdown', () => {if(mapTilted)setMapTilt(false);}, {capture:true});
+  map.getContainer().addEventListener('wheel', () => {if(mapTilted)setMapTilt(false);}, {capture:true,passive:true});
   startGPS();
 }
 
@@ -1552,9 +1558,6 @@ function onGPS(pos) {
       fitMeAndNearest(false);
     } else if (!mapManuallyMoved) {
       map.setView([lat,lon], map.getZoom(), {animate: true});
-    } else if (!map.getBounds().contains([lat,lon]) && Date.now() - lastUserMoveAt > 30000) {
-      mapManuallyMoved = false;
-      map.setView([lat,lon], Math.max(map.getZoom(), 16), {animate: true});
     }
   }
 
@@ -1729,6 +1732,11 @@ function pollState() {
       offUsesLeft = d.offline_uses_left;
       targetCooldown = d.hunter_target_cooldown || 0;
       classCooldown = Number(d.class_cooldown || 0);
+      if(MY_ROLE==='hunter'){
+        const target=d.hunter_active_target?.runner_id ?? null;
+        if(target!==mapTargetId){mapTargetId=target;mapManuallyMoved=false;}
+        if(!target){hunterTargetUntil=0;hunterTargetEndsAt=0;}
+      }
       if (MY_ROLE === 'hunter' && d.hunter_active_target) {
         hunterTargetUntil = hunterTargetEndsAt > 0
           ? Math.max(0, Math.ceil((hunterTargetEndsAt - Date.now()) / 1000))
@@ -1797,65 +1805,73 @@ function checkNewRunnerSpots(players) {
   runnerSlots = now;
 }
 // â”€â”€ Markers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+function locationAge(record){
+  const t=record?.observed_at ? parseServerTime(record.observed_at) : NaN;
+  if(!Number.isFinite(t)||t<=0)return 'Onbekende leeftijd';
+  const sec=Math.max(0,Math.floor((Date.now()-t)/1000));
+  return sec<60 ? sec+' s geleden' : Math.floor(sec/60)+' min geleden';
+}
 function updateMarkers(players) {
-  const visibleRunners = [];
-  players.forEach(p => {
-    if (p.id === MY_ID) return;
-    if (MY_ROLE === 'hunter' && p.role === 'runner') {
-      if (p.lat && headstartOver && !p.is_caught && !p.is_offline && !p.is_paused) {
-        if (!runnerMarkers[p.id]) {
-          runnerMarkers[p.id] = L.marker([p.lat, p.lon], {icon: mkRoleIcon('runner', p.codename, false, p.persona && p.persona.image)})
-            .addTo(map).on('click', () => { runnerStore[p.id] = p; openActionModal(p.id); });
-        } else {
-          runnerMarkers[p.id].setLatLng([p.lat, p.lon]);
-        }
-        visibleRunners.push([p.lat, p.lon]);
-        if (p.alt) {
-          if (!decoyMarkers[p.id]) decoyMarkers[p.id] = L.marker([p.alt.lat, p.alt.lon], {icon: mkIcon('#10b981', p.codename, false, p.persona && p.persona.image)})
-            .addTo(map).on('click', () => { runnerStore[p.id] = p; openActionModal(p.id); });
-          else decoyMarkers[p.id].setLatLng([p.alt.lat, p.alt.lon]);
-        }
-      } else if (runnerMarkers[p.id]) {
-        if (p.is_caught) {
-          runnerMarkers[p.id].setIcon(mkRoleIcon('caught', p.codename + ' x', false, null));
-        } else if (!p.lat || p.is_offline || !headstartOver) {
-          map.removeLayer(runnerMarkers[p.id]); delete runnerMarkers[p.id];
-        }
-      }
+  if(!map || MY_ROLE!=='hunter')return;
+  const visibleRunners=[], keep=new Set(), keepDecoy=new Set();
+  for(const p of players||[]){
+    if(p.role!=='runner'||p.id===MY_ID||p.is_caught||!headstartOver||(mapTargetId!==null&&p.id!==mapTargetId))continue;
+    const record=p.last_visible || (Number.isFinite(p.lat)&&Number.isFinite(p.lon)?{lat:p.lat,lon:p.lon,observed_at:p.location_observed_at,alt:p.alt}:null);
+    if(!record||!Number.isFinite(record.lat)||!Number.isFinite(record.lon))continue;
+    const age=locationAge(record), stale=p.is_offline||p.is_paused||!p.location_live||p.gps_age>30;
+    runnerStore[p.id]=p;
+    const markerName=escHtml(p.codename)+' · '+age;
+    const icon=mkRoleIcon('runner',markerName,false,p.persona&&p.persona.image);
+    if(!runnerMarkers[p.id]){
+      runnerMarkers[p.id]=L.marker([record.lat,record.lon],{icon,opacity:stale ? .72 : 1})
+        .addTo(map).on('click',()=>openActionModal(p.id));
+    }else{
+      runnerMarkers[p.id].setLatLng([record.lat,record.lon]).setIcon(icon).setOpacity(stale ? .72 : 1);
     }
-  });
-  Object.keys(decoyMarkers).forEach(id => {
-    const p = players.find(x => String(x.id) === String(id));
-    if (!p || !p.alt || p.is_caught) { map.removeLayer(decoyMarkers[id]); delete decoyMarkers[id]; }
-  });
-  seenRunners = visibleRunners;
-  if (MY_ROLE === 'hunter') fitMeAndNearest(false);
+    keep.add(String(p.id));visibleRunners.push([record.lat,record.lon]);
+    if(record.alt){
+      keepDecoy.add(String(p.id));visibleRunners.push([record.alt.lat,record.alt.lon]);
+      if(!decoyMarkers[p.id])decoyMarkers[p.id]=L.marker([record.alt.lat,record.alt.lon],
+        {icon:mkIcon('#10b981',markerName,false,p.persona&&p.persona.image),opacity:stale ? .72 : 1})
+        .addTo(map).on('click',()=>openActionModal(p.id));
+      else decoyMarkers[p.id].setLatLng([record.alt.lat,record.alt.lon]).setOpacity(stale ? .72 : 1);
+    }
+  }
+  for(const id of Object.keys(runnerMarkers))if(!keep.has(id)){map.removeLayer(runnerMarkers[id]);delete runnerMarkers[id];}
+  for(const id of Object.keys(decoyMarkers))if(!keepDecoy.has(id)){map.removeLayer(decoyMarkers[id]);delete decoyMarkers[id];}
+  seenRunners=visibleRunners;fitMeAndNearest(false);
 }
-// Hunter: always keep yourself AND the nearest runner on one screen (until you move the map yourself).
-let seenRunners = [];
+let seenRunners=[];
+function setMapTilt(on){
+  mapTilted=!!on;
+  document.getElementById('map').classList.toggle('vx-tilt',mapTilted);
+  document.getElementById('btnTilt').setAttribute('aria-pressed',String(mapTilted));
+}
+function toggleMapTilt(){
+  if(!map)return;
+  setMapTilt(!mapTilted);mapManuallyMoved=false;
+  if(MY_ROLE==='hunter')fitMeAndNearest(true);
+  else if(myMarker)map.setView(myMarker.getLatLng(),17,{animate:false});
+}
 function fitBoth() {
+  setMapTilt(false);mapManuallyMoved=false;
   if (MY_ROLE === 'hunter') fitMeAndNearest(true);
-  else if (myMarker) { mapManuallyMoved = false; map.setView(myMarker.getLatLng(), Math.max(map.getZoom(), 17), {animate: true}); }
+  else if (myMarker) map.setView(myMarker.getLatLng(),17,{animate:false});
+  else if(PLAYFIELD?.points?.length)map.fitBounds(PLAYFIELD.points.map(p=>[p.lat,p.lng]),{padding:[35,35]});
 }
-function nearestSeenRunner() {
-  if (!myMarker || !seenRunners.length) return null;
-  const me = myMarker.getLatLng();
-  let best = null, bd = Infinity;
-  seenRunners.forEach(r => { const d = me.distanceTo(L.latLng(r[0], r[1])); if (d < bd) { bd = d; best = r; } });
-  return best;
-}
+function nearestSeenRunner(){return seenRunners.length?seenRunners[0]:null;}
 function fitMeAndNearest(force) {
-  if (typeof map === 'undefined' || !map || !myMarker) return;
-  if (force) mapManuallyMoved = false;
-  if (mapManuallyMoved) return;
-  const near = nearestSeenRunner();
-  if (!near) { if (force) map.setView(myMarker.getLatLng(), Math.max(map.getZoom(), 17), {animate: true}); return; }
-  const b = L.latLngBounds([myMarker.getLatLng(), L.latLng(near[0], near[1])]);
-  const view = map.getBounds().pad(-0.12);                           // both inside with some margin?
-  const bothIn = view.contains(b.getSouthWest()) && view.contains(b.getNorthEast());
-  const target = map.getBoundsZoom(b.pad(0.35), false, L.point(30, 110));
-  const wellFitted = bothIn && map.getZoom() - target <= 1;          // not zoomed out way too far
-  if (force || !wellFitted) map.fitBounds(b, {paddingTopLeft: [40, 110], paddingBottomRight: [40, 90], maxZoom: 19, animate: !document.documentElement.classList.contains('calm')});
+  if (!map || !myMarker) return;
+  if(force)mapManuallyMoved=false;
+  if(mapManuallyMoved)return;
+  if(!seenRunners.length){if(force)map.setView(myMarker.getLatLng(),17,{animate:false});return;}
+  const b=L.latLngBounds([myMarker.getLatLng(),...seenRunners.map(r=>L.latLng(r[0],r[1]))]);
+  const pad=map.getSize().x<420?25:40;
+  const top=zonePending?150:90, bottom=mapTilted?100:75;
+  const view=map.getBounds().pad(-.10);
+  const target=Math.min(19,map.getBoundsZoom(b,false,L.point(pad*2,top+bottom)));
+  if(force||!view.contains(b)||Math.abs(map.getZoom()-target)>1)
+    map.fitBounds(b,{paddingTopLeft:[pad,top],paddingBottomRight:[pad,bottom],maxZoom:19,animate:false});
 }
 
 // â”€â”€ Runner panel (hunter) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -1884,9 +1900,9 @@ function buildRunnerPanel(players) {
     const offlineStr = r.is_offline ? `<span class="rc-off"><i class="fas fa-eye-slash"></i> Offline <b class="offline-countdown" data-until="${offlineUntil}">${fmtMM(offlineSec)}</b></span>` : '';
     runnerStore[r.id] = r;  // store by id for safe onclick
     return `<div class="rcard ${cls}" onclick="openActionModal(${r.id})"> 
-      <div class="rc-name">${statusIcon} ${r.codename || r.username}</div>
+      <div class="rc-name">${statusIcon} ${escHtml(r.codename || r.username)}</div>
       <div class="rc-info">
-        ${r.real_revealed ? `<span style="color:var(--text2)">(${r.username})</span><br>` : ''}
+        ${r.real_revealed ? `<span style="color:var(--text2)">(${escHtml(r.username)})</span><br>` : ''}
         ${r.is_caught ? '<span style="color:var(--danger)">Gepakt</span><br>' : ''}
         ${offlineStr}
         ${r.is_paused ? '<span style="color:var(--hunter)">Gepauzeerd</span><br>' : ''}
@@ -1894,7 +1910,7 @@ function buildRunnerPanel(players) {
         ${r.tracked_left > 0 ? `<span style="color:#fca5a5"><i class="fas fa-crosshairs"></i> Tracker live ${r.tracked_left}s</span><br>` : ''}
         ${r.location_delayed ? '<span style="color:#5eead4"><i class="fas fa-house-chimney"></i> Locatie komt later</span><br>' : ''}
         <span style="color:var(--warn)">${fmtPts(r.points||0)}pt</span>
-        ${r.last_seen ? ` · ${new Date(r.last_seen).toLocaleTimeString('nl',{hour:'2-digit',minute:'2-digit'})}` : ''}
+        ${r.last_visible ? `<br>Locatie: ${locationAge(r.last_visible)}` : '<br>Nog geen vrijgegeven locatie'}
       </div>
     </div>`;
   }).join('');
@@ -1987,6 +2003,7 @@ function doTarget() {
         hunterTargetUntil = Math.max(0, Math.ceil((hunterTargetEndsAt - Date.now()) / 1000));
         hunterTargetDuration = d.target.duration || hunterTargetUntil || 300;
         hunterTargetName = d.target.runner_codename || runnerName || 'runner';
+        mapTargetId=runnerId;mapManuallyMoved=false;updateMarkers(lastStatePlayers);
         targetCooldown = Number(d.target_cooldown || 0);
         renderHunterTargetInfo();
       }
@@ -2851,7 +2868,8 @@ function connectWS() {
           });
           showToast('JIJ BENT GETARGET! Offline geblokkeerd.', 'error', 8000);
           setTimeout(pollState, 300);
-        } else if (MY_ROLE === 'hunter') {
+        } else if (MY_ROLE === 'hunter' && d.hunter_id===MY_ID) {
+          mapTargetId=d.runner_id;mapManuallyMoved=false;updateMarkers(lastStatePlayers);
           hunterTargetEndsAt = d.expires_at ? parseServerTime(d.expires_at) : Date.now() + ((d.duration || d.expires_in || 300) * 1000);
           hunterTargetUntil = Math.max(0, Math.ceil((hunterTargetEndsAt - Date.now()) / 1000));
           hunterTargetDuration = d.duration || hunterTargetUntil || 300;
@@ -3038,7 +3056,7 @@ setInterval(()=>{
   if (hunterTargetUntil > 0) {
     renderHunterTargetInfo();
   } else if (hunterTargetEndsAt > 0) {
-    hunterTargetEndsAt = 0;
+    hunterTargetEndsAt = 0;mapTargetId=null;mapManuallyMoved=false;updateMarkers(lastStatePlayers);pollState();
     VXSound.play('target_end');
     renderHunterTargetInfo();
   }

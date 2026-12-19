@@ -12,7 +12,15 @@ Werkbranch: `release/christmas-2026`, draft PR #32. Main en productie blijven on
 - [ ] Fysieke iPhone/Android-test, gesproken waarschuwingen en herstelscenario; echte spoorzone op staging.
 
 ## Volgende fasen
-- [ ] Fase 2: alle laatst vrijgegeven runnerposities bewaren, leeftijd, targetfocus, kaartreset voor beide rollen; satelliet blijft uitgangspunt.
+## Fase 2 – satellietkaart
+- [x] Laatst daadwerkelijk vrijgegeven positie op server bewaren, met GPS-leeftijd (ook offline/pauze/herladen). Geen actuele verborgen positie; lokaas, tracker, glitch en headstart gerespecteerd.
+- [x] WebSocket locatie-events bevatten uitsluitend gebruikers-id, geen ruwe coördinaten; state-API autoriseert zicht.
+- [x] Hunter auto-fit alle zichtbare runners plus zichzelf, eigen target filtert de kaart en fit; handmatig zoomen/pannen blijft tot reset of targetwisseling.
+- [x] Reset voor beide rollen; lichte optionele 2.5D-perspectiefkanteling van echte satellietbeelden, geen 3D-terrein/gebouwen. Interactie of reset brengt kaart terug naar 2D.
+- [x] 33 gerichte regressietests geslaagd (hunter-map, catch/items/shelters, life bar, christmas).
+- [ ] Visueel testen op smalle schermen (3 runners, 2 hunters, eigen targets, offline, kaartkanteling en reset).
+
+## Resterende fasen
 - [ ] Fase 3: GPS-resume + verzending bij acties, kritieke alarmen, realistische browserbeperkingen, Web Push beoordelen.
 - [ ] Fase 4: originele stoere cartoon-kerstbeelden (10–12 jaar), kerstige lootboxen/power-ups/missies en geluiden; performant.
 - [ ] Fase 5: volledige regressie, test-/deploy-/rollbackplan, expliciete go/no-go. Deadline voor 28 december 2026.

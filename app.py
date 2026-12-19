@@ -1155,7 +1155,7 @@ def _pause_state_key(game_id):
     return f'pause_state:{game_id}'
 
 _GAME_STATE_PREFIXES = ('playfield', 'game_extras', 'game_lootboxes', 'game_classes', 'game_effects', 'runner_location_snapshots',
-                        'game_end_result', 'zone_state', 'pause_state', 'missions', 'zone_shrink')
+                        'game_end_result', 'zone_state', 'pause_state', 'missions', 'zone_shrink', 'hunter_visible')
 
 def game_state_keys(game_id):
     return [f'{p}:{game_id}' for p in _GAME_STATE_PREFIXES]
@@ -1591,7 +1591,7 @@ def get_runner_snapshot(game, player):
     if player.last_lat is None or player.last_lon is None:
         return None
     if game.live_tracking:
-        return {'lat': player.last_lat, 'lon': player.last_lon, 'live': True, 'slot': None}
+        return {'lat': player.last_lat, 'lon': player.last_lon, 'live': True, 'slot': None, 'observed_at': utc_iso(player.last_gps_at or player.last_seen)}
     interval = int(game.hunter_interval_sec or 0)
     if interval <= 0:
         interval = 600
@@ -1613,7 +1613,7 @@ def get_runner_snapshot(game, player):
                 if current.get('lat') is None:
                     return None
                 return {'lat': current['lat'], 'lon': current['lon'], 'live': False, 'slot': current.get('slot'),
-                        'delayed_until': float(pend['at'])}
+                        'delayed_until': float(pend['at']), 'observed_at': current.get('observed_at') or current.get('captured_at')}
             delayed_slot = slot
         elif current.get('slot') != slot:
             at = _shelter_delay(game, player, slot, interval, current)
@@ -1624,17 +1624,18 @@ def get_runner_snapshot(game, player):
                 if current.get('lat') is None:
                     return None
                 return {'lat': current['lat'], 'lon': current['lon'], 'live': False, 'slot': current.get('slot'),
-                        'delayed_until': at}
+                        'delayed_until': at, 'observed_at': current.get('observed_at') or current.get('captured_at')}
         current = {
             'slot': slot,
             'lat': player.last_lat,
             'lon': player.last_lon,
-            'captured_at': datetime.utcnow().isoformat(),
+            'captured_at': utc_iso(datetime.utcnow()),
+            'observed_at': utc_iso(player.last_gps_at or player.last_seen),
             'delayed_slot': delayed_slot,
         }
         snapshots[key] = current
         SiteSetting.set(_runner_snapshot_key(game.id), json.dumps(snapshots))
-    return {'lat': current['lat'], 'lon': current['lon'], 'live': False, 'slot': slot}
+    return {'lat': current['lat'], 'lon': current['lon'], 'live': False, 'slot': slot, 'observed_at': current.get('observed_at') or current.get('captured_at')}
 
 def runner_location_view(game, me):
     """Runner: when do the hunters get my location next, and what spot do they see right now?"""
@@ -4377,9 +4378,6 @@ def api_state(code):
     if me.role == 'hunter':
         ht = (Target.query.filter_by(game_id=game.id, hunter_id=current_user.id, is_active=True)
               .order_by(Target.activated_at.desc()).first())
-        if not ht:
-            ht = (Target.query.filter_by(game_id=game.id, is_active=True)
-                  .order_by(Target.activated_at.desc()).first())
         if ht and ht.expires_at and now < ht.expires_at:
             runner_gp = GamePlayer.query.filter_by(game_id=game.id, user_id=ht.runner_id).first()
             hunter_active_target = {
@@ -4403,22 +4401,25 @@ def api_state(code):
                 hub.broadcast(code, 'runner_online', {
                     'user_id': op.user_id,
                     'codename': op.codename,
-                    'lat': op.last_lat,
-                    'lon': op.last_lon,
                     'forced': True,
                 })
                 if op.last_lat is not None and op.last_lon is not None:
                     hub.broadcast(code, 'runner_location', {
                         'user_id': op.user_id,
-                        'lat': op.last_lat,
-                        'lon': op.last_lon,
-                        'acc': op.last_accuracy,
                         'forced_online': True,
                     })
 
     effects = get_game_effects(game)
     players = []
     pause_active = bool(pause_state.get('active'))
+    visible_key = f'hunter_visible:{game.id}'
+    try:
+        released = json.loads(SiteSetting.get(visible_key, '{}') or '{}') if me.role == 'hunter' else {}
+    except (ValueError, TypeError):
+        released = {}
+    if not isinstance(released, dict):
+        released = {}
+    previous_released = dict(released)
     for p in game.players:
         pd = {
             'id': p.user_id,
@@ -4451,6 +4452,7 @@ def api_state(code):
                 pd['lat'] = snap['lat']; pd['lon'] = snap['lon']
                 pd['location_live'] = bool(snap.get('live'))
                 pd['location_slot'] = snap.get('slot')
+                pd['location_observed_at'] = snap.get('observed_at')
                 if snap.get('delayed_until'):
                     pd['location_delayed'] = True                    # sits in a schuilkelder: the update comes later
             glitch_until = float(effects.get('glitches', {}).get(str(p.user_id), 0) or 0)
@@ -4462,6 +4464,7 @@ def api_state(code):
                 pd['lat'], pd['lon'] = p.last_lat, p.last_lon
                 pd['location_live'] = True
                 pd['tracked_left'] = tracked
+                pd['location_observed_at'] = utc_iso(p.last_gps_at or p.last_seen)
                 pd.pop('glitched', None); pd.pop('location_delayed', None)
             decoy = (effects.get('decoys') or {}).get(str(p.user_id))
             if decoy and not tracked and float(decoy.get('until') or 0) > _now_ts() and 'lat' in pd:
@@ -4479,14 +4482,24 @@ def api_state(code):
             pd['distance_to'] = round(haversine(me.last_lat, me.last_lon,
                                                  p.last_lat, p.last_lon))
 
-        # Hacker: give fake coordinates if active
-        if (me.role == 'hunter' and p.role == 'runner'
-                and p.hacker_active and p.hacker_until
-                and datetime.utcnow() < p.hacker_until and p.last_lat):
-            pd['lat'] = p.last_lat + random.uniform(-0.005, 0.005)
-            pd['lon'] = p.last_lon + random.uniform(-0.005, 0.005)
-
+        # Always store only the position(s) already authorised for hunters, including
+        # active game effects. Never materialise a new position during offline/pause.
+        if me.role == 'hunter' and p.role == 'runner' and game.is_headstart_over:
+            key = str(p.user_id)
+            if 'lat' in pd and 'lon' in pd:
+                if p.hacker_active and p.hacker_until and now < p.hacker_until:
+                    pd['lat'], pd['lon'] = _destination_point(pd['lat'], pd['lon'], 250, (p.user_id*83)%360)
+                    pd.pop('alt', None)
+                observed = pd.get('location_observed_at') or utc_iso(p.last_gps_at or p.last_seen or now)
+                record = {'lat': pd['lat'], 'lon': pd['lon'], 'observed_at': observed}
+                if pd.get('alt'):
+                    record['alt'] = pd['alt']
+                released[key] = record
+            if key in released and not p.is_caught:
+                pd['last_visible'] = released[key]
         players.append(pd)
+    if me.role == 'hunter' and released != previous_released:
+        SiteSetting.set(visible_key, json.dumps(released))
 
     nearest_hunter = None
     if me.role == 'runner' and me.last_lat:
@@ -4761,10 +4774,10 @@ def api_location(code):
 
     if me.role == 'runner' and not me.is_caught and not me.is_offline and not me.is_paused:
         hub.broadcast(code, 'runner_location',
-                      {'user_id': current_user.id, 'lat': lat, 'lon': lon, 'acc': acc})
+                      {'user_id': current_user.id})
     elif me.role == 'hunter' and not me.is_caught:
         hub.broadcast(code, 'hunter_location',
-                      {'user_id': current_user.id, 'lat': lat, 'lon': lon})
+                      {'user_id': current_user.id})
     nearest_hunter = None
     if me.role == 'runner' and not me.is_caught:
         dists = [haversine(lat, lon, p.last_lat, p.last_lon)
