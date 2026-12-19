@@ -73,3 +73,4 @@ Oorspronkelijke werkbranch: `release/christmas-2026`, PR #32 gemerged op verzoek
 - [x] Versiegebonden cache, zachtere muziek en ambience, custom uploads blijven leidend. Admin kan de ingebouwde clips testen; live wisselen van thema in de wizard stopt oude tracks en ververst ook audio.
 - [x] 46 gerichte regressietests geslaagd.
 - [ ] Fysieke audioacceptatie (iPhone/Android), inclusief volume, stille modus en muziek-/geluidswissel; live productie niet gewijzigd.
+- [x] Definitieve integratiecontrole: alle **166 Python-tests** geslaagd en Node GPS lifecycle-test geslaagd. JavaScript-syntax gecontroleerd; volledige grafische browseracceptatie kon niet worden uitgevoerd doordat Chromium niet geïnstalleerd is. De server-/template-/asset-/theme-API-tests zijn groen.
