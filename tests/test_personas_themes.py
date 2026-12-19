@@ -123,7 +123,7 @@ def test_picture_slots_for_field_modes_colours_and_theme_cards(appmodule, client
         assert r.get_json().get("success"), key
     assert client.post("/admin/images/img_unknown", data={}).status_code == 404
     html = client.get("/new_game").get_data(as_text=True)
-    assert 'class="pf-ico"' in html and "img_pfcolor" not in html
+    assert 'class="pf-ico"' in html and 'data-vx-img="img_pfcolor_storm"' in html
 
 
 def test_halloween_has_five_of_each_group_and_pasting_lists_works(appmodule, client):

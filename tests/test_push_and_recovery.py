@@ -96,7 +96,7 @@ def test_new_game_preview_javascript(appmodule,client,tmp_path):
         subprocess.run(['node','--check',str(path)],check=True,capture_output=True)
     # Exercise the actual rendered preview function, not merely its syntax.
     html=response.get_data(as_text=True)
-    js=re.search(r'(const THEME_PREVIEWS=.*?)(?=function selTheme)',html,re.S).group(1)
+    js=re.search(r"(const THEME_PREVIEWS=.*?)(?=document.addEventListener\('DOMContentLoaded',previewSelectedTheme\))",html,re.S).group(1)
     mock=r"""
 const assert=require('node:assert/strict');
 const entries=Object.entries(THEME_PREVIEWS);
@@ -105,14 +105,16 @@ const [classicId,classic]=entries.find(([,p])=>p.slug==='klassiek');
 let selected=christmasId;
 const icon={style:{}}, picture={className:'ph',style:{},dataset:{vxPicture:'img_role_hunter'},querySelectorAll:()=>[icon]};
 picture.classList={contains:c=>picture.className===c};
-const bg={style:{}},status={textContent:''},vars={};
-const root={dataset:{},style:{setProperty:(k,v)=>vars[k]=v}};
-global.document={documentElement:root,querySelector:s=>s==='.site-bg'?bg:{value:selected},getElementById:()=>status,querySelectorAll:()=>[picture]};
+const bg={style:{}},status={textContent:''},vars={},select={get value(){return selected;}}, nodes={soundThemeSelect:select,themePreviewStatus:status};
+const root={dataset:{},style:{setProperty:(k,v)=>vars[k]=v,removeProperty:k=>delete vars[k]}};
+global.window={};global.localStorage={getItem:()=>null};
+global.document={documentElement:root,head:{append:n=>nodes[n.id]=n},createElement:()=>({removeAttribute:()=>{}}),
+querySelector:s=>s==='.site-bg'?bg:null,getElementById:id=>nodes[id]||null,querySelectorAll:s=>s==='[data-vx-picture]'?[picture]:[]};
 global.applyTheme=()=>{};
 previewSelectedTheme();
 assert.equal(root.dataset.skin,'christmas');
 assert.equal(vars['--accent'],christmas.accent);
-assert.match(bg.style.backgroundImage,/vx-christmas-bg/);
+assert.match(bg.style.backgroundImage,/vx-christmas-town/);
 assert.match(picture.style.backgroundImage,/hunter.webp/);
 assert.equal(picture.className,'bg');
 assert.equal(icon.style.display,'none');

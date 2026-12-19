@@ -67,7 +67,8 @@
   <div class="stats">
     <div class="stat-chip"><i class="fas fa-users" style="color:var(--accent)"></i><b>{{ total_users }}</b> spelers</div>
     <div class="stat-chip"><i class="fas fa-flag-checkered" style="color:var(--accent)"></i><b>{{ total_games }}</b> spellen gespeeld</div>
-    <div class="stat-chip hw-only"><i class="fas fa-ghost" style="color:var(--accent)"></i> Halloween-modus aan</div>
+    {% if site_theme_slug == 'halloween' %}<div class="stat-chip"><i class="fas fa-ghost" style="color:var(--accent)"></i> Halloween-modus aan</div>
+    {% elif site_skin == 'christmas' %}<div class="stat-chip"><i class="fas fa-snowflake" style="color:var(--accent)"></i> Kerstmodus aan</div>{% endif %}
   </div>
 </div>
 

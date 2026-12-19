@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="nl" data-theme="dark" data-skin="{{ page_skin or site_skin or 'classic' }}">
+<html lang="nl" data-theme="dark" data-skin="{{ page_skin or site_skin or 'classic' }}" data-theme-slug="{{ site_theme_slug }}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -11,7 +11,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <script src="/static/js/vxperm.js?v=christmas26-v4"></script>
 <script src="/static/js/vxtracking.js?v=christmas26-v4"></script>
-<script src="/static/js/vxsound.js?v=christmas26-v4"></script>
+<script src="/static/js/vxsound.js?v=christmas26-v7"></script>
 <link rel="icon" type="image/png" href="/static/img/icon-192.png">
 <link rel="apple-touch-icon" href="/static/img/icon-192.png">
 <title>{% block title %}{{ site_name }}{% endblock %}</title>
@@ -67,7 +67,7 @@ img{max-width:100%;display:block}
 button{font-family:inherit}
 
 /* BG */
-.site-bg{position:fixed;inset:0;z-index:-1;
+.site-bg{position:fixed;inset:0;z-index:-1;overflow:hidden;
   {% if site_bg %}background:url('/backgrounds/{{ site_bg }}') center/cover no-repeat;
   {% else %}background:radial-gradient(ellipse 120% 60% at 70% -10%,{{ site_accent or '#e11d48' }}1a,transparent 60%),var(--bg);{% endif %}}
 .site-bg::after{content:'';position:absolute;inset:0;background:rgba(10,10,15,var(--vx-bg-overlay,{{ site_bg_overlay if site_bg else 0 }}))}
@@ -214,6 +214,15 @@ input:checked+.slider::before{transform:translateX(20px)}
 .role-pick.sel-hunter,.role-pick.selected-hunter{border-color:var(--danger);background:rgba(239,68,68,.07)}
 .role-pick.sel-runner,.role-pick.selected-runner{border-color:var(--danger);background:rgba(239,68,68,.07)}
 .role-icon{font-size:38px;margin-bottom:10px}
+.role-pick.has-art{position:relative;overflow:hidden;min-height:188px;display:flex;flex-direction:column;justify-content:flex-end;text-align:left;background-size:cover!important;background-position:center 30%!important;color:white;padding:13px}
+.role-pick.has-art .role-name,.role-pick.has-art .role-desc{color:#fff!important;text-shadow:0 1px 5px #000}
+.role-pick.selected-hunter,.role-option:has(input:checked) .role-pick.hunter-art{border-color:var(--hunter);box-shadow:0 0 0 2px var(--hunter)}
+.role-pick.selected-runner,.role-option:has(input:checked) .role-pick.runner-art{border-color:var(--runner);box-shadow:0 0 0 2px var(--runner)}
+.role-option{min-width:0;cursor:pointer;position:relative}
+.role-option input{position:absolute;opacity:0}
+.role-option:focus-within .role-pick{outline:2px solid var(--accent)}
+.role-art-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+
 .role-name{font-family:var(--hfont);font-size:18px;font-weight:700;margin-bottom:5px}
 
 /* FOOTER */
@@ -413,7 +422,7 @@ html[data-skin="halloween"] .hw-hide{display:none}
   </div>
 
   <div class="nav-right">
-    <button class="icon-btn" onclick="toggleTheme()" title="Thema"><i id="themeIcon" class="fas fa-moon"></i></button>
+    <button class="icon-btn" onclick="toggleTheme()" title="Licht/donker"><i id="themeIcon" class="fas fa-moon"></i></button>
     {% if current_user.is_authenticated %}
     <div class="user-menu">
       <button class="avatar" aria-haspopup="true">{{ current_user.avatar_letter }}</button>
@@ -546,6 +555,9 @@ function toggleTheme(){const t=document.documentElement.getAttribute('data-theme
 // Scary skin is always dark; light mode would wash it out.
 function applyTheme(t){ if(['halloween','christmas'].includes(document.documentElement.getAttribute('data-skin'))) t='dark'; document.documentElement.setAttribute('data-theme',t);document.getElementById('themeIcon').className=t==='dark'?'fas fa-moon':'fas fa-sun'}
 applyTheme(localStorage.getItem('vf_theme')||'dark');
+// Safari can restore a previous home page from its back/forward cache despite a
+// new global theme. Revalidate it when navigating back, without resetting wizard forms.
+{% if request.endpoint == 'index' %}window.addEventListener('pageshow', event=>{if(event.persisted)location.reload()});{% endif %}
 
 // Mobile nav
 function toggleMobile(){document.getElementById('mobileMenu').classList.toggle('open')}
@@ -596,7 +608,8 @@ function fmtDist(m){return m>=1000?`${(m/1000).toFixed(1)}km`:`${Math.round(m)}m
   };
   window.vxSetupSound = function(){
     VXSound.unlock();
-    VXSound.init({hint: false}).then(() => { VXSound.play('hunter_near'); });
+    const currentTheme = VXSound.theme();
+    VXSound.init(currentTheme ? {theme: currentTheme, hint: false} : {hint: false}).then(() => { VXSound.play('hunter_near'); });
     markStep('stepSnd', true); $('sndTxt').textContent = 'Hoor je iets? Dan staat het goed.';
     $('btnSnd').textContent = 'Nog een keer';
   };
@@ -638,14 +651,14 @@ function fmtDist(m){return m>=1000?`${(m/1000).toFixed(1)}km`:`${Math.round(m)}m
   document.addEventListener('vx:mute',paint); paint();
   {% if request.endpoint not in ('lobby','game_dashboard') and not (request.endpoint or '').startswith('admin') %}
   VXSound.startMusic();           // background music; the lobby and the game have their own sounds
-  VXSound.init({});
+  {% if request.endpoint != 'new_game' %}VXSound.init({% if sound_theme is defined %}{theme: {{ sound_theme|tojson }}}{% else %}{}{% endif %});{% endif %}
   {% endif %}
 })();
 </script>
 {% set fx_map = {'halloween': ['🦇','🦇','👻','🕸️'], 'kerst': ['❄','❄','❅','❆'], 'sinterklaas': ['🍪','❄','🎁'], 'pasen': ['🥚','🐣','🌷'], 'oudennieuw': ['✨','🎆','✨'], 'koningsdag': ['🟠','🟠','🎉'], 'zomer': ['☀️','🫧','🫧']} %}
 {% set fx_cls = {'halloween': 'fx-float', 'kerst': 'fx-fall', 'sinterklaas': 'fx-fall', 'pasen': 'fx-fall', 'oudennieuw': 'fx-rise', 'koningsdag': 'fx-fall', 'zomer': 'fx-rise'} %}
-{% if site_theme_slug in fx_map %}
-<div class="fx-layer" aria-hidden="true">{% for i in range(14) %}<span class="fx {{ fx_cls[site_theme_slug] }}" style="left:{{ (i * 7 + 3) % 97 }}%;animation-delay:-{{ (i * 2.3) % 17 }}s;animation-duration:{{ 14 + (i * 3) % 13 }}s;font-size:{{ 14 + (i * 5) % 16 }}px">{{ fx_map[site_theme_slug][i % fx_map[site_theme_slug]|length] }}</span>{% endfor %}</div>
+{% if site_theme_slug in fx_map or request.endpoint == 'new_game' %}
+<div class="fx-layer" aria-hidden="true" {% if site_theme_slug not in fx_map %}hidden{% endif %}>{% for i in range(14) %}<span class="fx {{ fx_cls.get(site_theme_slug, '') }}" style="left:{{ (i * 7 + 3) % 97 }}%;animation-delay:-{{ (i * 2.3) % 17 }}s;animation-duration:{{ 14 + (i * 3) % 13 }}s;font-size:{{ 14 + (i * 5) % 16 }}px">{{ fx_map.get(site_theme_slug, [''])[i % fx_map.get(site_theme_slug, [''])|length] }}</span>{% endfor %}</div>
 <style>
 .fx-layer{position:fixed;inset:0;z-index:1;pointer-events:none;overflow:hidden}
 .fx{position:absolute;opacity:.4;will-change:transform;animation-timing-function:linear;animation-iteration-count:infinite}

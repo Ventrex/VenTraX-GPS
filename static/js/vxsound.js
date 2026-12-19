@@ -13,6 +13,7 @@
   var Ctx = window.AudioContext || window.webkitAudioContext;
   var ctx = null, master = null;
   var theme = null, buffers = {}, playing = {}, lastPlayed = {};
+  var themeEpoch=0, initEpoch=0, eventEpoch={};
   var unlocked = false, pending = [];
   var muted = false, ambientMuted=false, testHook = null;
   try { muted = localStorage.getItem('vx_muted') === '1'; ambientMuted=localStorage.getItem('vx_ambient_muted')==='1'; } catch (e) {}
@@ -275,15 +276,17 @@
     var c = ensureCtx(); if (!c || muted) return;
     if (c.state !== 'running') { try { c.resume(); } catch (e) {} }          // phones suspend audio when the screen locks
     var clips = theme.events[ev];
+    var epoch=themeEpoch, eventId=(eventEpoch[ev]||0)+1; eventEpoch[ev]=eventId;
     if (clips && clips.length) {
       var clip = pick(clips);
       loadBuffer(clip.url).then(function (buf) {
+        if(epoch!==themeEpoch||eventId!==eventEpoch[ev]||muted||(ambientMuted&&OPTIONAL[ev]))return;
         if (!buf) { fallback(ev); return; }
         var offset = opts.offset || 0;
         if (offset >= buf.duration - 0.3) return;   // that part of the clip is already over
         stop(ev);
         var src = c.createBufferSource(); src.buffer = buf;
-        var g = c.createGain(); g.gain.value = (clip.volume || 100) / 100;
+        var g = c.createGain(); g.gain.value = (clip.volume == null ? 100 : clip.volume) / 100;
         src.connect(g); g.connect(master);
         src.start(0, Math.max(0, offset));
         playing[ev] = src;
@@ -300,10 +303,11 @@
     try { fn(ctx.currentTime + 0.02, 0.7); } catch (e) {}
   }
   function stop(ev) {
+    eventEpoch[ev]=(eventEpoch[ev]||0)+1;
     var s = playing[ev];
     if (s) { try { s.stop(); } catch (e) {} delete playing[ev]; }
   }
-  function stopAll() { Object.keys(playing).forEach(stop); }
+  function stopAll() { Object.keys(eventEpoch).forEach(stop);Object.keys(playing).forEach(stop); }
   function isPlaying(ev) { return !!playing[ev]; }
   function has(ev) { return !!(theme && ((theme.events[ev] && theme.events[ev].length) || (theme.skin === 'christmas' && SYNTH.christmas[ev]))); }
 
@@ -356,11 +360,15 @@
     var clips = theme.events.site_music;
     if (clips && clips.length) {
       var clip = pick(clips);
-      playing.site_music = {stop: function () {}};                 // reserve (the clip loads asynchronously)
+      var reservation = {stop: function () {}};
+      playing.site_music = reservation;                 // reserve (the clip loads asynchronously)
+      var currentTheme=theme;
       loadBuffer(clip.url).then(function (buf) {
-        if (!buf || !musicWanted || muted) { delete playing.site_music; return; }
+        if(playing.site_music!==reservation||theme.id!==currentTheme.id||theme.version!==currentTheme.version)return;
+        if (!musicWanted || muted || ambientMuted) { delete playing.site_music; return; }
+        if(!buf){delete playing.site_music;if(theme.synth)playing.site_music=synthPad(c);return;}
         var src = c.createBufferSource(); src.buffer = buf; src.loop = true;
-        var g = c.createGain(); g.gain.value = (clip.volume || 100) / 100 * 0.6;
+        var g = c.createGain(); g.gain.value = (clip.volume == null ? 100 : clip.volume) / 100 * 0.6;
         src.connect(g); g.connect(master); src.start(0);
         playing.site_music = src;
       });
@@ -383,13 +391,13 @@
         run();
       }, lo + Math.random() * (hi - lo));
     };
-    if (theme.skin === 'halloween' || theme.skin === 'christmas' || has('ambient')) run();
+    if ((theme.synth && (theme.skin === 'halloween' || theme.skin === 'christmas')) || (theme.events.ambient||[]).length) run();
   }
   function stopAmbient() { if (ambientTimer) { clearTimeout(ambientTimer); ambientTimer = null; } stop('ambient'); }
   function setAmbientMuted(value){
     ambientMuted=!!value;
     try{localStorage.setItem('vx_ambient_muted',ambientMuted?'1':'0');}catch(e){}
-    if(ambientMuted){stopAmbient();stop('site_music');}
+    if(ambientMuted){stopAmbient();stop('site_music');}else if(musicWanted&&unlocked)startMusicNow();
     document.dispatchEvent(new CustomEvent('vx:ambient-mute',{detail:ambientMuted}));
   }
 
@@ -417,8 +425,13 @@
 
   function init(opts) {
     opts = opts || {};
+    var requestId=++initEpoch;
     var url = opts.theme ? null : (opts.code ? '/api/sound_theme/' + encodeURIComponent(opts.code) : '/api/sound_theme');
     var done = function (t) {
+      if(requestId!==initEpoch)return;
+      if(theme && (theme.id!==t.id || theme.version!==t.version)){
+        themeEpoch++;stopAmbient();stopAll();pending=[];lastPlayed={};
+      }
       theme = t; applyVolume(); preload();
       if (opts.hint !== false) tryAutoUnlock();
       document.dispatchEvent(new CustomEvent('vx:theme', {detail: theme}));

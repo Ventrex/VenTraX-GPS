@@ -12,8 +12,18 @@
       <label class="form-label" for="guestName">Naam of teamnaam</label>
       <input class="form-control" id="guestName" name="name" maxlength="35" minlength="2" required autocomplete="nickname" placeholder="Bijv. Team Rendier">
       <p style="font-size:13px;color:var(--text2);margin:10px 0 16px">Geen account of e-mailadres nodig. Je naam en locatie worden tijdens dit spel gebruikt; andere spelers zien spelinformatie volgens hun rol.</p>
-      <label class="form-label" for="guestRole">Ik speel als</label>
-      <select class="form-control" name="role" id="guestRole"><option value="runner">Runner</option><option value="hunter">Hunter</option></select>
+      <div class="form-label">Ik speel als</div>
+      <div class="role-art-grid">
+        {% for role, name, desc, icon in [('hunter','Hunter','Jij jaagt','fa-crosshairs'),('runner','Runner','Jij ontsnapt','fa-person-running')] %}
+        <label class="role-option">
+          <input type="radio" name="role" value="{{ role }}" {{ 'checked' if role == 'runner' }}>
+          <div class="role-pick {{ role }}-art {{ 'has-art' if img('img_role_' ~ role) }}" {% if img('img_role_' ~ role) %}style="background-image:linear-gradient(0deg,#000e,transparent 85%),url('{{ img('img_role_' ~ role) }}')"{% endif %}>
+            {% if not img('img_role_' ~ role) %}<div class="role-icon"><i class="fas {{ icon }}" style="color:var(--{{role}})"></i></div>{% endif %}
+            <div class="role-name">{{ name }}</div><div class="role-desc">{{ desc }}</div>
+          </div>
+        </label>
+        {% endfor %}
+      </div>
       <button class="btn btn-primary btn-full btn-lg" style="margin-top:20px" type="submit"><i class="fas fa-door-open"></i> Meedoen als gast</button>
     </form>
     {% else %}

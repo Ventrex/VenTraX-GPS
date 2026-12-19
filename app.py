@@ -694,8 +694,8 @@ SOUND_EVENTS = [
     ('end',          'Spelverloop', 'Einde van het spel',            'Het spel is afgelopen.', False),
     ('end_win',      'Spelverloop', 'Einde: gewonnen',               'Optioneel: speelt i.p.v. "Einde" als jouw team wint.', False),
     ('end_lose',     'Spelverloop', 'Einde: verloren',               'Optioneel: speelt i.p.v. "Einde" als jouw team verliest.', False),
-    ('site_music',   'Sfeer',       'Achtergrondmuziek op de site',  'Speelt zacht en herhaalt zolang je op de site bent (niet in de lobby of tijdens het spel). Zonder eigen muziek speelt een ingebouwde sfeertoon.', True),
-    ('ambient',      'Sfeer',       'Sfeergeluid (willekeurig)',     'Zet hier meerdere enge geluidjes: er wordt af en toe een willekeurig geluid gespeeld tijdens het spel.', False),
+    ('site_music',   'Sfeer',       'Achtergrondmuziek op de site',  'Speelt zacht en herhaalt zolang je op de site bent (niet in de lobby of tijdens het spel). Zonder eigen muziek speelt de ingebouwde themamuziek of sfeertoon.', True),
+    ('ambient',      'Sfeer',       'Sfeergeluid (willekeurig)',     'Sfeergeluiden die af en toe willekeurig worden afgespeeld tijdens het spel.', False),
     ('hunter_near',  'Gevaar',      'Hunter in de buurt',            'Runner: een Hunter is dichtbij (afstand stel je per thema in).', False),
     ('hunter_close', 'Gevaar',      'Hunter heel dichtbij',          'Runner: een Hunter is bijna bij je. Wordt vaker herhaald.', False),
     ('zone_out',     'Gevaar',      'Je loopt buiten de zone',       'Waarschuwing zodra je buiten het speelveld bent.', False),
@@ -1333,7 +1333,7 @@ def save_game_extras(game, form):
         'runner_lives': form_int('runner_lives', 1, 1, 10),
         'catch_mode': form.get('catch_mode') if form.get('catch_mode') in CATCH_MODES else 'tag',
         'classes_enabled': form.get('classes_enabled') == 'on',
-        'sound_theme': form.get('sound_theme') or '',
+        'sound_theme': (resolve_sound_theme(form.get('sound_theme')) or get_default_sound_theme()).id,
         'class_theme': form.get('class_theme') or 'street',
         'class_cooldown_sec': form_int('class_cooldown_sec', 180, 60, 1800),
         'dropboxes_per_team': form_int('dropboxes_per_team', 2, 1, 5),
@@ -1980,7 +1980,7 @@ def game_icons():
     theme = getattr(__import__('flask').g,'theme_override',None)
     if theme_skin(theme)=='christmas':
         for key in ('gift-open','mission','shelter','snowball','shield','lightning','tracker','compass'):
-            out[key.replace('-','_')]=f'/static/img/vx-christmas-{key}.webp'
+            out[key.replace('-','_')]=f'/static/img/vx-christmas-item-{key}.webp'
     return out
 
 # -- Items (EMP, Medkit), Lokaas, schuilkelders and the ways of catching ----------------------------
@@ -2843,9 +2843,10 @@ def get_profile_playfield(user_id):
 THEME_UI_DEFAULTS = {'accent': '#c4161c', 'bg_color': '#000000', 'font_head': 'Space Grotesk', 'font_body': 'DM Sans',
                      'radius': 12, 'bg_overlay': 82}
 HALLOWEEN_UI = {'accent': '#ff6a13', 'bg_color': '#06040a'}
-CHRISTMAS_UI = {'accent': '#d9b560', 'bg_color': '#06140e', 'bg_overlay': 60,
+CHRISTMAS_UI = {'accent': '#d9b560', 'bg_color': '#06140e', 'bg_overlay': 44,
                 'font_head': 'Playfair Display', 'font_body': 'DM Sans'}
-CHRISTMAS_BG = 'vx-christmas-bg.webp'
+CHRISTMAS_BG = 'vx-christmas-town.webp'
+CHRISTMAS_LOGO = 'vx-christmas-logo.webp'
 
 def theme_skin(theme):
     # The built-in seasonal theme must work for databases predating the skin migration.
@@ -2881,19 +2882,25 @@ def theme_ui(theme):
     d = {**d, **CHRISTMAS_UI} if christmas else d
     bg_image = _existing_bg(theme.bg_image or '')
     # Recover a missing/old background without replacing an existing custom upload.
-    builtin_bg = christmas and not bg_image
+    builtin_bg = christmas and (not bg_image or bg_image == 'vx-christmas-bg.webp')
     if builtin_bg:
         bg_image = _existing_bg(CHRISTMAS_BG)
-    legacy_palette = christmas and theme.accent == '#22c55e' and theme.bg_color == '#030a06'
+    legacy_palette = christmas and (theme.accent, theme.bg_color) in (
+        ('#22c55e', '#030a06'), ('#ff6a13', '#06040a')
+    )
+    logo = _existing_bg(theme.logo or '')
+    if christmas and (not logo or logo in ('logo_round.png', 'logo_default.png', '_logo_round.png')):
+        logo = _existing_bg(CHRISTMAS_LOGO)
+    logo = logo or SiteSetting.get('site_logo', '') or 'logo_round.png'
     return {
         'accent': d['accent'] if legacy_palette else (theme.accent or d['accent']),
         'bg_color': d['bg_color'] if legacy_palette else (theme.bg_color or d['bg_color']),
-        'font_head': theme.font_head or d['font_head'], 'font_body': theme.font_body or d['font_body'],
+        'font_head': d['font_head'] if legacy_palette else (theme.font_head or d['font_head']), 'font_body': theme.font_body or d['font_body'],
         'font_head_file': theme.font_head_file or '', 'font_body_file': theme.font_body_file or '',
         'radius': theme.radius if theme.radius is not None else d['radius'],
         'bg_overlay': d['bg_overlay'] if builtin_bg else (theme.bg_overlay or d['bg_overlay']),
         'bg_image': bg_image,
-        'logo': theme.logo or SiteSetting.get('site_logo', '') or 'logo_round.png',
+        'logo': logo,
     }
 
 def _existing_bg(name):
@@ -2940,6 +2947,8 @@ def site_context():
     return {
         'site_skin':          theme_skin(theme),
         'site_theme_slug':    theme.slug if theme else '',
+        'site_theme_name':    theme.name if theme else 'Klassiek',
+        'site_theme_id':      theme.id if theme else 0,
         'site_font_url':      font_url,
         'site_font_faces':    font_faces,
         'site_name':          SiteSetting.get('site_name',          'VenTrax'),
@@ -3817,12 +3826,17 @@ def new_game():
         return redirect(url_for('lobby', code=game.code))
     default_game_name = f'{site_context()["site_name"]} {datetime.now().strftime("%d-%m-%Y %H:%M")}'
     themes = SoundTheme.query.order_by(SoundTheme.name).all()
-    preview_keys = sorted(k for k in IMAGE_KEYS if k.startswith(('img_role_', 'img_style_', 'img_extra_', 'diff_', 'img_class_')))
+    preview_keys = sorted(IMAGE_KEYS)
     previews = {}
     image_settings = {row.key: row.value for row in SiteSetting.query.filter(SiteSetting.key.like('img_%') | SiteSetting.key.like('diff_%')).all()}
     for th in themes:
         ui = theme_ui(th)
+        font_url, font_faces, head, body = font_assets(ui)
         previews[th.id] = {'skin': theme_skin(th), 'slug': th.slug, 'name': th.name,
+                           'font_url': font_url, 'font_faces': font_faces, 'font_head': head, 'font_body': body,
+                           'logo': ui['logo'], 'radius': ui['radius'],
+                           'card': site_image(f'img_soundtheme_{th.id}', th.id, theme=th, settings=image_settings),
+                           'sound': sound_theme_payload(th),
                            'accent': ui['accent'], 'bg_color': ui['bg_color'],
                            'bg_image': ui['bg_image'], 'bg_overlay': ui['bg_overlay'],
                            'images': {k: site_image(k, th.id, theme=th, settings=image_settings) for k in preview_keys}}
@@ -3908,7 +3922,7 @@ def guest_form(game, error=None, status=200):
     if 'guest_csrf' not in session:
         session['guest_csrf'] = secrets.token_urlsafe(24)
     return render_template('guest_join.html', game=game, error=error,
-                           csrf=session['guest_csrf'], allowed=guest_allowed(game)), status
+                           csrf=session['guest_csrf'], allowed=guest_allowed(game), **game_sound_ctx(game)), status
 
 @app.route('/join/<code>/guest', methods=['GET', 'POST'])
 def join_guest(code):
@@ -4058,7 +4072,7 @@ def join_team(code):
         return redirect(url_for('lobby', code=code))
     hunters = GamePlayer.query.filter_by(game_id=game.id, role='hunter').count()
     runners = GamePlayer.query.filter_by(game_id=game.id, role='runner').count()
-    return render_template('join_team.html', game=game, hunters=hunters, runners=runners)
+    return render_template('join_team.html', game=game, hunters=hunters, runners=runners, **game_sound_ctx(game))
 
 
 @app.route('/api/game/<code>/lobby_state')
@@ -5942,16 +5956,40 @@ def admin_cleanup():
 
 # -- Sound themes: helpers + API ------------------------------------------------
 def get_default_sound_theme():
-    return SoundTheme.query.filter_by(is_default=True).first() or SoundTheme.query.order_by(SoundTheme.id).first()
+    return SoundTheme.query.filter_by(is_default=True).order_by(SoundTheme.id).first() or SoundTheme.query.order_by(SoundTheme.id).first()
+
+
+def resolve_sound_theme(value):
+    """Accept an existing ID or legacy theme slug; never use an invalid reference."""
+    if value is None or value == '':
+        return None
+    try:
+        return db.session.get(SoundTheme, int(value))
+    except (ValueError, TypeError):
+        return SoundTheme.query.filter_by(slug=str(value).lower().strip()).first()
+
 
 def get_game_sound_theme(game):
-    """Theme chosen by the game maker, else the site-wide default theme."""
-    try:
-        tid = int(get_game_extras(game).get('sound_theme') or 0)
-    except (TypeError, ValueError):
-        tid = 0
-    theme = db.session.get(SoundTheme, tid) if tid else None
-    return theme or get_default_sound_theme()
+    """An explicitly chosen game theme stays separate from the site default."""
+    return resolve_sound_theme(get_game_extras(game).get('sound_theme')) or get_default_sound_theme()
+
+
+def activate_sound_theme(theme):
+    SoundTheme.query.update({SoundTheme.is_default: False})
+    theme.is_default = True
+    db.session.commit()
+
+
+@app.after_request
+def prevent_stale_theme_pages(response):
+    # Dynamic HTML, manifest and sound-theme JSON must never be served from a
+    # browser/CDN's previous seasonal selection. Static files retain caching.
+    if response.mimetype in ('text/html', 'application/manifest+json') or request.endpoint in (
+        'api_sound_theme_default', 'api_sound_theme_game'
+    ):
+        response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+    return response
+
 
 def sound_theme_payload(theme):
     """Everything the browser needs to play a theme (no secrets, cache-friendly)."""
@@ -5965,23 +6003,31 @@ def sound_theme_payload(theme):
                 'id': c.id, 'url': f'/audio/themes/{c.filename}',
                 'volume': max(0, min(100, c.volume if c.volume is not None else 100)),
             })
+    builtin_events = {}
     if theme_skin(theme) == 'christmas':
-        # Built-ins are shipped outside Docker's mounted upload/audio volume.
-        # Uploaded admin clips continue to take precedence.
+        # The score and sound effects live outside the mounted admin upload volume.
+        # Versioned paths prevent old MP3s from a previous service worker cache.
         for event in SOUND_EVENT_KEYS:
-            if event in events or event == 'site_music' or (event == 'ambient' and not theme.synth):
+            if event in ('site_music', 'ambient') and not theme.synth:
                 continue
-            path=os.path.join(app.root_path,'static','sfx','christmas',event+'.mp3')
-            if os.path.isfile(path):
-                events[event]=[{'id':0,'url':f'/static/sfx/christmas/{event}.mp3','volume':100}]
+            names = ('ambient', 'ambient_sleigh', 'ambient_footsteps', 'ambient_chimes') if event == 'ambient' else (event,)
+            volume = 55 if event == 'site_music' else 42 if event == 'ambient' else 100
+            clips = []
+            for name in names:
+                relative = f'static/sfx/christmas/v2/{name}.mp3'
+                if os.path.isfile(os.path.join(app.root_path, relative)):
+                    clips.append({'id': 0, 'url': '/' + relative, 'volume': volume})
+            if clips:
+                builtin_events[event] = clips
+                events.setdefault(event, clips)  # Actual custom uploads always win.
     version = f"{theme.id}-{theme.volume}-{theme.near_m}-{theme.close_m}-" + '.'.join(str(c.id) for c in theme.clips)
-    if theme_skin(theme)=='christmas': version+='-winter-fx1'
+    if theme_skin(theme)=='christmas': version+='-winter-fx2'
     return {
         'id': theme.id, 'slug': theme.slug, 'name': theme.name, 'skin': theme_skin(theme),
         'synth': bool(theme.synth), 'volume': max(0, min(100, theme.volume if theme.volume is not None else 80)),
         'near_m': theme.near_m or 120, 'close_m': theme.close_m or 40,
         'ambient_min': max(10, theme.ambient_min or 45), 'ambient_max': max(15, theme.ambient_max or 150),
-        'events': events, 'version': version,
+        'events': events, 'builtin_events': builtin_events, 'version': version,
     }
 
 def game_sound_ctx(game):
@@ -6174,7 +6220,11 @@ def admin_sound_theme_save(tid):
     if theme.ambient_max < theme.ambient_min:
         theme.ambient_max = theme.ambient_min + 15
     db.session.commit()
-    flash('Thema opgeslagen.', 'success')
+    if f.get('activate') == '1':
+        activate_sound_theme(theme)
+        flash(f'{theme.name} opgeslagen en actief voor de hele site.', 'success')
+    else:
+        flash('Thema opgeslagen.', 'success')
     return redirect(url_for('admin_sounds', theme=theme.id))
 
 @app.route('/admin/sounds/theme/<int:tid>/default', methods=['POST'])
@@ -6182,9 +6232,7 @@ def admin_sound_theme_save(tid):
 @admin_required
 def admin_sound_theme_default(tid):
     theme = SoundTheme.query.get_or_404(tid)
-    SoundTheme.query.update({SoundTheme.is_default: False})
-    theme.is_default = True
-    db.session.commit()
+    activate_sound_theme(theme)
     flash(f'"{theme.name}" is nu het standaardthema voor de hele site en voor nieuwe spellen.', 'success')
     return redirect(url_for('admin_sounds', theme=theme.id))
 
@@ -6320,7 +6368,8 @@ IMAGE_SLOTS = [
                       ('diff_hard_img', 'Moeilijk'), ('diff_custom_img', 'Custom')]),
     ("Extra's", [('img_extra_dropboxes', 'Dropboxes'), ('img_extra_landmine', 'Landmijn'), ('img_extra_laser', 'Laser detectie'),
                  ('img_extra_tripwire', 'Tripwire'), ('img_extra_hacker', 'Hacker'), ('img_extra_glitch', 'Glitch'),
-                 ('img_extra_echo', 'Echo')]),
+                 ('img_extra_echo', 'Echo'), ('img_extra_shelter', 'Schuilkelders')]),
+    ('Vangen', [('img_catch_tag', 'Tikken'), ('img_catch_lasso', 'Lasso'), ('img_catch_freeze', 'Freezegun')]),
     ('Speelveld tekenen', [('img_pf_field', 'Veld'), ('img_pf_circle', 'Verboden zone'), ('img_pf_line', 'Verboden lijn')]),
     ('Kleur buiten het veld', [('img_pfcolor_radiation', 'Radiation groen'), ('img_pfcolor_storm', 'Storm blauw'),
                                ('img_pfcolor_nuclear', 'Nuclear geel'), ('img_pfcolor_heat', 'Heat rood')]),
@@ -6335,7 +6384,8 @@ IMAGE_SLOTS = [
     ('Classes', [('img_class_signal_scout', 'Signal Scout'), ('img_class_codekraker', 'Codekraker'),
                  ('img_class_bomexpert', 'Bomexpert'), ('img_class_laserwachter', 'Laserwachter'),
                  ('img_class_saboteur', 'Saboteur'), ('img_class_glitcher', 'Glitcher'),
-                 ('img_class_spoorzoeker', 'Spoorzoeker')]),
+                 ('img_class_spoorzoeker', 'Spoorzoeker'), ('img_class_lokvogel', 'Lokvogel'),
+                 ('img_class_trackerschutter', 'Trackerschutter')]),
 ]
 IMAGE_SLOTS_FLAT = [(k, l) for _, items in IMAGE_SLOTS for k, l in items]
 IMAGE_KEYS = {k for k, _ in IMAGE_SLOTS_FLAT}
@@ -6356,43 +6406,56 @@ def _image_theme_id():
 def _img_setting(key, theme_id):
     return f'{key}@{theme_id}' if theme_id else key
 
+# Legacy shipped file names are not custom uploads. They are upgraded even if
+# a mounted production DB saved the old defaults before this release.
+CHRISTMAS_LEGACY_ASSETS = {
+    'vx-christmas-' + name + '.webp' for name in (
+        'bg','hunter','runner','snowstar','winterguard','elf','reindeer','gift','gift-open',
+        'compass','shield','lightning','medkit','mission','shelter','snowball','tracker'
+    )
+}
 CHRISTMAS_ART = {
-    'img_role_hunter':'hunter','img_role_runner':'runner',
-    'img_marker_hunter':'hunter','img_marker_runner':'runner',
-    'img_loot_box':'gift','img_loot_points_small':'mission','img_loot_points_medium':'gift-open',
-    'img_loot_points_big':'gift-open','img_loot_intel':'compass','img_loot_cooldown':'lightning',
-    'img_loot_shield':'shield','img_loot_emp':'lightning','img_loot_medkit':'medkit',
-    'img_extra_dropboxes':'gift','img_extra_landmine':'snowball','img_extra_laser':'tracker',
-    'img_extra_tripwire':'shield','img_extra_hacker':'tracker','img_extra_glitch':'lightning','img_extra_echo':'compass',
-    'diff_easy_img':'elf','diff_medium_img':'winterguard','diff_hard_img':'hunter','diff_custom_img':'compass',
-    'img_pf_field':'mission','img_pf_circle':'shield','img_pf_line':'tracker',
-    'img_pfcolor_radiation':'shield','img_pfcolor_storm':'snowball','img_pfcolor_nuclear':'gift-open','img_pfcolor_heat':'lightning',
-    'img_style_classic':'bg','img_style_adventure':'elf','img_style_battlefield':'winterguard',
-    'img_style_stealth':'runner','img_style_survival':'shelter','img_style_custom':'compass',
-    'img_style_zone':'shield','img_style_missions':'mission',
-    'img_class_signal_scout':'compass','img_class_codekraker':'tracker','img_class_bomexpert':'snowball',
-    'img_class_laserwachter':'tracker','img_class_saboteur':'shield','img_class_glitcher':'lightning',
-    'img_class_spoorzoeker':'compass','img_class_lokvogel':'elf','img_class_trackerschutter':'tracker'
+    'img_role_hunter':'card-hunter','img_role_runner':'card-runner',
+    'img_marker_hunter':'card-hunter','img_marker_runner':'card-runner',
+    'img_loot_box':'item-gift','img_loot_points_small':'item-points-small','img_loot_points_medium':'item-points-medium',
+    'img_loot_points_big':'item-points-big','img_loot_intel':'item-compass','img_loot_cooldown':'item-lightning',
+    'img_loot_shield':'item-shield','img_loot_emp':'item-emp','img_loot_medkit':'item-medkit',
+    'img_extra_dropboxes':'card-dropboxes','img_extra_landmine':'card-landmine','img_extra_laser':'card-laser',
+    'img_extra_tripwire':'card-tripwire','img_extra_hacker':'card-hacker','img_extra_glitch':'card-glitch','img_extra_echo':'card-echo',
+    'img_extra_shelter':'card-survival','img_catch_tag':'card-tag','img_catch_lasso':'card-lasso','img_catch_freeze':'card-freeze',
+    'diff_easy_img':'card-easy','diff_medium_img':'card-medium','diff_hard_img':'card-hard','diff_custom_img':'card-custom',
+    'img_pf_field':'card-field','img_pf_circle':'card-zone','img_pf_line':'card-tripwire',
+    'img_pfcolor_radiation':'item-tracker','img_pfcolor_storm':'item-emp','img_pfcolor_nuclear':'item-points-big','img_pfcolor_heat':'item-shield',
+    'img_style_classic':'card-classic','img_style_adventure':'card-adventure','img_style_battlefield':'card-battlefield',
+    'img_style_stealth':'card-stealth','img_style_survival':'card-survival','img_style_custom':'card-style-custom',
+    'img_style_zone':'card-zone','img_style_missions':'card-missions',
+    'img_class_signal_scout':'card-signal-scout','img_class_codekraker':'card-codekraker','img_class_bomexpert':'card-bomexpert',
+    'img_class_laserwachter':'card-laserwachter','img_class_saboteur':'card-saboteur','img_class_glitcher':'card-glitcher',
+    'img_class_spoorzoeker':'card-spoorzoeker','img_class_lokvogel':'card-lokvogel','img_class_trackerschutter':'card-trackerschutter'
+}
+CHRISTMAS_PERSONAS = {
+    'Kerstwachter':'kerstwachter','Sneeuwster':'sneeuwster','Winterwachter':'winterwachter',
+    'Pakjespiet':'pakjespiet','Kerstelf':'kerstelf','Rendier':'rendier',
 }
 
 def site_image(key, theme_id=None, *, theme=None, settings=None):
-    """Resolve scoped/custom art before built-in Christmas art and general pictures."""
+    """Use theme-specific custom uploads, then seasonal built-ins, then generic art."""
     tid = theme_id if theme_id is not None else _image_theme_id()
     read = settings.get if settings is not None else SiteSetting.get
-    if tid:
-        name = _existing_bg(read(_img_setting(key, tid), '') or '')
-        if name:
-            return f'/backgrounds/{name}'
     if tid and theme is None:
         theme = db.session.get(SoundTheme, tid)
-    if theme_skin(theme) == 'christmas':
+    christmas = theme_skin(theme) == 'christmas'
+    if tid:
+        name = _existing_bg(read(_img_setting(key, tid), '') or '')
+        if name and not (christmas and name in CHRISTMAS_LEGACY_ASSETS):
+            return f'/backgrounds/{name}'
+    if christmas:
         asset = CHRISTMAS_ART.get(key)
         if key == f'img_soundtheme_{tid}':
-            # A theme card has its own global admin-upload slot.
             name = _existing_bg(read(key, '') or '')
-            if name:
+            if name and name not in CHRISTMAS_LEGACY_ASSETS:
                 return f'/backgrounds/{name}'
-            asset = 'bg'
+            asset = 'card-town'
         if asset:
             name = _existing_bg(f'vx-christmas-{asset}.webp')
             if name:
@@ -6473,6 +6536,9 @@ def persona_dict(p):
     if not p:
         return None
     name = _existing_bg(p.image or '')
+    theme = db.session.get(SoundTheme, p.theme_id)
+    if theme_skin(theme) == 'christmas' and p.name in CHRISTMAS_PERSONAS and (not name or name in CHRISTMAS_LEGACY_ASSETS):
+        name = _existing_bg(f'vx-christmas-card-{CHRISTMAS_PERSONAS[p.name]}.webp')
     gender = p.gender if p.gender in PERSONA_GENDERS else ''
     default_icon = 'fa-person-dress' if gender == 'girl' else 'fa-person'
     return {'id': p.id, 'name': p.name, 'blurb': p.blurb or '', 'role': p.role, 'kind': persona_kind(p), 'gender': gender,
@@ -6482,7 +6548,10 @@ def persona_dict(p):
 def persona_of(gp):
     """The character behind a player's codename (picture for the map), if the theme has one with that name."""
     if getattr(gp, 'persona_id', None):
-        return persona_dict(db.session.get(ThemePersona, gp.persona_id))
+        chosen = db.session.get(ThemePersona, gp.persona_id)
+        theme = get_game_sound_theme(gp.game)
+        if chosen and theme and chosen.theme_id == theme.id:
+            return persona_dict(chosen)
     if not gp.codename:
         return None
     try:
@@ -7651,6 +7720,8 @@ def bg_file(fn):
     # Site logo / background are chosen in the admin portal and live in the (volume-mounted)
     # backgrounds folder. If the file is missing there, fall back to the images shipped in
     # static/img instead of serving a broken image.
+    if fn.startswith('vx-christmas-') and os.path.isfile(os.path.join(IMG_FOLDER, fn)):
+        return send_from_directory(IMG_FOLDER, fn)
     if os.path.isfile(os.path.join(app.config['BG_FOLDER'], os.path.basename(fn))):
         return send_from_directory(app.config['BG_FOLDER'], fn)
     fallback = IMG_ALIASES.get(fn, fn)
@@ -7895,6 +7966,33 @@ def init_db():
                     kerst.bg_color = CHRISTMAS_UI['bg_color']
                 db.session.commit()
             SiteSetting.set('migr_christmas_visible_2026', '1')
+        if not SiteSetting.get('migr_christmas_story_art_2026'):
+            kerst = SoundTheme.query.filter_by(slug='kerst').first()
+            if kerst:
+                kerst.skin = 'christmas'
+                if not _existing_bg(kerst.bg_image or '') or kerst.bg_image in CHRISTMAS_LEGACY_ASSETS:
+                    kerst.bg_image = CHRISTMAS_BG
+                    kerst.bg_overlay = CHRISTMAS_UI['bg_overlay']
+                if not kerst.logo or kerst.logo in ('logo_round.png', 'logo_default.png', '_logo_round.png'):
+                    kerst.logo = CHRISTMAS_LOGO
+                if (kerst.accent, kerst.bg_color) in (('#22c55e', '#030a06'), ('#ff6a13', '#06040a')):
+                    kerst.accent = CHRISTMAS_UI['accent']
+                    kerst.bg_color = CHRISTMAS_UI['bg_color']
+                    kerst.font_head = CHRISTMAS_UI['font_head']
+                for persona in ThemePersona.query.filter_by(theme_id=kerst.id):
+                    if persona.name in CHRISTMAS_PERSONAS and (not persona.image or persona.image in CHRISTMAS_LEGACY_ASSETS):
+                        persona.image = f'vx-christmas-card-{CHRISTMAS_PERSONAS[persona.name]}.webp'
+                for key, asset in CHRISTMAS_ART.items():
+                    scope = _img_setting(key, kerst.id)
+                    old = SiteSetting.get(scope)
+                    if not old or old in CHRISTMAS_LEGACY_ASSETS:
+                        SiteSetting.set(scope, f'vx-christmas-{asset}.webp')
+                key = f'img_soundtheme_{kerst.id}'
+                old = SiteSetting.get(key)
+                if not old or old in CHRISTMAS_LEGACY_ASSETS:
+                    SiteSetting.set(key, 'vx-christmas-card-town.webp')
+                db.session.commit()
+            SiteSetting.set('migr_christmas_story_art_2026', '1')
         # themes made before colours were per theme: give them a look (Halloween keeps its orange)
         for th in SoundTheme.query.all():
             base = HALLOWEEN_UI if th.skin == 'halloween' else {}

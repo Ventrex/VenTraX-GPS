@@ -60,3 +60,17 @@ Oorspronkelijke werkbranch: `release/christmas-2026`, PR #32 gemerged op verzoek
 - [x] Runtime fallback en databaseherstel voor verouderde kerstinstellingen, ontbrekende achtergronden en art; bestaande geldige uploads niet vervangen. Service-workercache versie verhoogd.
 - [x] 44 gerichte tests en volledige suite van 163 tests geslaagd; extra Node-test van de werkelijke gerenderde previewfunctie (Kerst → Klassiek) groen.
 - [ ] Fysieke weergave op Proxmox/iPhone/Android nog te controleren; browserbinary niet beschikbaar.
+
+## Hotfix 2 – thema-activering en illustraties (19 december 2026)
+- [x] In Admin kan het tikken op de naam van een thema het direct activeren; Bewerk blijft een afzonderlijk voorbeeld. Opslaan én activeren kan ook in één stap.
+- [x] Spelthema staat vóór de rolkeuze in stap 1. De preview schakelt nu ook fonts, logo, seizoen-effecten, speelveld, vangmethodes en ontbrekende class-/extra-slots. De gekozen spelthema-ID wordt bij nieuw spel opgeslagen; wisselen van het standaardthema verandert geen spellen met een expliciete keuze.
+- [x] Gast- en team-join tonen de sfeer van het spel, niet die van de site. HTML en actuele thema-API mogen niet door oude browser-/CDN-cache worden geserveerd; terugnavigeren naar startpagina herlaadt indien uit bfcache.
+- [x] Nieuwe art in dezelfde volvlakkige 3D-cartoonstijl als Halloween integreren; bestaande uploads behouden.
+- [ ] Fysieke mobiele browsercontrole (Chromium-binary ontbreekt in deze omgeving). Productie: **git pull alleen is niet voldoende** (Dockerfile kopieert broncode naar image); gebruik daarna `docker compose up -d --build`.
+- [x] 41 nieuwe beeldvullende WebP-kaarten (rollen, zes unieke personages, moeilijkheid, spelstijlen, classes, extra's, vangmethodes en speelveld), 16 transparante item-/lootillustraties, nieuw rond kerstlogo en winterdorpsachtergrond. Alle 47 configureerbare beeldslots zijn gedekt; bestaande algemene uploads en eigen thema-uploads blijven bewaard. Nieuwe rolbeelden ook op gast/team-join en lobby, niet enkel de wizard.
+- [x] Runtimefallback en eenmalige migratie voor al opgeslagen oude ingebouwde kerstbeelden; bestanden buiten Docker-uploadvolumes.
+- [x] Audio vernieuwd: 44 originele stereo-MP3's in `static/sfx/christmas/v2/`: instrumentale score van 49,7 seconden, aparte intro, vier wisselende winterse sfeergeluiden, onderscheidende spelacties, loot, waarschuwingen en afsluiting. Reproduceerbaar via `scripts/build-christmas-audio-v2.py`; zelf gecomponeerde en gesynthetiseerde audio, geen externe opname.
+- [x] Versiegebonden cache, zachtere muziek en ambience, custom uploads blijven leidend. Admin kan de ingebouwde clips testen; live wisselen van thema in de wizard stopt oude tracks en ververst ook audio.
+- [x] 46 gerichte regressietests geslaagd.
+- [ ] Fysieke audioacceptatie (iPhone/Android), inclusief volume, stille modus en muziek-/geluidswissel; live productie niet gewijzigd.
+- [x] Definitieve integratiecontrole: alle **166 Python-tests** geslaagd en Node GPS lifecycle-test geslaagd. JavaScript-syntax gecontroleerd; volledige grafische browseracceptatie kon niet worden uitgevoerd doordat Chromium niet geïnstalleerd is. De server-/template-/asset-/theme-API-tests zijn groen.

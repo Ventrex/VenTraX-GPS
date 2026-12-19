@@ -31,7 +31,8 @@
 .custom-input-row{display:none;margin-top:10px}
 
 /* ---------- picture cards (role, difficulty, style, class theme, sound theme) ---------- */
-.picks{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.picks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media(max-width:440px){.panel{padding:15px}.pick-body{padding:10px}.pick-t{overflow-wrap:anywhere}.pick-d{overflow-wrap:anywhere}}
 @media(max-width:420px){.picks.wide{grid-template-columns:1fr}}
 .picks.three{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
 .pick{position:relative;border-radius:20px;overflow:hidden;border:2px solid var(--border);cursor:pointer;min-height:176px;display:flex;align-items:flex-end;background:var(--bg3);transition:transform .2s,border-color .2s,box-shadow .2s;-webkit-tap-highlight-color:transparent}
@@ -102,6 +103,7 @@ details.more summary::-webkit-details-marker{display:none}
 .pf-modes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:16px 0 8px}
 .pf-modes button{display:flex;flex-direction:column;align-items:center;gap:5px;padding:12px 6px;border-radius:16px;border:2px solid var(--border);background:var(--bg3);color:var(--text2);font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;min-height:64px}
 .pf-modes button i{font-size:18px}
+[data-vx-img][hidden],[data-vx-fallback][hidden],.fx-layer[hidden]{display:none!important}
 .pf-ico{width:38px;height:38px;object-fit:cover;border-radius:10px}
 .pf-color img{width:26px;height:26px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:2px}
 .pf-modes button.on{border-color:var(--accent);color:var(--text);background:color-mix(in srgb,var(--accent) 10%,var(--bg3))}
@@ -196,6 +198,20 @@ details.more summary::-webkit-details-marker{display:none}
             </select>
             <div class="custom-input-row" id="headstartCustom"><input name="headstart_custom" type="number" class="form-control" placeholder="Minuten" min="0" max="30" value="5"></div>
           </div>
+        </div>
+      </div>
+
+      <div class="panel" id="themePanel">
+        <div class="panel-h"><div class="panel-ic"><i class="fas fa-palette"></i></div><div class="panel-t">Thema van dit spel</div></div>
+        <p class="panel-sub">Geluid &amp; sfeer: kies eerst een thema. Alle afbeeldingen, kleuren en geluiden van dit spel veranderen mee.</p>
+        <select name="sound_theme" id="soundThemeSelect" class="form-control" aria-label="Thema van dit spel">
+          {% for th in sound_themes %}
+          <option value="{{ th.id }}" {{ 'selected' if default_sound_theme and th.id == default_sound_theme.id }}>{{ th.name }}</option>
+          {% endfor %}
+        </select>
+        <div id="themeCardPreview" class="pick small" style="min-height:110px;margin-top:12px;cursor:default">
+          <div class="bg" id="themeCardArt"></div>
+          <div class="pick-body"><div class="pick-t" id="themePreviewStatus" aria-live="polite"></div></div>
         </div>
       </div>
 
@@ -326,7 +342,7 @@ details.more summary::-webkit-details-marker{display:none}
             {% for val, title, desc, ico in [('tag','Tikken','Binnen 2 m komen','fa-hand'),('lasso','Lasso','Gooien binnen 20 m','fa-circle-notch'),('freeze','Freezegun','Bevriezen binnen 25 m','fa-snowflake')] %}
             <label class="pick small {{ 'sel' if val == 'tag' }}" style="--c:var(--hunter)" onclick="setTimeout(()=>markPicks('catch_mode'))">
               <input type="radio" name="catch_mode" value="{{ val }}" style="display:none" {{ 'checked' if val == 'tag' }}>
-              {% if img('img_catch_' ~ val) %}<div class="bg" style="background-image:url('{{ img('img_catch_' ~ val) }}')"></div>{% else %}<div class="ph"><i class="fas {{ ico }}"></i></div>{% endif %}
+              <div class="{{ 'bg' if img('img_catch_' ~ val) else 'ph' }}" data-vx-picture="img_catch_{{ val }}" {% if img('img_catch_' ~ val) %}style="background-image:url('{{ img('img_catch_' ~ val) }}')"{% endif %}><i class="fas {{ ico }}" {% if img('img_catch_' ~ val) %}style="display:none"{% endif %}></i></div>
               <div class="pick-ck"><i class="fas fa-check"></i></div>
               <div class="pick-body"><div class="pick-t">{{ title }}</div><div class="pick-d">{{ desc }}</div></div>
             </label>
@@ -425,9 +441,9 @@ details.more summary::-webkit-details-marker{display:none}
         </div>
 
         <div class="pf-modes" id="pfModes">
-          <button type="button" class="on" data-m="field" onclick="setPfMode('field')">{% if img('img_pf_field') %}<img class="pf-ico" src="{{ img('img_pf_field') }}" alt="">{% else %}<i class="fas fa-draw-polygon"></i>{% endif %}<span>Veld</span></button>
-          <button type="button" data-m="circle" onclick="setPfMode('circle')">{% if img('img_pf_circle') %}<img class="pf-ico" src="{{ img('img_pf_circle') }}" alt="">{% else %}<i class="fas fa-ban"></i>{% endif %}<span>Verboden zone</span></button>
-          <button type="button" data-m="line" onclick="setPfMode('line')">{% if img('img_pf_line') %}<img class="pf-ico" src="{{ img('img_pf_line') }}" alt="">{% else %}<i class="fas fa-grip-lines"></i>{% endif %}<span>Verboden lijn</span></button>
+          <button type="button" class="on" data-m="field" onclick="setPfMode('field')"><img class="pf-ico" data-vx-img="img_pf_field" {% if img('img_pf_field') %}src="{{ img('img_pf_field') }}"{% else %}hidden{% endif %} alt=""><span data-vx-fallback="img_pf_field" {% if img('img_pf_field') %}hidden{% endif %}><i class="fas fa-draw-polygon"></i></span><span>Veld</span></button>
+          <button type="button" data-m="circle" onclick="setPfMode('circle')"><img class="pf-ico" data-vx-img="img_pf_circle" {% if img('img_pf_circle') %}src="{{ img('img_pf_circle') }}"{% else %}hidden{% endif %} alt=""><span data-vx-fallback="img_pf_circle" {% if img('img_pf_circle') %}hidden{% endif %}><i class="fas fa-ban"></i></span><span>Verboden zone</span></button>
+          <button type="button" data-m="line" onclick="setPfMode('line')"><img class="pf-ico" data-vx-img="img_pf_line" {% if img('img_pf_line') %}src="{{ img('img_pf_line') }}"{% else %}hidden{% endif %} alt=""><span data-vx-fallback="img_pf_line" {% if img('img_pf_line') %}hidden{% endif %}><i class="fas fa-grip-lines"></i></span><span>Verboden lijn</span></button>
         </div>
         <div class="pf-hint" id="pfModeHint">Tik op de kaart om de hoeken van het speelveld te zetten (minimaal 3).</div>
         <div class="pf-opt" id="pfOptCircle" style="display:none"><label>Straal <b id="pfRadVal">40 m</b></label><input type="range" id="pfRad" min="5" max="300" step="5" value="40" oninput="pfSetSize(this.value)" onchange="pfSizeDone()"></div>
@@ -450,10 +466,10 @@ details.more summary::-webkit-details-marker{display:none}
         </div>
         <div class="fld-l">Kleur van het gebied buiten het veld</div>
         <div class="pf-row" style="margin-bottom:12px">
-          <label class="pf-color"><input type="radio" name="playfieldColorUi" value="radiation">{% if img('img_pfcolor_radiation') %}<img src="{{ img('img_pfcolor_radiation') }}" alt="">{% endif %} Radiation groen</label>
-          <label class="pf-color"><input type="radio" name="playfieldColorUi" value="storm" checked>{% if img('img_pfcolor_storm') %}<img src="{{ img('img_pfcolor_storm') }}" alt="">{% endif %} Storm blauw</label>
-          <label class="pf-color"><input type="radio" name="playfieldColorUi" value="nuclear">{% if img('img_pfcolor_nuclear') %}<img src="{{ img('img_pfcolor_nuclear') }}" alt="">{% endif %} Nuclear geel</label>
-          <label class="pf-color"><input type="radio" name="playfieldColorUi" value="heat">{% if img('img_pfcolor_heat') %}<img src="{{ img('img_pfcolor_heat') }}" alt="">{% endif %} Heat rood</label>
+          <label class="pf-color"><input type="radio" name="playfieldColorUi" value="radiation"><img data-vx-img="img_pfcolor_radiation" {% if img('img_pfcolor_radiation') %}src="{{ img('img_pfcolor_radiation') }}"{% else %}hidden{% endif %} alt=""> Radiation groen</label>
+          <label class="pf-color"><input type="radio" name="playfieldColorUi" value="storm" checked><img data-vx-img="img_pfcolor_storm" {% if img('img_pfcolor_storm') %}src="{{ img('img_pfcolor_storm') }}"{% else %}hidden{% endif %} alt=""> Storm blauw</label>
+          <label class="pf-color"><input type="radio" name="playfieldColorUi" value="nuclear"><img data-vx-img="img_pfcolor_nuclear" {% if img('img_pfcolor_nuclear') %}src="{{ img('img_pfcolor_nuclear') }}"{% else %}hidden{% endif %} alt=""> Nuclear geel</label>
+          <label class="pf-color"><input type="radio" name="playfieldColorUi" value="heat"><img data-vx-img="img_pfcolor_heat" {% if img('img_pfcolor_heat') %}src="{{ img('img_pfcolor_heat') }}"{% else %}hidden{% endif %} alt=""> Heat rood</label>
         </div>
         <button type="button" class="btn btn-primary btn-sm" onclick="saveNamedProfilePlayfield()"><i class="fas fa-floppy-disk"></i> Nu opslaan</button>
       </div>
@@ -498,7 +514,7 @@ details.more summary::-webkit-details-marker{display:none}
       <div class="panel" id="missionsPanel" data-feat="missions">
         <div class="panel-h"><div class="panel-ic" style="--c:#a78bfa"><i class="fas fa-flag"></i></div><div class="panel-t">Missies voor runners {{ ibtn('Missies', 'Zodat runners niet de hele tijd op dezelfde plek blijven zitten: er verschijnt een missiepunt op de kaart. Een runner die er komt, kiest een makkelijke, middel of moeilijke missie (of Laat maar). Halen geeft bonuspunten: middel x2, moeilijk x3. Mislukken kost niets, behalve bij de Spion-missie: die geeft je de plek van een hunter, dus mislukken of stoppen kost daar punten. Daarna verschijnt het volgende missiepunt ergens anders.') }}</div></div>
         <p class="panel-sub">Bij een missiepunt kiest de runner zelf: makkelijk, middel of moeilijk. Of Laat maar.</p>
-        {% if img('img_style_missions') %}<div class="pick small" style="min-height:140px;margin-bottom:12px;cursor:default"><div class="bg" style="background-image:url('{{ img('img_style_missions') }}')"></div></div>{% endif %}
+        <div class="pick small" style="min-height:140px;margin-bottom:12px;cursor:default;display:{{ 'flex' if img('img_style_missions') else 'none' }}" data-vx-art-panel="img_style_missions"><div class="bg" data-vx-picture="img_style_missions" {% if img('img_style_missions') %}style="background-image:url('{{ img('img_style_missions') }}')"{% endif %}></div></div>
         <div class="set" style="border-top:none;padding-top:0">
           <div class="set-ic" style="color:#a78bfa"><i class="fas fa-flag"></i></div>
           <div class="set-tx"><div class="set-t">Missies aan</div><div class="set-s">Runners kiezen een missie bij een missiepunt</div></div>
@@ -518,7 +534,7 @@ details.more summary::-webkit-details-marker{display:none}
       <div class="panel" id="zonePanel" data-feat="zone">
         <div class="panel-h"><div class="panel-ic" style="--c:#ef4444"><i class="fas fa-circle-dot"></i></div><div class="panel-t">Krimpende zone {{ ibtn('Krimpende zone', 'Net als bij Fortnite wordt het speelveld steeds kleiner. Iedereen krijgt vooraf een melding met een aftelling en het nieuwe centrum (ook op de kaart). Wie buiten de nieuwe zone staat loopt af. Dit werkt het mooist met een getekend speelveld; zonder speelveld maakt VenTrax een cirkel van 600 m rond de spelers.') }}</div></div>
         <p class="panel-sub">Het speelveld wordt tijdens het spel kleiner. Je kunt dit aan- en uitzetten.</p>
-        {% if img('img_style_zone') %}<div class="pick small" style="min-height:140px;margin-bottom:12px;cursor:default"><div class="bg" style="background-image:url('{{ img('img_style_zone') }}')"></div></div>{% endif %}
+        <div class="pick small" style="min-height:140px;margin-bottom:12px;cursor:default;display:{{ 'flex' if img('img_style_zone') else 'none' }}" data-vx-art-panel="img_style_zone"><div class="bg" data-vx-picture="img_style_zone" {% if img('img_style_zone') %}style="background-image:url('{{ img('img_style_zone') }}')"{% endif %}></div></div>
         <div class="set" style="border-top:none;padding-top:0">
           <div class="set-ic" style="color:#ef4444"><i class="fas fa-circle-dot"></i></div>
           <div class="set-tx"><div class="set-t">Zone laten krimpen</div><div class="set-s">Iedereen krijgt een melding en het nieuwe centrum</div></div>
@@ -537,21 +553,7 @@ details.more summary::-webkit-details-marker{display:none}
         </div>
       </div>
 
-      <div class="panel">
-        <div class="panel-h"><div class="panel-ic" style="--c:#a78bfa"><i class="fas fa-volume-high"></i></div><div class="panel-t">Geluid &amp; sfeer {{ ibtn('Geluid & sfeer', 'Een thema bepaalt de geluidjes (start, hunter in de buurt, lootbox, ...) en het uiterlijk van het spel, bijvoorbeeld een enge Halloween-sfeer. De beheerder maakt en wijzigt thema\'s in het Admin Panel.') }}</div></div>
-        <p class="panel-sub">Kies het thema voor geluid en uiterlijk. Je ziet meteen een voorbeeld; dit geldt alleen voor dit nieuwe spel.</p>
-        <p id="themePreviewStatus" aria-live="polite" style="color:var(--accent);font-weight:700;margin-bottom:12px"></p>
-        <div class="picks three">
-          {% for th in sound_themes %}
-          <label class="pick small {{ 'sel' if default_sound_theme and th.id == default_sound_theme.id }}" style="--c:{{ th.accent or '#c4161c' }}" onclick="selTheme(this)">
-            <input type="radio" name="sound_theme" value="{{ th.id }}" style="display:none" {{ 'checked' if default_sound_theme and th.id == default_sound_theme.id }}>
-            {% if img('img_soundtheme_' ~ th.id, th.id) %}<div class="bg" style="background-image:url('{{ img('img_soundtheme_' ~ th.id, th.id) }}')"></div>{% elif th.slug == 'kerst' %}<div class="bg" style="background-image:url('/static/img/vx-christmas-bg.webp')"></div>{% else %}<div class="ph" style="font-size:34px"><i class="fas {{ 'fa-ghost' if th.skin == 'halloween' else 'fa-music' }}"></i></div>{% endif %}
-            <div class="pick-ck"><i class="fas fa-check"></i></div>
-            <div class="pick-body"><div class="pick-t" style="font-size:15px">{{ th.name }}</div></div>
-          </label>
-          {% endfor %}
-        </div>
-      </div>
+
 
       <div class="panel">
         <div class="panel-h"><div class="panel-ic" style="--c:var(--warn)"><i class="fas fa-id-badge"></i></div><div class="panel-t">Classes {{ ibtn('Classes', 'Als classes aan staan krijgt iedere speler willekeurig een rol met een speciale kracht en een cooldown, zoals Echo, Hack of een landmijn. Het gekozen thema bepaalt de sfeer van de namen.') }}</div></div>
@@ -636,18 +638,44 @@ function markPicks(name){
 }
 const THEME_PREVIEWS={{ theme_previews|default({})|tojson }};
 function previewSelectedTheme(){
-  const selected=document.querySelector('[name=sound_theme]:checked')?.value;
+  const selected=document.getElementById('soundThemeSelect')?.value;
   const preview=THEME_PREVIEWS[selected];
   if(!preview)return;
   const root=document.documentElement;
   root.dataset.skin=preview.skin;
+  root.dataset.themeSlug=preview.slug;
+  root.style.setProperty('--hfont', `'VXNum','${preview.font_head}',sans-serif`);
+  root.style.setProperty('--bfont', `'VXNum','${preview.font_body}',sans-serif`);
+  root.style.setProperty('--r',preview.radius+'px');
+  root.style.setProperty('--r2',(preview.radius*.66)+'px');
+  let fonts=document.getElementById('vxPreviewFonts');
+  if(!fonts){fonts=document.createElement('link');fonts.id='vxPreviewFonts';fonts.rel='stylesheet';document.head.append(fonts);}
+  if(preview.font_url)fonts.href=preview.font_url;else fonts.removeAttribute('href');
+  let faces=document.getElementById('vxPreviewFaces');
+  if(!faces){faces=document.createElement('style');faces.id='vxPreviewFaces';document.head.append(faces);}
+  faces.textContent=preview.font_faces;
+  const logo=document.querySelector('.nav-brand img');if(logo&&preview.logo)logo.src='/backgrounds/'+encodeURIComponent(preview.logo);
+  const cardArt=document.getElementById('themeCardArt');
+  if(cardArt)cardArt.style.backgroundImage=preview.card?'url("'+preview.card+'")':(preview.bg_image?'url("/backgrounds/'+encodeURIComponent(preview.bg_image)+'")':'none');
   root.style.setProperty('--accent',preview.accent);
   root.style.setProperty('--accent-glow',preview.accent+'44');
   root.style.setProperty('--bg',preview.bg_color);
   root.style.setProperty('--vx-bg-overlay',preview.bg_image?preview.bg_overlay/100:0);
-  if(['christmas','halloween'].includes(preview.skin)&&typeof applyTheme==='function')applyTheme('dark');
+  if(typeof applyTheme==='function')applyTheme(localStorage.getItem('vf_theme')||'dark');
+  if(root.dataset.theme==='light')root.style.removeProperty('--bg');
+  const meta=document.querySelector('meta[name=theme-color]');if(meta)meta.content=preview.bg_color;
   const bg=document.querySelector('.site-bg');
-  if(bg){bg.style.backgroundImage=preview.bg_image?'url("/backgrounds/'+encodeURIComponent(preview.bg_image)+'")':'none';bg.style.backgroundColor='var(--bg)';}
+  if(bg){bg.style.backgroundImage=preview.bg_image?'url("/backgrounds/'+encodeURIComponent(preview.bg_image)+'")':'none';bg.style.backgroundSize='cover';bg.style.backgroundPosition='center';bg.style.backgroundRepeat='no-repeat';bg.style.backgroundColor='var(--bg)';}
+  const fx={halloween:['🦇','👻','🕸️'],kerst:['❄','❅','❆'],sinterklaas:['🍪','❄','🎁'],pasen:['🥚','🐣','🌷'],oudennieuw:['✨','🎆'],koningsdag:['🟠','🎉'],zomer:['☀️','🫧']};
+  const layer=document.querySelector('.fx-layer');
+  if(layer){
+    const symbols=fx[preview.slug];layer.hidden=!symbols;
+    if(symbols)layer.querySelectorAll('span').forEach((el,i)=>{
+      el.textContent=symbols[i%symbols.length];
+      el.className='fx '+(preview.slug==='halloween'?'fx-float':['oudennieuw','zomer'].includes(preview.slug)?'fx-rise':'fx-fall');
+    });
+  }
+  if(window.VXSound&&preview.sound) VXSound.init({theme:preview.sound,hint:false});
   const status=document.getElementById('themePreviewStatus');if(status)status.textContent='Gekozen: '+preview.name;
   document.querySelectorAll('[data-vx-picture]').forEach(el=>{
     const asset=preview.images?.[el.dataset.vxPicture];
@@ -655,8 +683,14 @@ function previewSelectedTheme(){
     el.style.backgroundImage=asset?'url("'+asset+'")':'';
     el.querySelectorAll('i').forEach(i=>i.style.display=asset?'none':'');
   });
+  document.querySelectorAll('[data-vx-img]').forEach(el=>{
+    const asset=preview.images?.[el.dataset.vxImg];
+    if(asset)el.src=asset;else el.removeAttribute('src');
+    el.hidden=!asset;
+  });
+  document.querySelectorAll('[data-vx-fallback]').forEach(el=>el.hidden=!!preview.images?.[el.dataset.vxFallback]);
+  document.querySelectorAll('[data-vx-art-panel]').forEach(el=>el.style.display=preview.images?.[el.dataset.vxArtPanel]?'flex':'none');
 }
-function selTheme(el){const r=el.querySelector('input'); if(r){r.checked=true; markPicks('sound_theme');previewSelectedTheme();}}
 document.addEventListener('DOMContentLoaded',previewSelectedTheme);
 document.addEventListener('change',ev=>{if(ev.target.matches('[name=sound_theme]'))previewSelectedTheme();});
 
@@ -954,7 +988,7 @@ function applyGameTemplate(idx){
     document.querySelectorAll('[name=classes_'+side+']').forEach(cb=>{cb.checked=list.includes(cb.value);});
   });
   tog('classOpts', document.getElementById('classesEnabled')); clsCount();
-  if(e.sound_theme) {setFormValue('sound_theme', e.sound_theme);previewSelectedTheme();}
+  if(e.sound_theme && THEME_PREVIEWS[e.sound_theme]) {setFormValue('sound_theme', e.sound_theme);previewSelectedTheme();}
   setFormValue('class_cooldown_sec', e.class_cooldown_sec);
   setFormValue('dropboxes_per_team', e.dropboxes_per_team);
   setFormValue('dropboxes_global', e.dropboxes_global);
@@ -1233,7 +1267,7 @@ function buildSummary(){
   const runnerTxt=runnerSel?.value==='off'?'Uitgeschakeld':runnerSel?.value==='custom'?(document.querySelector('[name=runner_interval_custom]')?.value||'?')+' sec':runnerSel?.options[runnerSel.selectedIndex]?.text||'-';
   const on=id=>!!document.getElementById(id)?.checked;
   const nm=n=>!!document.querySelector(`[name=${n}]`)?.checked;
-  const theme=document.querySelector('[name=sound_theme]:checked')?.closest('.pick')?.querySelector('.pick-t')?.textContent||'-';
+  const theme=document.getElementById('soundThemeSelect')?.selectedOptions[0]?.textContent||'-';
   const nCls=s=>document.querySelectorAll('[name=classes_'+s+']:checked').length;
   const chip=(label,icon,isOn)=>`<span class="chip ${isOn?'on':''}"><i class="fas ${isOn?'fa-check':'fa-xmark'}"></i> ${label}</span>`;
   const extras=[['extra_dropboxes','Dropboxes'],['extra_landmine','Landmijn'],['extra_laser','Laser'],['extra_tripwire','Tripwire'],['feat_hacker','Hacker'],['feat_glitch','Glitch'],['extra_echo','Echo'],['extra_shelter','Schuilkelders']];
