@@ -41,3 +41,4 @@ Basis: main `536c7ca` (kersthotfix #33). Gebruiker wil een speels en stoer GPS-j
 - [x] Herstartveilige migratie voegt de ontbrekende thema's éénmalig toe aan een bestaande database zonder de gekozen standaard of aangepaste thema's te overschrijven.
 - [x] 17 gerichte tests geslaagd; de tests controleren de 11 art-/audiopakketten, upgrade van bestaande database, behoud van instellingen en de aparte thema's voor site, lobby, gasten en game-audio.
 - [ ] Fysieke telefoon- en audiotest na de uitrol; lokaal is geen Chromium-binary beschikbaar.
+- [x] Volledige regressie: **173 Python-tests geslaagd** (bestaande deprecatie-waarschuwingen), Node tracker-lifecycle en syntaxcontrole service worker geslaagd. Alle 15 gewijzigde bestanden zijn op Git-blob-SHA gecontroleerd; de remote tree is identiek aan de lokale commit.
