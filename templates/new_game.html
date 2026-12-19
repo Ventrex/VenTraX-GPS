@@ -31,7 +31,8 @@
 .custom-input-row{display:none;margin-top:10px}
 
 /* ---------- picture cards (role, difficulty, style, class theme, sound theme) ---------- */
-.picks{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.picks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media(max-width:440px){.panel{padding:15px}.pick-body{padding:10px}.pick-t{overflow-wrap:anywhere}.pick-d{overflow-wrap:anywhere}}
 @media(max-width:420px){.picks.wide{grid-template-columns:1fr}}
 .picks.three{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
 .pick{position:relative;border-radius:20px;overflow:hidden;border:2px solid var(--border);cursor:pointer;min-height:176px;display:flex;align-items:flex-end;background:var(--bg3);transition:transform .2s,border-color .2s,box-shadow .2s;-webkit-tap-highlight-color:transparent}
@@ -664,7 +665,7 @@ function previewSelectedTheme(){
   if(root.dataset.theme==='light')root.style.removeProperty('--bg');
   const meta=document.querySelector('meta[name=theme-color]');if(meta)meta.content=preview.bg_color;
   const bg=document.querySelector('.site-bg');
-  if(bg){bg.style.backgroundImage=preview.bg_image?'url("/backgrounds/'+encodeURIComponent(preview.bg_image)+'")':'none';bg.style.backgroundColor='var(--bg)';}
+  if(bg){bg.style.backgroundImage=preview.bg_image?'url("/backgrounds/'+encodeURIComponent(preview.bg_image)+'")':'none';bg.style.backgroundSize='cover';bg.style.backgroundPosition='center';bg.style.backgroundRepeat='no-repeat';bg.style.backgroundColor='var(--bg)';}
   const fx={halloween:['🦇','👻','🕸️'],kerst:['❄','❅','❆'],sinterklaas:['🍪','❄','🎁'],pasen:['🥚','🐣','🌷'],oudennieuw:['✨','🎆'],koningsdag:['🟠','🎉'],zomer:['☀️','🫧']};
   const layer=document.querySelector('.fx-layer');
   if(layer){

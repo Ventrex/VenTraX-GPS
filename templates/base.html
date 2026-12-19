@@ -214,6 +214,15 @@ input:checked+.slider::before{transform:translateX(20px)}
 .role-pick.sel-hunter,.role-pick.selected-hunter{border-color:var(--danger);background:rgba(239,68,68,.07)}
 .role-pick.sel-runner,.role-pick.selected-runner{border-color:var(--danger);background:rgba(239,68,68,.07)}
 .role-icon{font-size:38px;margin-bottom:10px}
+.role-pick.has-art{position:relative;overflow:hidden;min-height:188px;display:flex;flex-direction:column;justify-content:flex-end;text-align:left;background-size:cover!important;background-position:center 30%!important;color:white;padding:13px}
+.role-pick.has-art .role-name,.role-pick.has-art .role-desc{color:#fff!important;text-shadow:0 1px 5px #000}
+.role-pick.selected-hunter,.role-option:has(input:checked) .role-pick.hunter-art{border-color:var(--hunter);box-shadow:0 0 0 2px var(--hunter)}
+.role-pick.selected-runner,.role-option:has(input:checked) .role-pick.runner-art{border-color:var(--runner);box-shadow:0 0 0 2px var(--runner)}
+.role-option{min-width:0;cursor:pointer;position:relative}
+.role-option input{position:absolute;opacity:0}
+.role-option:focus-within .role-pick{outline:2px solid var(--accent)}
+.role-art-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+
 .role-name{font-family:var(--hfont);font-size:18px;font-weight:700;margin-bottom:5px}
 
 /* FOOTER */

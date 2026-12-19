@@ -7,7 +7,7 @@
 .vx-map-art{width:38px;height:38px;object-fit:contain;position:relative;left:-4px;top:-4px}
 .vx-end-art{width:100px;height:100px;object-fit:contain}
 html[data-skin="christmas"] #cdOverlay,html[data-skin="christmas"] #outScreen,html[data-skin="christmas"] #endScreen{
-  background-image:linear-gradient(180deg,rgba(3,14,12,.76),rgba(3,14,12,.87)),url('/static/img/vx-christmas-bg.webp')!important;background-size:cover!important;background-position:center!important}
+  background-image:linear-gradient(180deg,rgba(3,14,12,.76),rgba(3,14,12,.87)),url('/backgrounds/{{ site_bg or 'vx-christmas-town.webp' }}')!important;background-size:cover!important;background-position:center!important}
 html[data-skin="christmas"] #lrBox{filter:drop-shadow(0 0 14px #c79b42)}
 @media(prefers-reduced-motion:reduce){.zone-edge,.zone-next,.radar,.lr-box{animation:none!important}}
 body.vx-low-power #map{filter:brightness(.58) saturate(.55)}
@@ -370,7 +370,7 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
     <div id="vxLife" role="status" style="position:absolute;right:70px;top:8px;z-index:430;background:rgba(3,14,12,.94);border:1px solid #fff3;border-radius:12px;padding:7px 11px;font-size:13px;font-weight:700"><i class="fas fa-heart" style="color:#ff7373"></i> <span id="lifeCount">{{ lives }}/{{ max_lives }}</span></div>
     <div id="vxControls" style="position:absolute;right:8px;bottom:110px;z-index:430;display:grid;gap:7px;justify-items:end">
       {% if snowball_enabled and me.role == 'runner' %}
-      <button id="snowballBtn" onclick="throwSnowball()" class="btn btn-primary" style="min-height:48px" disabled>{% if page_skin=='christmas' %}<img class="vx-item-art" src="/static/img/vx-christmas-snowball.webp" alt="">{% else %}<i class="fas fa-snowflake"></i>{% endif %} <span id="snowballLabel">Kompas zoekt</span></button>
+      <button id="snowballBtn" onclick="throwSnowball()" class="btn btn-primary" style="min-height:48px" disabled>{% if page_skin=='christmas' %}<img class="vx-item-art" src="/static/img/vx-christmas-item-snowball.webp" alt="">{% else %}<i class="fas fa-snowflake"></i>{% endif %} <span id="snowballLabel">Kompas zoekt</span></button>
       {% endif %}
       <div style="display:flex;gap:6px"><button class="mab" id="btnFit" onclick="fitBoth()" title="Kaart resetten" aria-label="Kaart resetten"><i class="fas fa-crosshairs"></i></button>
     <button class="mab" id="btnTilt" onclick="toggleMapTilt()" title="Satellietfoto kantelen (geen 3D-terrein)" aria-label="Satellietfoto kantelen" aria-pressed="false">2.5D</button></div>
@@ -489,7 +489,7 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
   <button class="btn btn-primary btn-lg lr-ok" id="lrOk" style="display:none"><i class="fas fa-check"></i> Top!</button>
 </div>
 <div id="outScreen">
-  <div style="font-size:64px;margin-bottom:8px">{% if page_skin=='christmas' %}<img class="vx-end-art" src="/static/img/vx-christmas-snowball.webp" alt="">{% else %}<i class="fas fa-skull"></i>{% endif %}</div>
+  <div style="font-size:64px;margin-bottom:8px">{% if page_skin=='christmas' %}<img class="vx-end-art" src="/static/img/vx-christmas-item-snowball.webp" alt="">{% else %}<i class="fas fa-skull"></i>{% endif %}</div>
   <div class="end-title">Je bent af</div>
   <div id="outWhy" style="margin:6px 0 18px;font-size:15px;opacity:.9"></div>
   <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
@@ -2788,7 +2788,7 @@ function showEndScreen(data) {
       const won = !noPoints && (winnerRole ? winnerRole === MY_ROLE : (MY_ROLE === 'hunter' || !summary.is_caught));
       el.classList.remove('win','lose','neutral');
       el.classList.add(noPoints ? 'neutral' : (won ? 'win' : 'lose'));
-      document.getElementById('endEmoji').innerHTML = SOUND_THEME.skin==='christmas' ? `<img class="vx-end-art" src="/static/img/vx-christmas-${won?'gift-open':'mission'}.webp" alt="">` : noPoints ? '<i class="fas fa-circle-info"></i>' : (won ? '<i class="fas fa-trophy"></i>' : '<i class="fas fa-face-frown"></i>');
+      document.getElementById('endEmoji').innerHTML = SOUND_THEME.skin==='christmas' ? `<img class="vx-end-art" src="/static/img/vx-christmas-item-${won?'gift-open':'mission'}.webp" alt="">` : noPoints ? '<i class="fas fa-circle-info"></i>' : (won ? '<i class="fas fa-trophy"></i>' : '<i class="fas fa-face-frown"></i>');
       document.getElementById('endTitle').textContent = noPoints ? 'Spel afgesloten' : (won ? 'Gewonnen!' : 'Helaas verloren');
       document.getElementById('endSubtitle').textContent = summary.end_message || data.message || (won
         ? 'Jullie missie is gelukt. Goed gespeeld!'

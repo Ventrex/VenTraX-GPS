@@ -60,7 +60,7 @@
 .qr-fs.open{display:flex}
 .qr-fs img{border-radius:12px;max-width:min(320px,85vw);max-height:85vw}
 /* Role switch */
-.role-switch{display:flex;gap:8px;margin-top:8px}
+.role-switch{display:flex;gap:8px;margin-top:8px}.role-switch .rs-btn{min-width:0;flex-direction:column}.rs-btn img{width:100%;height:100px;border-radius:8px;object-fit:cover;object-position:center 28%}
 .rs-btn{flex:1;padding:10px;border-radius:var(--r2);border:2px solid var(--border);background:none;color:var(--text2);cursor:pointer;font-size:14px;font-weight:600;font-family:inherit;transition:all .2s;display:flex;align-items:center;justify-content:center;gap:6px}
 .rs-btn.active-hunter{border-color:var(--hunter);background:rgba(59,130,246,.1);color:var(--hunter)}
 .rs-btn.active-runner{border-color:var(--runner);background:rgba(16,185,129,.1);color:var(--runner)}
@@ -228,8 +228,8 @@
         <div style="border-top:1px solid var(--border);padding-top:14px;margin-top:2px">
           <div style="font-size:13px;color:var(--text2);font-weight:600;margin-bottom:8px">Jouw Rol</div>
           <div class="role-switch">
-            <button class="rs-btn {{ 'active-hunter' if me.role=='hunter' else '' }}" id="rsHunter" onclick="switchRole('hunter')"><i class="fas fa-crosshairs"></i> Hunter</button>
-            <button class="rs-btn {{ 'active-runner' if me.role=='runner' else '' }}" id="rsRunner" onclick="switchRole('runner')"><i class="fas fa-person-running"></i> Runner</button>
+            <button class="rs-btn {{ 'active-hunter' if me.role=='hunter' else '' }}" id="rsHunter" onclick="switchRole('hunter')">{% if img('img_role_hunter') %}<img src="{{ img('img_role_hunter') }}" alt="">{% else %}<i class="fas fa-crosshairs"></i>{% endif %} Hunter</button>
+            <button class="rs-btn {{ 'active-runner' if me.role=='runner' else '' }}" id="rsRunner" onclick="switchRole('runner')">{% if img('img_role_runner') %}<img src="{{ img('img_role_runner') }}" alt="">{% else %}<i class="fas fa-person-running"></i>{% endif %} Runner</button>
           </div>
           <div id="roleSwitchMsg" style="font-size:12px;color:var(--text2);margin-top:6px;display:none"></div>
         </div>

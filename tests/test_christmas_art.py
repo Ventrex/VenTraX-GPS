@@ -4,7 +4,8 @@ from PIL import Image
 from test_catch_items_shelters import setup_game, login, CODE
 
 def test_all_original_art_is_packaged():
-    assets=list(Path('static/img').glob('vx-christmas-*.webp'))
+    assets=[p for p in Path('static/img').glob('vx-christmas-*.webp')
+            if not p.stem.startswith(('vx-christmas-card-', 'vx-christmas-item-')) and p.stem not in ('vx-christmas-logo', 'vx-christmas-town')]
     assert len(assets)==17
     for p in assets:
         with Image.open(p) as im:
@@ -21,9 +22,9 @@ def test_christmas_assets_follow_game_not_default(appmodule,client):
         m.SiteSetting.set(m._extras_key(gid),json.dumps({'sound_theme':th.id,'snowball_enabled':True}))
     login(client,hid)
     page=client.get(f'/game/{CODE}').get_data(as_text=True)
-    assert 'data-skin="christmas"' in page and 'vx-christmas-gift.webp' in page
-    assert 'vx-christmas-shelter.webp' in page and 'vx-christmas-mission.webp' in page
-    assert client.get('/backgrounds/vx-christmas-gift.webp').status_code==200
+    assert 'data-skin="christmas"' in page and 'vx-christmas-item-gift.webp' in page
+    assert 'vx-christmas-item-shelter.webp' in page and 'vx-christmas-item-mission.webp' in page
+    assert client.get('/backgrounds/vx-christmas-item-gift.webp').status_code==200
 
 def test_original_sound_pack_used_for_christmas(appmodule,client):
     m=appmodule
@@ -57,7 +58,7 @@ def test_selected_admin_theme_previews_then_explicitly_activates(appmodule, clie
     assert 'Seasonal styling is independent' in html
     assert 'id="activateTheme"' in html
     assert 'Voorbeeld – nog niet actief' in html
-    assert '/backgrounds/vx-christmas-bg.webp' in html
+    assert '/backgrounds/vx-christmas-town.webp' in html
     with m.app.app_context():
         assert m.get_default_sound_theme().id == default_id
 
@@ -67,11 +68,11 @@ def test_selected_admin_theme_previews_then_explicitly_activates(appmodule, clie
     site = anon.get('/').get_data(as_text=True)
     assert 'data-skin="christmas"' in site
     assert 'Seasonal styling is independent' in site
-    assert "background:url('/backgrounds/vx-christmas-bg.webp')" in site
+    assert "background:url('/backgrounds/vx-christmas-town.webp')" in site
     assert 'body{isolation:isolate;' in site
     assert 'fx-layer' in site
     assert anon.get('/api/sound_theme').get_json()['skin'] == 'christmas'
-    assert anon.get('/backgrounds/vx-christmas-bg.webp').status_code == 200
+    assert anon.get('/backgrounds/vx-christmas-town.webp').status_code == 200
     assert client.post(f'/admin/sounds/theme/{default_id}/default').status_code == 302
     assert 'data-skin="classic"' in anon.get('/').get_data(as_text=True)
 
@@ -87,9 +88,9 @@ def test_old_christmas_record_with_missing_assets_has_runtime_defaults(appmodule
         m.SiteSetting.set(m._img_setting('img_loot_box', th.id), 'removed-custom-box.png')
         m.db.session.commit()
         assert m.theme_skin(th) == 'christmas'
-        assert m.theme_ui(th)['bg_image'] == 'vx-christmas-bg.webp'
+        assert m.theme_ui(th)['bg_image'] == 'vx-christmas-town.webp'
         assert m.theme_ui(th)['accent'] == '#d9b560'
-        assert m.site_image('img_loot_box', th.id) == '/backgrounds/vx-christmas-gift.webp'
+        assert m.site_image('img_loot_box', th.id) == '/backgrounds/vx-christmas-item-gift.webp'
         assert m.sound_theme_payload(th)['events']['go'][0]['url'].endswith('/christmas/go.mp3')
 
 
@@ -105,9 +106,9 @@ def test_wizard_can_switch_to_kerst_and_back_to_classic(appmodule, client):
     previews = json.loads(re.search(r'const THEME_PREVIEWS=(.*?);\n', html).group(1))
     festive, classic = previews[str(xmas_id)], previews[str(classic_id)]
     assert festive['skin'] == 'christmas'
-    assert festive['bg_image'] == 'vx-christmas-bg.webp'
-    assert festive['images']['img_role_hunter'].endswith('vx-christmas-hunter.webp')
-    assert festive['images']['img_class_bomexpert'].endswith('vx-christmas-snowball.webp')
+    assert festive['bg_image'] == 'vx-christmas-town.webp'
+    assert festive['images']['img_role_hunter'].endswith('vx-christmas-card-hunter.webp')
+    assert festive['images']['img_class_bomexpert'].endswith('vx-christmas-card-bomexpert.webp')
     assert classic['skin'] == 'classic'
     assert not classic['images']['img_role_hunter']
     assert 'id="themePreviewStatus"' in html
@@ -128,6 +129,7 @@ def test_theme_selection_is_immediate_and_game_selection_is_separate(appmodule, 
     client.post(f'/admin/sounds/theme/{xc}/default')
     home = m.app.test_client().get('/')
     assert 'data-skin="christmas"' in home.get_data(as_text=True)
+    assert 'vx-christmas-logo.webp' in home.get_data(as_text=True)
     assert 'Kerstmodus aan' in home.get_data(as_text=True)
     assert 'Halloween-modus aan' not in home.get_data(as_text=True)
     assert 'no-store' in home.headers['Cache-Control']
@@ -141,6 +143,40 @@ def test_theme_selection_is_immediate_and_game_selection_is_separate(appmodule, 
     # Changing the default does not silently change a game's chosen theme.
     client.post(f'/admin/sounds/theme/{hw}/default')
     assert 'data-skin="christmas"' in client.get(f'/lobby/{code}').get_data(as_text=True)
-    assert 'data-skin="christmas"' in m.app.test_client().get(f'/join/{code}/guest').get_data(as_text=True)
+    guest = m.app.test_client().get(f'/join/{code}/guest').get_data(as_text=True)
+    assert 'data-skin="christmas"' in guest
+    assert 'vx-christmas-card-hunter.webp' in guest and 'vx-christmas-card-runner.webp' in guest
     assert m.app.test_client().get('/api/sound_theme').json['skin'] == 'halloween'
     assert client.get(f'/api/sound_theme/{code}').json['skin'] == 'christmas'
+
+def test_complete_story_art_is_present_and_legacy_stock_is_upgraded(appmodule, client):
+    m = appmodule
+    cards = list(Path('static/img').glob('vx-christmas-card-*.webp'))
+    items = list(Path('static/img').glob('vx-christmas-item-*.webp'))
+    assert len(cards) == 41 and len(items) == 16
+    for p in cards:
+        with Image.open(p) as im:
+            assert im.format == 'WEBP' and min(im.size) >= 300
+    for p in items:
+        with Image.open(p) as im:
+            assert im.format == 'WEBP' and im.size == (320,320) and 'A' in im.getbands()
+    with m.app.app_context():
+        kerst = m.SoundTheme.query.filter_by(slug='kerst').one()
+        assert set(m.IMAGE_KEYS) == set(m.CHRISTMAS_ART)
+        for key in m.IMAGE_KEYS:
+            url = m.site_image(key, kerst.id)
+            assert url.endswith('.webp') and 'vx-christmas-' in url, key
+            assert client.get(url).status_code == 200
+        assert m.site_image('img_role_hunter', kerst.id) != m.site_image('img_role_runner', kerst.id)
+        assert m.site_image('img_loot_points_small', kerst.id) != m.site_image('img_loot_points_big', kerst.id)
+        # Simulate the previous Docker DB's stored stock images and palette.
+        kerst.bg_image = 'vx-christmas-bg.webp'
+        kerst.accent = '#ff6a13'
+        kerst.bg_color = '#06040a'
+        m.SiteSetting.set(m._img_setting('img_role_hunter', kerst.id), 'vx-christmas-hunter.webp')
+        assert m.site_image('img_role_hunter', kerst.id).endswith('vx-christmas-card-hunter.webp')
+        assert m.theme_ui(kerst)['bg_image'] == 'vx-christmas-town.webp'
+        assert m.theme_ui(kerst)['accent'] == '#d9b560'
+        custom = next(Path('static/backgrounds').glob('179*.png')).name
+        m.SiteSetting.set(m._img_setting('img_role_hunter', kerst.id), custom)
+        assert m.site_image('img_role_hunter', kerst.id) == '/backgrounds/' + custom

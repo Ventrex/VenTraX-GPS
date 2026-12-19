@@ -67,3 +67,6 @@ Oorspronkelijke werkbranch: `release/christmas-2026`, PR #32 gemerged op verzoek
 - [x] Gast- en team-join tonen de sfeer van het spel, niet die van de site. HTML en actuele thema-API mogen niet door oude browser-/CDN-cache worden geserveerd; terugnavigeren naar startpagina herlaadt indien uit bfcache.
 - [ ] Nieuwe art in dezelfde volvlakkige 3D-cartoonstijl als Halloween integreren; bestaande uploads behouden.
 - [ ] Volledige regressiesuite en lokaal mobiele browsercontrole. Productie: **git pull alleen is niet voldoende** (Dockerfile kopieert broncode naar image); gebruik daarna `docker compose up -d --build`.
+- [x] 41 nieuwe beeldvullende WebP-kaarten (rollen, zes unieke personages, moeilijkheid, spelstijlen, classes, extra's, vangmethodes en speelveld), 16 transparante item-/lootillustraties, nieuw rond kerstlogo en winterdorpsachtergrond. Alle 47 configureerbare beeldslots zijn gedekt; bestaande algemene uploads en eigen thema-uploads blijven bewaard. Nieuwe rolbeelden ook op gast/team-join en lobby, niet enkel de wizard.
+- [x] Runtimefallback en eenmalige migratie voor al opgeslagen oude ingebouwde kerstbeelden; bestanden buiten Docker-uploadvolumes.
+- [ ] Audio vernieuwen: eigen instrumentale kerstmuziek en onderscheidende actiegeluiden.

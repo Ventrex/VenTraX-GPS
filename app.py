@@ -1980,7 +1980,7 @@ def game_icons():
     theme = getattr(__import__('flask').g,'theme_override',None)
     if theme_skin(theme)=='christmas':
         for key in ('gift-open','mission','shelter','snowball','shield','lightning','tracker','compass'):
-            out[key.replace('-','_')]=f'/static/img/vx-christmas-{key}.webp'
+            out[key.replace('-','_')]=f'/static/img/vx-christmas-item-{key}.webp'
     return out
 
 # -- Items (EMP, Medkit), Lokaas, schuilkelders and the ways of catching ----------------------------
@@ -2843,9 +2843,10 @@ def get_profile_playfield(user_id):
 THEME_UI_DEFAULTS = {'accent': '#c4161c', 'bg_color': '#000000', 'font_head': 'Space Grotesk', 'font_body': 'DM Sans',
                      'radius': 12, 'bg_overlay': 82}
 HALLOWEEN_UI = {'accent': '#ff6a13', 'bg_color': '#06040a'}
-CHRISTMAS_UI = {'accent': '#d9b560', 'bg_color': '#06140e', 'bg_overlay': 60,
+CHRISTMAS_UI = {'accent': '#d9b560', 'bg_color': '#06140e', 'bg_overlay': 44,
                 'font_head': 'Playfair Display', 'font_body': 'DM Sans'}
-CHRISTMAS_BG = 'vx-christmas-bg.webp'
+CHRISTMAS_BG = 'vx-christmas-town.webp'
+CHRISTMAS_LOGO = 'vx-christmas-logo.webp'
 
 def theme_skin(theme):
     # The built-in seasonal theme must work for databases predating the skin migration.
@@ -2881,19 +2882,25 @@ def theme_ui(theme):
     d = {**d, **CHRISTMAS_UI} if christmas else d
     bg_image = _existing_bg(theme.bg_image or '')
     # Recover a missing/old background without replacing an existing custom upload.
-    builtin_bg = christmas and not bg_image
+    builtin_bg = christmas and (not bg_image or bg_image == 'vx-christmas-bg.webp')
     if builtin_bg:
         bg_image = _existing_bg(CHRISTMAS_BG)
-    legacy_palette = christmas and theme.accent == '#22c55e' and theme.bg_color == '#030a06'
+    legacy_palette = christmas and (theme.accent, theme.bg_color) in (
+        ('#22c55e', '#030a06'), ('#ff6a13', '#06040a')
+    )
+    logo = _existing_bg(theme.logo or '')
+    if christmas and (not logo or logo in ('logo_round.png', 'logo_default.png', '_logo_round.png')):
+        logo = _existing_bg(CHRISTMAS_LOGO)
+    logo = logo or SiteSetting.get('site_logo', '') or 'logo_round.png'
     return {
         'accent': d['accent'] if legacy_palette else (theme.accent or d['accent']),
         'bg_color': d['bg_color'] if legacy_palette else (theme.bg_color or d['bg_color']),
-        'font_head': theme.font_head or d['font_head'], 'font_body': theme.font_body or d['font_body'],
+        'font_head': d['font_head'] if legacy_palette else (theme.font_head or d['font_head']), 'font_body': theme.font_body or d['font_body'],
         'font_head_file': theme.font_head_file or '', 'font_body_file': theme.font_body_file or '',
         'radius': theme.radius if theme.radius is not None else d['radius'],
         'bg_overlay': d['bg_overlay'] if builtin_bg else (theme.bg_overlay or d['bg_overlay']),
         'bg_image': bg_image,
-        'logo': theme.logo or SiteSetting.get('site_logo', '') or 'logo_round.png',
+        'logo': logo,
     }
 
 def _existing_bg(name):
@@ -6390,44 +6397,56 @@ def _image_theme_id():
 def _img_setting(key, theme_id):
     return f'{key}@{theme_id}' if theme_id else key
 
+# Legacy shipped file names are not custom uploads. They are upgraded even if
+# a mounted production DB saved the old defaults before this release.
+CHRISTMAS_LEGACY_ASSETS = {
+    'vx-christmas-' + name + '.webp' for name in (
+        'bg','hunter','runner','snowstar','winterguard','elf','reindeer','gift','gift-open',
+        'compass','shield','lightning','medkit','mission','shelter','snowball','tracker'
+    )
+}
 CHRISTMAS_ART = {
-    'img_role_hunter':'hunter','img_role_runner':'runner',
-    'img_marker_hunter':'hunter','img_marker_runner':'runner',
-    'img_loot_box':'gift','img_loot_points_small':'mission','img_loot_points_medium':'gift-open',
-    'img_loot_points_big':'gift-open','img_loot_intel':'compass','img_loot_cooldown':'lightning',
-    'img_loot_shield':'shield','img_loot_emp':'lightning','img_loot_medkit':'medkit',
-    'img_extra_dropboxes':'gift','img_extra_landmine':'snowball','img_extra_laser':'tracker',
-    'img_extra_tripwire':'shield','img_extra_hacker':'tracker','img_extra_glitch':'lightning','img_extra_echo':'compass',
-    'img_extra_shelter':'shelter','img_catch_tag':'hunter','img_catch_lasso':'compass','img_catch_freeze':'snowball',
-    'diff_easy_img':'elf','diff_medium_img':'winterguard','diff_hard_img':'hunter','diff_custom_img':'compass',
-    'img_pf_field':'mission','img_pf_circle':'shield','img_pf_line':'tracker',
-    'img_pfcolor_radiation':'shield','img_pfcolor_storm':'snowball','img_pfcolor_nuclear':'gift-open','img_pfcolor_heat':'lightning',
-    'img_style_classic':'bg','img_style_adventure':'elf','img_style_battlefield':'winterguard',
-    'img_style_stealth':'runner','img_style_survival':'shelter','img_style_custom':'compass',
-    'img_style_zone':'shield','img_style_missions':'mission',
-    'img_class_signal_scout':'compass','img_class_codekraker':'tracker','img_class_bomexpert':'snowball',
-    'img_class_laserwachter':'tracker','img_class_saboteur':'shield','img_class_glitcher':'lightning',
-    'img_class_spoorzoeker':'compass','img_class_lokvogel':'elf','img_class_trackerschutter':'tracker'
+    'img_role_hunter':'card-hunter','img_role_runner':'card-runner',
+    'img_marker_hunter':'card-hunter','img_marker_runner':'card-runner',
+    'img_loot_box':'item-gift','img_loot_points_small':'item-points-small','img_loot_points_medium':'item-points-medium',
+    'img_loot_points_big':'item-points-big','img_loot_intel':'item-compass','img_loot_cooldown':'item-lightning',
+    'img_loot_shield':'item-shield','img_loot_emp':'item-emp','img_loot_medkit':'item-medkit',
+    'img_extra_dropboxes':'card-dropboxes','img_extra_landmine':'card-landmine','img_extra_laser':'card-laser',
+    'img_extra_tripwire':'card-tripwire','img_extra_hacker':'card-hacker','img_extra_glitch':'card-glitch','img_extra_echo':'card-echo',
+    'img_extra_shelter':'card-survival','img_catch_tag':'card-tag','img_catch_lasso':'card-lasso','img_catch_freeze':'card-freeze',
+    'diff_easy_img':'card-easy','diff_medium_img':'card-medium','diff_hard_img':'card-hard','diff_custom_img':'card-custom',
+    'img_pf_field':'card-field','img_pf_circle':'card-zone','img_pf_line':'card-tripwire',
+    'img_pfcolor_radiation':'item-tracker','img_pfcolor_storm':'item-emp','img_pfcolor_nuclear':'item-points-big','img_pfcolor_heat':'item-shield',
+    'img_style_classic':'card-classic','img_style_adventure':'card-adventure','img_style_battlefield':'card-battlefield',
+    'img_style_stealth':'card-stealth','img_style_survival':'card-survival','img_style_custom':'card-style-custom',
+    'img_style_zone':'card-zone','img_style_missions':'card-missions',
+    'img_class_signal_scout':'card-signal-scout','img_class_codekraker':'card-codekraker','img_class_bomexpert':'card-bomexpert',
+    'img_class_laserwachter':'card-laserwachter','img_class_saboteur':'card-saboteur','img_class_glitcher':'card-glitcher',
+    'img_class_spoorzoeker':'card-spoorzoeker','img_class_lokvogel':'card-lokvogel','img_class_trackerschutter':'card-trackerschutter'
+}
+CHRISTMAS_PERSONAS = {
+    'Kerstwachter':'kerstwachter','Sneeuwster':'sneeuwster','Winterwachter':'winterwachter',
+    'Pakjespiet':'pakjespiet','Kerstelf':'kerstelf','Rendier':'rendier',
 }
 
 def site_image(key, theme_id=None, *, theme=None, settings=None):
-    """Resolve scoped/custom art before built-in Christmas art and general pictures."""
+    """Use theme-specific custom uploads, then seasonal built-ins, then generic art."""
     tid = theme_id if theme_id is not None else _image_theme_id()
     read = settings.get if settings is not None else SiteSetting.get
-    if tid:
-        name = _existing_bg(read(_img_setting(key, tid), '') or '')
-        if name:
-            return f'/backgrounds/{name}'
     if tid and theme is None:
         theme = db.session.get(SoundTheme, tid)
-    if theme_skin(theme) == 'christmas':
+    christmas = theme_skin(theme) == 'christmas'
+    if tid:
+        name = _existing_bg(read(_img_setting(key, tid), '') or '')
+        if name and not (christmas and name in CHRISTMAS_LEGACY_ASSETS):
+            return f'/backgrounds/{name}'
+    if christmas:
         asset = CHRISTMAS_ART.get(key)
         if key == f'img_soundtheme_{tid}':
-            # A theme card has its own global admin-upload slot.
             name = _existing_bg(read(key, '') or '')
-            if name:
+            if name and name not in CHRISTMAS_LEGACY_ASSETS:
                 return f'/backgrounds/{name}'
-            asset = 'bg'
+            asset = 'card-town'
         if asset:
             name = _existing_bg(f'vx-christmas-{asset}.webp')
             if name:
@@ -6508,6 +6527,9 @@ def persona_dict(p):
     if not p:
         return None
     name = _existing_bg(p.image or '')
+    theme = db.session.get(SoundTheme, p.theme_id)
+    if theme_skin(theme) == 'christmas' and p.name in CHRISTMAS_PERSONAS and (not name or name in CHRISTMAS_LEGACY_ASSETS):
+        name = _existing_bg(f'vx-christmas-card-{CHRISTMAS_PERSONAS[p.name]}.webp')
     gender = p.gender if p.gender in PERSONA_GENDERS else ''
     default_icon = 'fa-person-dress' if gender == 'girl' else 'fa-person'
     return {'id': p.id, 'name': p.name, 'blurb': p.blurb or '', 'role': p.role, 'kind': persona_kind(p), 'gender': gender,
@@ -7689,6 +7711,8 @@ def bg_file(fn):
     # Site logo / background are chosen in the admin portal and live in the (volume-mounted)
     # backgrounds folder. If the file is missing there, fall back to the images shipped in
     # static/img instead of serving a broken image.
+    if fn.startswith('vx-christmas-') and os.path.isfile(os.path.join(IMG_FOLDER, fn)):
+        return send_from_directory(IMG_FOLDER, fn)
     if os.path.isfile(os.path.join(app.config['BG_FOLDER'], os.path.basename(fn))):
         return send_from_directory(app.config['BG_FOLDER'], fn)
     fallback = IMG_ALIASES.get(fn, fn)
@@ -7933,6 +7957,33 @@ def init_db():
                     kerst.bg_color = CHRISTMAS_UI['bg_color']
                 db.session.commit()
             SiteSetting.set('migr_christmas_visible_2026', '1')
+        if not SiteSetting.get('migr_christmas_story_art_2026'):
+            kerst = SoundTheme.query.filter_by(slug='kerst').first()
+            if kerst:
+                kerst.skin = 'christmas'
+                if not _existing_bg(kerst.bg_image or '') or kerst.bg_image in CHRISTMAS_LEGACY_ASSETS:
+                    kerst.bg_image = CHRISTMAS_BG
+                    kerst.bg_overlay = CHRISTMAS_UI['bg_overlay']
+                if not kerst.logo or kerst.logo in ('logo_round.png', 'logo_default.png', '_logo_round.png'):
+                    kerst.logo = CHRISTMAS_LOGO
+                if (kerst.accent, kerst.bg_color) in (('#22c55e', '#030a06'), ('#ff6a13', '#06040a')):
+                    kerst.accent = CHRISTMAS_UI['accent']
+                    kerst.bg_color = CHRISTMAS_UI['bg_color']
+                    kerst.font_head = CHRISTMAS_UI['font_head']
+                for persona in ThemePersona.query.filter_by(theme_id=kerst.id):
+                    if persona.name in CHRISTMAS_PERSONAS and (not persona.image or persona.image in CHRISTMAS_LEGACY_ASSETS):
+                        persona.image = f'vx-christmas-card-{CHRISTMAS_PERSONAS[persona.name]}.webp'
+                for key, asset in CHRISTMAS_ART.items():
+                    scope = _img_setting(key, kerst.id)
+                    old = SiteSetting.get(scope)
+                    if not old or old in CHRISTMAS_LEGACY_ASSETS:
+                        SiteSetting.set(scope, f'vx-christmas-{asset}.webp')
+                key = f'img_soundtheme_{kerst.id}'
+                old = SiteSetting.get(key)
+                if not old or old in CHRISTMAS_LEGACY_ASSETS:
+                    SiteSetting.set(key, 'vx-christmas-card-town.webp')
+                db.session.commit()
+            SiteSetting.set('migr_christmas_story_art_2026', '1')
         # themes made before colours were per theme: give them a look (Halloween keeps its orange)
         for th in SoundTheme.query.all():
             base = HALLOWEEN_UI if th.skin == 'halloween' else {}
