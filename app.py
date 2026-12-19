@@ -5925,7 +5925,17 @@ def sound_theme_payload(theme):
                 'id': c.id, 'url': f'/audio/themes/{c.filename}',
                 'volume': max(0, min(100, c.volume if c.volume is not None else 100)),
             })
+    if theme.skin == 'christmas':
+        # Built-ins are shipped outside Docker's mounted upload/audio volume.
+        # Uploaded admin clips continue to take precedence.
+        for event in SOUND_EVENT_KEYS:
+            if event in events or event == 'site_music' or (event == 'ambient' and not theme.synth):
+                continue
+            path=os.path.join(app.root_path,'static','sfx','christmas',event+'.mp3')
+            if os.path.isfile(path):
+                events[event]=[{'id':0,'url':f'/static/sfx/christmas/{event}.mp3','volume':100}]
     version = f"{theme.id}-{theme.volume}-{theme.near_m}-{theme.close_m}-" + '.'.join(str(c.id) for c in theme.clips)
+    if theme.skin=='christmas': version+='-winter-fx1'
     return {
         'id': theme.id, 'slug': theme.slug, 'name': theme.name, 'skin': theme.skin or 'classic',
         'synth': bool(theme.synth), 'volume': max(0, min(100, theme.volume if theme.volume is not None else 80)),

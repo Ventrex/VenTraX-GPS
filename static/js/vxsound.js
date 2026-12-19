@@ -14,8 +14,8 @@
   var ctx = null, master = null;
   var theme = null, buffers = {}, playing = {}, lastPlayed = {};
   var unlocked = false, pending = [];
-  var muted = false, testHook = null;
-  try { muted = localStorage.getItem('vx_muted') === '1'; } catch (e) {}
+  var muted = false, ambientMuted=false, testHook = null;
+  try { muted = localStorage.getItem('vx_muted') === '1'; ambientMuted=localStorage.getItem('vx_ambient_muted')==='1'; } catch (e) {}
 
   function now() { return Date.now(); }
   function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
@@ -90,6 +90,8 @@
   function preload() {
     if (!theme || !Ctx) return;
     Object.keys(theme.events).forEach(function (ev) {
+      // Critical alerts and first-use sounds are preloaded; other clips load on demand.
+      if(theme.skin==='christmas' && !['zone_out','zone_back','zone_shrink','gps_lost','life_hit','go','intro','countdown_tick','snowball_hit','snowball_miss','lootbox_open','ambient','hunter_near','hunter_close'].includes(ev))return;
       theme.events[ev].forEach(function (c) { loadBuffer(c.url); });
     });
   }
@@ -257,6 +259,7 @@
 
   // ---------- public API ----------
   function play(ev, opts) {
+    if(ambientMuted&&(ev==='ambient'||ev==='site_music'))return;
     opts = opts || {};
     var cooldown = opts.cooldown || 0;
     if (cooldown && lastPlayed[ev] && now() - lastPlayed[ev] < cooldown) return;
@@ -268,6 +271,7 @@
     doPlay(ev, opts);
   }
   function doPlay(ev, opts) {
+    if(ambientMuted&&(ev==='ambient'||ev==='site_music'))return;
     var c = ensureCtx(); if (!c || muted) return;
     if (c.state !== 'running') { try { c.resume(); } catch (e) {} }          // phones suspend audio when the screen locks
     var clips = theme.events[ev];
@@ -347,6 +351,7 @@
     }};
   }
   function startMusicNow() {
+    if(ambientMuted)return;
     var c = ensureCtx(); if (!c || muted || !theme || playing.site_music) return;
     var clips = theme.events.site_music;
     if (clips && clips.length) {
@@ -370,7 +375,7 @@
   var ambientTimer = null;
   function startAmbient() {
     stopAmbient();
-    if (!theme) return;
+    if (!theme || ambientMuted) return;
     var run = function () {
       var lo = theme.ambient_min * 1000, hi = Math.max(lo + 1000, theme.ambient_max * 1000);
       ambientTimer = setTimeout(function () {
@@ -380,7 +385,13 @@
     };
     if (theme.skin === 'halloween' || theme.skin === 'christmas' || has('ambient')) run();
   }
-  function stopAmbient() { if (ambientTimer) { clearTimeout(ambientTimer); ambientTimer = null; } }
+  function stopAmbient() { if (ambientTimer) { clearTimeout(ambientTimer); ambientTimer = null; } stop('ambient'); }
+  function setAmbientMuted(value){
+    ambientMuted=!!value;
+    try{localStorage.setItem('vx_ambient_muted',ambientMuted?'1':'0');}catch(e){}
+    if(ambientMuted){stopAmbient();stop('site_music');}
+    document.dispatchEvent(new CustomEvent('vx:ambient-mute',{detail:ambientMuted}));
+  }
 
   function setMuted(m) {
     muted = !!m;
@@ -423,6 +434,7 @@
   window.VXSound = {
     init: init, play: play, stop: stop, stopAll: stopAll, isPlaying: isPlaying, has: has,
     nearby: nearby, startMusic: startMusic, stopMusic: stopMusic, startAmbient: startAmbient, stopAmbient: stopAmbient,
+    setAmbientMuted:setAmbientMuted,isAmbientMuted:function(){return ambientMuted;},
     setMuted: setMuted, isMuted: function () { return muted; }, isUnlocked: function () { return unlocked; },
     unlock: unlock, theme: function () { return theme; }, __test_hook: function (fn) { testHook = fn; },
     skin: function () { return (theme && theme.skin) || 'classic'; }

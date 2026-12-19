@@ -374,6 +374,7 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
       {% endif %}
       <div style="display:flex;gap:6px"><button class="mab" id="btnFit" onclick="fitBoth()" title="Kaart resetten" aria-label="Kaart resetten"><i class="fas fa-crosshairs"></i></button>
     <button class="mab" id="btnTilt" onclick="toggleMapTilt()" title="Satellietfoto kantelen (geen 3D-terrein)" aria-label="Satellietfoto kantelen" aria-pressed="false">2.5D</button></div>
+      <button id="ambientBtn" class="btn btn-ghost btn-sm" onclick="toggleAmbient()" title="Alleen sfeer aan/uit; alarmen blijven aan" aria-label="Sfeergeluid aan of uit"><i class="fas fa-bell"></i> Sfeer aan</button>
       <button id="batteryModeBtn" class="btn btn-ghost btn-sm" style="background:#071410;min-height:39px" onclick="toggleBatteryMode()"><i class="fas fa-moon"></i> Rustige modus</button>
       <span id="wakeBadge" style="font-size:11px;background:#071410;border-radius:8px;padding:5px;color:#f8eab9">Schermstatus...</span>
     </div>
@@ -861,6 +862,17 @@ function updateLives(left,max){
     currentLives=left;currentMaxLives=max;document.getElementById('lifeCount').textContent=left+'/'+max;
   }
 }
+function updateAmbientButton(){
+  const b=document.getElementById('ambientBtn');if(!b)return;
+  b.innerHTML='<i class="fas fa-bell'+(VXSound.isAmbientMuted()?'-slash':'')+'"></i> Sfeer '+(VXSound.isAmbientMuted()?'uit':'aan');
+  b.setAttribute('aria-pressed',String(!VXSound.isAmbientMuted()));
+}
+function toggleAmbient(){
+  VXSound.setAmbientMuted(!VXSound.isAmbientMuted());updateAmbientButton();
+  if(!batteryMode&&!VXSound.isAmbientMuted()&&GAME_STATUS==='active'&&!endScreenShown&&!outShown)VXSound.startAmbient();
+}
+document.addEventListener('vx:ambient-mute',updateAmbientButton);
+updateAmbientButton();
 function toggleBatteryMode(){
   batteryMode=!batteryMode;document.body.classList.toggle('vx-low-power',batteryMode);
   if(batteryMode)VXSound.stopAmbient();else if(GAME_STATUS==='active'&&!endScreenShown&&!outShown)VXSound.startAmbient();
@@ -2758,7 +2770,7 @@ function showEndScreen(data) {
       const won = !noPoints && (winnerRole ? winnerRole === MY_ROLE : (MY_ROLE === 'hunter' || !summary.is_caught));
       el.classList.remove('win','lose','neutral');
       el.classList.add(noPoints ? 'neutral' : (won ? 'win' : 'lose'));
-      document.getElementById('endEmoji').innerHTML = noPoints ? '<i class="fas fa-circle-info"></i>' : (won ? '<i class="fas fa-trophy"></i>' : '<i class="fas fa-face-frown"></i>');
+      document.getElementById('endEmoji').innerHTML = SOUND_THEME.skin==='christmas' ? `<img class="vx-end-art" src="/static/img/vx-christmas-${won?'gift-open':'mission'}.webp" alt="">` : noPoints ? '<i class="fas fa-circle-info"></i>' : (won ? '<i class="fas fa-trophy"></i>' : '<i class="fas fa-face-frown"></i>');
       document.getElementById('endTitle').textContent = noPoints ? 'Spel afgesloten' : (won ? 'Gewonnen!' : 'Helaas verloren');
       document.getElementById('endSubtitle').textContent = summary.end_message || data.message || (won
         ? 'Jullie missie is gelukt. Goed gespeeld!'

@@ -33,6 +33,10 @@ Werkbranch: `release/christmas-2026`, draft PR #32. Main en productie blijven on
 - [x] Kaartreset en kijkhoek in eigen rij met bediening (geen overlap met batterijknop). Satellietkaart blijft onveranderd.
 - [x] 44 relevante thematests en 2 assettests geslaagd. Werkelijke schermlayout op iOS/Android nog open.
 
+## Fase 4B – kerstgeluiden
+- [x] 40 originele proceduraal gemaakte winter-MP3-effecten, ca. 544 KB totaal. Sleebellen, sneeuw/wind, cadeau-open, ijs, verschillende successen, alarmsignalen. Alle game-events hebben een passende clip of bestaande fallback; upload door admin blijft voorrang krijgen. Geen bestaande muziek of opgenomen Foley gebruikt.
+- [x] Zelfstandig sfeergeluid aan/uit en lage-batterijmodus zonder noodzakelijke waarschuwingen te dempen. Kritieke clips vooraf laden, rest op aanvraag en service-worker cache; globale mute blijft bewust beschikbaar. NL-stem via SpeechSynthesis van telefoon.
+- [x] 11 gerichte sound-/asset-/render-regressietests geslaagd. Werkelijke luidspreker-/stiltemodus-/lockscreen-test op telefoons vereist.
+
 ## Resterende fasen
-- [ ] Fase 4B: kerstgeluiden, afzonderlijke sfeermute, volledige soundset.
 - [ ] Fase 5: volledige regressie, test-/deploy-/rollbackplan, expliciete go/no-go. Deadline voor 28 december 2026.
