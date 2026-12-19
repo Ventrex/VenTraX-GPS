@@ -43,8 +43,8 @@
   --border:#26262c;
   --bg2:color-mix(in srgb,var(--bg) 95%,#fff);--bg3:color-mix(in srgb,var(--bg) 91%,#fff);--bg4:color-mix(in srgb,var(--bg) 86%,#fff);
   --border:color-mix(in srgb,color-mix(in srgb,var(--bg) 87%,#fff) 88%,var(--accent));
-  --text:#f2f0f2;--text2:#948a92;
-  --hunter:#3b82f6;--runner:#10b981;--warn:#f59e0b;--danger:#ef4444;
+  --text:#f7f5f7;--text2:#c3bfca;
+  --hunter:#7cb5ff;--runner:#68e0b0;--warn:#f59e0b;--danger:#ef4444;
   --r:{{ site_border_radius or '12' }}px;
   --r2:calc({{ site_border_radius or '12' }}px * .66);
   --sh:0 8px 32px rgba(0,0,0,.5);
@@ -156,9 +156,9 @@ select.form-control{cursor:pointer}
 .info-btn:hover{color:var(--accent)}
 .tip-overlay{display:none;position:fixed;inset:0;z-index:9800;background:rgba(0,0,0,.65);align-items:center;justify-content:center;padding:20px}
 .tip-overlay.open{display:flex}
-.tip-box{background:var(--bg2);border:1px solid var(--border);border-radius:var(--r);padding:26px;max-width:440px;width:100%;box-shadow:var(--sh);animation:fadeUp .2s var(--tr)}
+.tip-box{background:var(--bg2);border:1px solid var(--border);border-radius:var(--r);padding:26px;max-width:440px;width:100%;max-height:85dvh;overflow-y:auto;box-shadow:var(--sh);animation:fadeUp .2s var(--tr)}
 .tip-box h3{font-family:var(--hfont);font-size:17px;font-weight:700;margin-bottom:10px}
-.tip-box p{font-size:14px;color:var(--text2);line-height:1.7}
+.tip-box p{font-size:15px;color:var(--text);line-height:1.7}
 @keyframes fadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 
 /* ALERTS */
@@ -214,8 +214,8 @@ input:checked+.slider::before{transform:translateX(20px)}
 .role-pick.sel-hunter,.role-pick.selected-hunter{border-color:var(--danger);background:rgba(239,68,68,.07)}
 .role-pick.sel-runner,.role-pick.selected-runner{border-color:var(--danger);background:rgba(239,68,68,.07)}
 .role-icon{font-size:38px;margin-bottom:10px}
-.role-pick.has-art{position:relative;overflow:hidden;min-height:188px;display:flex;flex-direction:column;justify-content:flex-end;text-align:left;background-size:cover!important;background-position:center 30%!important;color:white;padding:13px}
-.role-pick.has-art .role-name,.role-pick.has-art .role-desc{color:#fff!important;text-shadow:0 1px 5px #000}
+.role-pick.has-art{position:relative;overflow:hidden;display:flex;flex-direction:column;text-align:left;background:var(--bg3);padding:0 0 14px}.role-pick.has-art .role-art{aspect-ratio:4/3;width:100%;background-size:cover;background-position:center;margin-bottom:12px}.role-pick.has-art>div:not(.role-art){padding-left:12px;padding-right:12px;overflow-wrap:anywhere}
+.role-pick.has-art .role-name,.role-pick.has-art .role-desc{color:var(--text)!important;text-shadow:none}.role-pick.has-art .role-desc{color:var(--text2)!important;line-height:1.45}
 .role-pick.selected-hunter,.role-option:has(input:checked) .role-pick.hunter-art{border-color:var(--hunter);box-shadow:0 0 0 2px var(--hunter)}
 .role-pick.selected-runner,.role-option:has(input:checked) .role-pick.runner-art{border-color:var(--runner);box-shadow:0 0 0 2px var(--runner)}
 .role-option{min-width:0;cursor:pointer;position:relative}
@@ -661,7 +661,7 @@ function fmtDist(m){return m>=1000?`${(m/1000).toFixed(1)}km`:`${Math.round(m)}m
 <div class="fx-layer" aria-hidden="true" {% if site_theme_slug not in fx_map %}hidden{% endif %}>{% for i in range(14) %}<span class="fx {{ fx_cls.get(site_theme_slug, '') }}" style="left:{{ (i * 7 + 3) % 97 }}%;animation-delay:-{{ (i * 2.3) % 17 }}s;animation-duration:{{ 14 + (i * 3) % 13 }}s;font-size:{{ 14 + (i * 5) % 16 }}px">{{ fx_map.get(site_theme_slug, [''])[i % fx_map.get(site_theme_slug, [''])|length] }}</span>{% endfor %}</div>
 <style>
 .fx-layer{position:fixed;inset:0;z-index:1;pointer-events:none;overflow:hidden}
-.fx{position:absolute;opacity:.4;will-change:transform;animation-timing-function:linear;animation-iteration-count:infinite}
+.fx-layer .fx{position:absolute;opacity:.4;will-change:transform;animation-timing-function:linear;animation-iteration-count:infinite}
 .fx-fall{top:-30px;animation-name:fxFall}.fx-rise{bottom:-30px;animation-name:fxRise}.fx-float{top:20%;animation-name:fxFloat;animation-timing-function:ease-in-out}
 @keyframes fxFall{0%{transform:translate(0,-30px) rotate(0)}50%{transform:translate(24px,50vh) rotate(180deg)}100%{transform:translate(-10px,110vh) rotate(360deg)}}
 @keyframes fxRise{0%{transform:translate(0,30px);opacity:0}15%{opacity:.5}100%{transform:translate(20px,-110vh);opacity:0}}
