@@ -17,7 +17,8 @@
         {% for role, name, desc, icon in [('hunter','Hunter','Jij jaagt','fa-crosshairs'),('runner','Runner','Jij ontsnapt','fa-person-running')] %}
         <label class="role-option">
           <input type="radio" name="role" value="{{ role }}" {{ 'checked' if role == 'runner' }}>
-          <div class="role-pick {{ role }}-art {{ 'has-art' if img('img_role_' ~ role) }}" {% if img('img_role_' ~ role) %}style="background-image:linear-gradient(0deg,#000e,transparent 85%),url('{{ img('img_role_' ~ role) }}')"{% endif %}>
+          <div class="role-pick {{ role }}-art {{ 'has-art' if img('img_role_' ~ role) }}">
+          {% if img('img_role_' ~ role) %}<div class="role-art" style="background-image:url('{{ img('img_role_' ~ role) }}')"></div>{% endif %}
             {% if not img('img_role_' ~ role) %}<div class="role-icon"><i class="fas {{ icon }}" style="color:var(--{{role}})"></i></div>{% endif %}
             <div class="role-name">{{ name }}</div><div class="role-desc">{{ desc }}</div>
           </div>

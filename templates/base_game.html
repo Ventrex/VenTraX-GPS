@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="nl" data-theme="dark" data-skin="{{ page_skin or 'classic' }}">
+<html lang="nl" data-theme="dark" data-skin="{{ page_skin or 'classic' }}" data-theme-slug="{{ site_theme_slug }}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -33,7 +33,7 @@
   --border:#26262c;
   --bg2:color-mix(in srgb,var(--bg) 95%,#fff);--bg3:color-mix(in srgb,var(--bg) 91%,#fff);--bg4:color-mix(in srgb,var(--bg) 86%,#fff);
   --border:color-mix(in srgb,color-mix(in srgb,var(--bg) 87%,#fff) 88%,var(--accent));
-  --text:#f0f0f8;--text2:#8888aa;
+  --text:#f4f4fa;--text2:#c0c6d6;
   --hunter:#3b82f6;--runner:#10b981;--warn:#f59e0b;--danger:#ef4444;
   --r:12px;--r2:8px;--tr:.2s cubic-bezier(.4,0,.2,1);
   --hfont:'VXNum','{{ site_font or 'Space Grotesk' }}',sans-serif;--bfont:'VXNum','{{ site_font_body or 'DM Sans' }}',sans-serif;

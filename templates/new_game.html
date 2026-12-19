@@ -20,9 +20,9 @@
 .panel{background:var(--bg2);border:1px solid var(--border);border-radius:24px;padding:22px;margin-bottom:16px}
 .panel-h{display:flex;align-items:center;gap:12px;margin-bottom:6px}
 .panel-ic{width:40px;height:40px;border-radius:13px;display:grid;place-items:center;background:color-mix(in srgb,var(--c,var(--accent)) 15%,transparent);color:var(--c,var(--accent));font-size:17px;flex-shrink:0}
-.panel-t{font-family:var(--hfont);font-size:18px;font-weight:700;letter-spacing:-.02em;flex:1;display:flex;align-items:center;gap:8px}
-.panel-sub{color:var(--text2);font-size:13.5px;line-height:1.6;margin:2px 0 18px}
-.ibtn{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--text2);background:transparent;color:var(--text2);display:inline-grid;place-items:center;font-size:10px;cursor:pointer;flex-shrink:0;padding:0;transition:all var(--tr)}
+.panel-t{font-family:var(--bfont);font-size:19px;font-weight:700;letter-spacing:-.02em;flex:1;display:flex;align-items:center;gap:8px}
+.panel-sub{color:var(--text2);font-size:14px;line-height:1.6;margin:2px 0 18px}
+.ibtn{width:27px;height:27px;border-radius:50%;border:1.5px solid var(--text2);background:transparent;color:var(--text2);display:inline-grid;place-items:center;font-size:12px;cursor:pointer;flex-shrink:0;padding:0;transition:all var(--tr)}
 .ibtn:hover{border-color:var(--accent);color:var(--accent)}
 .fld{margin-bottom:16px}
 .fld>label,.fld-l{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:700;color:var(--text2);margin-bottom:7px;letter-spacing:.07em;text-transform:uppercase}
@@ -35,32 +35,37 @@
 @media(max-width:440px){.panel{padding:15px}.pick-body{padding:10px}.pick-t{overflow-wrap:anywhere}.pick-d{overflow-wrap:anywhere}}
 @media(max-width:420px){.picks.wide{grid-template-columns:1fr}}
 .picks.three{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
-.pick{position:relative;border-radius:20px;overflow:hidden;border:2px solid var(--border);cursor:pointer;min-height:176px;display:flex;align-items:flex-end;background:var(--bg3);transition:transform .2s,border-color .2s,box-shadow .2s;-webkit-tap-highlight-color:transparent}
+/* Keep text off the artwork: each card has its own opaque caption area. */
+.pick{position:relative;border-radius:20px;overflow:hidden;border:2px solid var(--border);cursor:pointer;min-width:0;display:flex;flex-direction:column;background:var(--bg3);transition:transform .2s,border-color .2s,box-shadow .2s;-webkit-tap-highlight-color:transparent}
 .pick:hover{transform:translateY(-2px)}
-.pick .bg{position:absolute;inset:0;background-size:cover;background-position:center;transition:transform .4s}
-.pick:hover .bg{transform:scale(1.04)}
-.pick .ph{position:absolute;inset:0;display:grid;place-items:center;font-size:46px;color:var(--c,var(--accent));background:radial-gradient(circle at 50% 35%,color-mix(in srgb,var(--c,var(--accent)) 22%,transparent),transparent 70%),linear-gradient(160deg,var(--bg4),var(--bg3))}
-.pick::after{content:'';position:absolute;inset:0;background:linear-gradient(to top,rgba(0,0,0,.88) 6%,rgba(0,0,0,.25) 55%,transparent);pointer-events:none}
-.pick-body{position:relative;z-index:2;padding:14px 15px;width:100%}
-.pick-t{font-family:var(--hfont);font-size:17px;font-weight:700;color:#fff;letter-spacing:-.02em}
-.pick-d{font-size:12px;color:rgba(255,255,255,.72);line-height:1.45;margin-top:3px}
-.pick-tag{position:absolute;top:10px;left:10px;z-index:3;font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;backdrop-filter:blur(6px)}
-.pick-ck{position:absolute;top:10px;right:10px;z-index:3;width:26px;height:26px;border-radius:50%;background:var(--c,var(--accent));color:#fff;display:none;place-items:center;font-size:12px;box-shadow:0 2px 10px rgba(0,0,0,.4)}
-.pick.sel{border-color:var(--c,var(--accent));box-shadow:0 0 0 3px color-mix(in srgb,var(--c,var(--accent)) 28%,transparent),0 12px 34px rgba(0,0,0,.4)}
+.pick .bg,.pick .ph{position:relative;width:100%;aspect-ratio:1/1;flex:none;background-size:cover;background-position:center;transition:filter .2s;overflow:hidden}
+.pick .ph{display:grid;place-items:center;font-size:46px;color:var(--c,var(--accent));background:radial-gradient(circle at 50% 35%,color-mix(in srgb,var(--c,var(--accent)) 22%,transparent),transparent 70%),linear-gradient(160deg,var(--bg4),var(--bg3))}
+.pick-body{position:relative;padding:13px 12px 15px;width:100%;flex:1;background:var(--bg3);min-width:0}
+.pick-t{font-family:var(--bfont);font-size:clamp(15px,4vw,19px);font-weight:800;color:var(--text);line-height:1.26;overflow-wrap:anywhere}
+.pick-d{font-size:13px;color:var(--text2);line-height:1.48;margin-top:5px;overflow-wrap:anywhere}
+.pick-tag{order:1;font-size:11.5px;font-weight:700;padding:8px 10px;background:var(--bg4);color:var(--text);line-height:1.45;overflow-wrap:anywhere}
+.pick-ck{position:absolute;top:8px;right:8px;z-index:3;width:30px;height:30px;border-radius:50%;background:#fff;color:#152338;display:none;place-items:center;font-size:14px;box-shadow:0 2px 10px rgba(0,0,0,.4)}
+.pick.sel{border-color:var(--c,var(--accent));box-shadow:0 0 0 3px color-mix(in srgb,var(--c,var(--accent)) 28%,transparent)}
 .pick.sel .pick-ck{display:grid}
-.pick.small{min-height:128px}
-
+.pick.small{min-height:110px}
+.pick.small .bg,.pick.small .ph{aspect-ratio:16/7}
+.pick[data-vx-art-panel] .bg{flex:1;min-height:140px}
+#themeCardPreview .bg{aspect-ratio:16/6}
+.wz-topline{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.wz-tools{display:flex;align-items:center;gap:7px;flex-shrink:0}
+.wz-tools #vxMute,.wz-tools #vxCalm{position:static;bottom:auto;right:auto;box-shadow:none;width:38px;height:38px}
+@media(max-width:350px){.picks{grid-template-columns:1fr}.wz{padding-left:10px;padding-right:10px}}
 /* ---------- setting rows ---------- */
 .set{display:flex;align-items:center;gap:14px;padding:15px 0;border-top:1px solid var(--border)}
 .set:first-of-type{border-top:none}
 .set-ic{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;background:var(--bg4);color:var(--text2);font-size:15px;flex-shrink:0}
 .set-tx{flex:1;min-width:0}
-.set-t{font-weight:600;font-size:15px;display:flex;align-items:center;gap:7px}
-.set-s{font-size:12.5px;color:var(--text2);margin-top:2px;line-height:1.5}
-.fx{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
-.fx span{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;border:1px solid}
-.fx .h{color:var(--hunter);border-color:color-mix(in srgb,var(--hunter) 40%,transparent);background:color-mix(in srgb,var(--hunter) 10%,transparent)}
-.fx .r{color:var(--runner);border-color:color-mix(in srgb,var(--runner) 40%,transparent);background:color-mix(in srgb,var(--runner) 10%,transparent)}
+.set-t{font-weight:700;font-size:15px;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.set-s{font-size:13.5px;color:var(--text2);margin-top:2px;line-height:1.5}
+.rule-impact{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+.rule-impact span{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;border:1px solid}
+.rule-impact .h{color:#dbeafe;border-color:#6297ff;background:#183353}
+.rule-impact .r{color:#d1fae5;border-color:#42c99b;background:#154237}
 .sub-opts{padding:4px 0 6px 50px}
 @media(max-width:560px){.sub-opts{padding-left:0}}
 .grp-h{display:flex;align-items:center;gap:10px;font-family:var(--hfont);font-size:15px;font-weight:700;margin:6px 0 2px}
@@ -76,7 +81,7 @@
 /* ---------- extras / tiles ---------- */
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px}
 .tile{position:relative;border:2px solid var(--border);border-radius:18px;overflow:hidden;cursor:pointer;background:var(--bg3);display:block;transition:all .2s}
-.tile input{position:absolute;opacity:0;pointer-events:none}
+.tile input{position:absolute;opacity:0;pointer-events:none}.tile label{display:block;cursor:pointer}.tile:focus-within{outline:2px solid var(--accent);outline-offset:2px}.tile-info{position:absolute;top:7px;left:7px;z-index:4;width:32px;height:32px;font-size:14px;background:#101f36;color:#fff;border:2px solid #fff;box-shadow:0 2px 8px #0007}.tile-info:hover{background:#304d72;color:white}.loot-help-row{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--border)}.loot-help-art{width:50px;height:50px;flex-shrink:0;object-fit:cover;border-radius:11px;border:1px solid var(--border)}.loot-help-copy{display:block;flex:1;min-width:0;font-size:13px;line-height:1.45}.loot-help-copy strong{display:block;color:var(--text);font-size:14px}
 .tile-img{aspect-ratio:1/1;background-size:cover;background-position:center;display:grid;place-items:center;font-size:34px;color:var(--text2)}
 .cls-tile .tile-img{aspect-ratio:16/9}
 .tile-t{padding:9px 10px 11px;font-size:13px;font-weight:600;text-align:center}
@@ -96,7 +101,7 @@ details.more summary::-webkit-details-marker{display:none}
 .pf-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .pf-color{display:flex;align-items:center;gap:8px;background:var(--bg3);border:1px solid var(--border);border-radius:999px;padding:9px 14px;font-size:13px;cursor:pointer}
 .pf-color input{accent-color:var(--accent)}
-.pf-help{font-size:12px;color:var(--text2);line-height:1.5}
+.pf-legend{display:grid;gap:5px;font-size:13px;line-height:1.45;background:var(--bg3);border:1px solid var(--border);border-radius:12px;padding:12px;margin:6px 0 12px;color:var(--text)}.pf-help{font-size:12px;color:var(--text2);line-height:1.5}
 
 /* ---------- playfield editor ---------- */
 .pf-saved{display:flex;gap:8px;align-items:center}.pf-saved .form-control{flex:1;min-width:0}
@@ -143,15 +148,17 @@ details.more summary::-webkit-details-marker{display:none}
 {%- endmacro %}
 
 {% macro tile(name, key, label, icon, extra='') -%}
-<label class="tile"><input type="checkbox" name="{{ name }}" {{ extra|safe }}>
+<div class="tile"><label><input type="checkbox" name="{{ name }}" {{ extra|safe }}>
   <div class="tile-img" data-vx-picture="{{key}}" {% if img(key) %}style="background-image:url('{{ img(key) }}')"{% endif %}><i class="fas {{ icon }}" {% if img(key) %}style="display:none"{% endif %}></i></div>
   <div class="tile-t">{{ label }}</div></label>
+  <button type="button" class="ibtn tile-info" aria-label="Uitleg {{ label }}" onclick="showExtraInfo('{{ name }}')"><i class="fas fa-info"></i></button>
+</div>
 {%- endmacro %}
 
 {% block content %}
 <div class="wz">
-  <h1 class="wz-title">Nieuw spel</h1>
-  <p class="wz-sub">In 6 korte stappen klaar om te spelen.</p>
+  <div class="wz-topline"><h1 class="wz-title">Nieuw spel</h1><div class="wz-tools" id="wzTools" aria-label="Geluid en animaties"></div></div>
+  <p class="wz-sub">Kies je avontuur. In 6 stappen klaar voor de start!</p>
 
   <div class="wz-prog" id="prog"><i class="on"></i><i></i><i></i><i></i><i></i><i></i></div>
   <div class="wz-step"><b id="stepName">Basis</b><span id="stepOf">Stap 1 van 6</span></div>
@@ -223,13 +230,13 @@ details.more summary::-webkit-details-marker{display:none}
             <input type="radio" name="role" value="hunter" style="display:none" checked>
             <div class="{{ 'bg' if img('img_role_hunter') else 'ph' }}" data-vx-picture="img_role_hunter" {% if img('img_role_hunter') %}style="background-image:url('{{ img('img_role_hunter') }}')"{% endif %}><i class="fas fa-crosshairs" {% if img('img_role_hunter') %}style="display:none"{% endif %}></i></div>
             <div class="pick-ck"><i class="fas fa-check"></i></div>
-            <div class="pick-body"><div class="pick-t">Hunter</div><div class="pick-d">Jij jaagt op de runners</div></div>
+            <div class="pick-body"><div class="pick-t">Hunter</div><div class="pick-d">Spoor de runners op!</div></div>
           </label>
           <label class="pick" id="rr" style="--c:var(--runner)" onclick="selectRole('runner', event)">
             <input type="radio" name="role" value="runner" style="display:none">
             <div class="{{ 'bg' if img('img_role_runner') else 'ph' }}" data-vx-picture="img_role_runner" {% if img('img_role_runner') %}style="background-image:url('{{ img('img_role_runner') }}')"{% endif %}><i class="fas fa-person-running" {% if img('img_role_runner') %}style="display:none"{% endif %}></i></div>
             <div class="pick-ck"><i class="fas fa-check"></i></div>
-            <div class="pick-body"><div class="pick-t">Runner</div><div class="pick-d">Jij ontsnapt aan de hunters</div></div>
+            <div class="pick-body"><div class="pick-t">Runner</div><div class="pick-d">Blijf uit handen van de hunters!</div></div>
           </label>
         </div>
       </div>
@@ -244,22 +251,22 @@ details.more summary::-webkit-details-marker{display:none}
         <div class="picks">
           <div class="pick sel" id="style-classic" onclick="selectGameStyle('classic')">
             <div class="{{ 'bg' if img('img_style_classic') else 'ph' }}" data-vx-picture="img_style_classic" {% if img('img_style_classic') %}style="background-image:url('{{ img('img_style_classic') }}')"{% endif %}><i class="fas fa-eye-slash" {% if img('img_style_classic') %}style="display:none"{% endif %}></i></div>
-            <div class="pick-ck"><i class="fas fa-check"></i></div><div class="pick-body"><div class="pick-t">Classic</div><div class="pick-d">Jachtseizoen: hunters jagen op runners. Geen lootboxen, geen krimpende zone, geen missies. Gewoon rennen en verstoppen.</div></div></div>
+            <div class="pick-ck"><i class="fas fa-check"></i></div><div class="pick-body"><div class="pick-t">Classic</div><div class="pick-d">Rennen, zoeken en verstoppen. Geen extra’s.</div></div></div>
           <div class="pick" id="style-adventure" onclick="selectGameStyle('adventure')">
             <div class="{{ 'bg' if img('img_style_adventure') else 'ph' }}" data-vx-picture="img_style_adventure" {% if img('img_style_adventure') %}style="background-image:url('{{ img('img_style_adventure') }}')"{% endif %}><i class="fas fa-compass" {% if img('img_style_adventure') %}style="display:none"{% endif %}></i></div>
-            <div class="pick-ck"><i class="fas fa-check"></i></div><div class="pick-body"><div class="pick-t">Adventure</div><div class="pick-d">Lootboxen liggen verspreid over de kaart en je hebt Echo. Het speelveld blijft even groot.</div></div></div>
+            <div class="pick-ck"><i class="fas fa-check"></i></div><div class="pick-body"><div class="pick-t">Adventure</div><div class="pick-d">Vind lootboxen en gebruik Echo. Het veld blijft even groot.</div></div></div>
           <div class="pick" id="style-battlefield" onclick="selectGameStyle('battlefield')">
             <div class="{{ 'bg' if img('img_style_battlefield') else 'ph' }}" data-vx-picture="img_style_battlefield" {% if img('img_style_battlefield') %}style="background-image:url('{{ img('img_style_battlefield') }}')"{% endif %}><i class="fas fa-burst" {% if img('img_style_battlefield') %}style="display:none"{% endif %}></i></div>
-            <div class="pick-ck"><i class="fas fa-check"></i></div><div class="pick-body"><div class="pick-t">Battlefield</div><div class="pick-d">Het speelveld wordt steeds kleiner, net als bij Fortnite, met vallen: landmijn, laser en tripwire.</div></div></div>
+            <div class="pick-ck"><i class="fas fa-check"></i></div><div class="pick-body"><div class="pick-t">Battlefield</div><div class="pick-d">Blijf in de krimpende zone. Pas op voor digitale vallen.</div></div></div>
           <div class="pick" id="style-stealth" onclick="selectGameStyle('stealth')">
             <div class="{{ 'bg' if img('img_style_stealth') else 'ph' }}" data-vx-picture="img_style_stealth" {% if img('img_style_stealth') %}style="background-image:url('{{ img('img_style_stealth') }}')"{% endif %}><i class="fas fa-user-secret" {% if img('img_style_stealth') %}style="display:none"{% endif %}></i></div>
-            <div class="pick-ck"><i class="fas fa-check"></i></div><div class="pick-body"><div class="pick-t">Shadow Ops</div><div class="pick-d">Krimpende zone, missies voor runners (zodat ze blijven lopen), lootboxen en sluipextra's: tripwire, hacker, glitch en echo.</div></div></div>
+            <div class="pick-ck"><i class="fas fa-check"></i></div><div class="pick-body"><div class="pick-t">Shadow Ops</div><div class="pick-d">Sluip, voltooi missies en gebruik slimme gadgets.</div></div></div>
           <div class="pick" id="style-survival" onclick="selectGameStyle('survival')">
             <div class="{{ 'bg' if img('img_style_survival') else 'ph' }}" data-vx-picture="img_style_survival" {% if img('img_style_survival') %}style="background-image:url('{{ img('img_style_survival') }}')"{% endif %}><i class="fas fa-skull-crossbones" {% if img('img_style_survival') %}style="display:none"{% endif %}></i></div>
-            <div class="pick-ck"><i class="fas fa-check"></i></div><div class="pick-body"><div class="pick-t">Survival</div><div class="pick-d">Krimpende zone, lootboxen en vallen (landmijn, laser). Zoek spullen en blijf binnen de lijn.</div></div></div>
+            <div class="pick-ck"><i class="fas fa-check"></i></div><div class="pick-body"><div class="pick-t">Survival</div><div class="pick-d">Verzamel loot, ontwijk vallen en blijf in de veilige zone.</div></div></div>
           <div class="pick" id="style-custom" onclick="selectGameStyle('custom')">
             <div class="{{ 'bg' if img('img_style_custom') else 'ph' }}" data-vx-picture="img_style_custom" {% if img('img_style_custom') %}style="background-image:url('{{ img('img_style_custom') }}')"{% endif %}><i class="fas fa-sliders" {% if img('img_style_custom') %}style="display:none"{% endif %}></i></div>
-            <div class="pick-ck"><i class="fas fa-check"></i></div><div class="pick-body"><div class="pick-t">Custom</div><div class="pick-d">Zelf alles instellen: lootboxen, krimpende zone, missies en alle extra's. Je krijgt alle opties te zien.</div></div></div>
+            <div class="pick-ck"><i class="fas fa-check"></i></div><div class="pick-body"><div class="pick-t">Custom</div><div class="pick-d">Maak je eigen spel met alle opties.</div></div></div>
         </div>
         <div class="pts-note" id="styleSummary"></div>
       </div>
@@ -275,17 +282,17 @@ details.more summary::-webkit-details-marker{display:none}
           <div class="pick" id="dc-easy" style="--c:var(--runner)" onclick="selDiff('easy')">
             <div class="{{ 'bg' if img('diff_easy_img') else 'ph' }}" data-vx-picture="diff_easy_img" {% if img('diff_easy_img') %}style="background-image:url('{{ img('diff_easy_img') }}')"{% endif %}><i class="fas fa-seedling" {% if img('diff_easy_img') %}style="display:none"{% endif %}></i></div>
             <div class="pick-tag">Hunters ×1.0 · Runners ×1.5</div><div class="pick-ck"><i class="fas fa-check"></i></div>
-            <div class="pick-body"><div class="pick-t">Makkelijk</div><div class="pick-d">Makkelijk voor hunters: geen offline knop, snelle updates.</div></div>
+            <div class="pick-body"><div class="pick-t">Makkelijk</div><div class="pick-d">Help de hunters: vaak nieuwe locaties, geen offlineknop.</div></div>
           </div>
           <div class="pick" id="dc-medium" style="--c:var(--warn)" onclick="selDiff('medium')">
             <div class="{{ 'bg' if img('diff_medium_img') else 'ph' }}" data-vx-picture="diff_medium_img" {% if img('diff_medium_img') %}style="background-image:url('{{ img('diff_medium_img') }}')"{% endif %}><i class="fas fa-scale-balanced" {% if img('diff_medium_img') %}style="display:none"{% endif %}></i></div>
             <div class="pick-tag">Beide ×1.25</div><div class="pick-ck"><i class="fas fa-check"></i></div>
-            <div class="pick-body"><div class="pick-t">Gemiddeld</div><div class="pick-d">Balans tussen hunters en runners. Aanbevolen.</div></div>
+            <div class="pick-body"><div class="pick-t">Gemiddeld</div><div class="pick-d">Evenveel uitdaging voor beide teams. Aanrader!</div></div>
           </div>
           <div class="pick" id="dc-hard" style="--c:var(--danger)" onclick="selDiff('hard')">
             <div class="{{ 'bg' if img('diff_hard_img') else 'ph' }}" data-vx-picture="diff_hard_img" {% if img('diff_hard_img') %}style="background-image:url('{{ img('diff_hard_img') }}')"{% endif %}><i class="fas fa-fire" {% if img('diff_hard_img') %}style="display:none"{% endif %}></i></div>
             <div class="pick-tag">Hunters ×1.5 · Runners ×1.0</div><div class="pick-ck"><i class="fas fa-check"></i></div>
-            <div class="pick-body"><div class="pick-t">Moeilijk</div><div class="pick-d">Moeilijk voor hunters: geen target, runners krijgen meer hulp.</div></div>
+            <div class="pick-body"><div class="pick-t">Moeilijk</div><div class="pick-d">Extra uitdaging voor hunters. Runners krijgen meer hulp.</div></div>
           </div>
           <div class="pick" id="dc-custom" style="--c:var(--hunter)" onclick="selDiff('custom')">
             <div class="{{ 'bg' if img('diff_custom_img') else 'ph' }}" data-vx-picture="diff_custom_img" {% if img('diff_custom_img') %}style="background-image:url('{{ img('diff_custom_img') }}')"{% endif %}><i class="fas fa-wand-magic-sparkles" {% if img('diff_custom_img') %}style="display:none"{% endif %}></i></div>
@@ -355,15 +362,15 @@ details.more summary::-webkit-details-marker{display:none}
           <div class="set-tx">
             <div class="set-t">Target-systeem {{ ibtn('Target Systeem', 'Een hunter kan een runner aanwijzen. De runner krijgt een waarschuwing en beide spelers krijgen dubbele punten zolang het target actief is. Daarna volgt een cooldown voor de hunter.') }}</div>
             <div class="set-s">Hunter wijst een runner aan voor dubbele punten</div>
-            <div class="fx"><span class="h">Hunters −0.05</span><span class="r">Runners +0.05</span></div>
+            <div class="rule-impact"><span class="h">Hunters −0.05</span><span class="r">Runners +0.05</span></div>
           </div>
           <label class="switch"><input type="checkbox" name="target_enabled" id="tgEn" checked onchange="tog('targetOpts',this);calcMulti()"><span class="slider"></span></label>
         </div>
         <div id="targetOpts" class="sub-opts">
           <div class="two">
-            <div class="fld"><label>Target-duur</label>
+            <div class="fld"><label>Hoe lang is de target actief?</label>
               <select name="target_duration" class="form-control"><option value="120">2 min</option><option value="300" selected>5 min</option><option value="600">10 min</option><option value="900">15 min</option></select></div>
-            <div class="fld"><label>Cooldown daarna</label>
+            <div class="fld"><label>Wachttijd daarna</label>
               <select name="target_cooldown" class="form-control"><option value="300">5 min</option><option value="600" selected>10 min</option><option value="900">15 min</option><option value="1800">30 min</option></select></div>
           </div>
         </div>
@@ -387,21 +394,21 @@ details.more summary::-webkit-details-marker{display:none}
           <div class="set-ic"><i class="fas fa-ruler"></i></div>
           <div class="set-tx"><div class="set-t">Afstand tonen {{ ibtn('Afstand Tonen', 'Als dit uit staat zien runners de afstand NIET, ook al is het interval ingesteld. Handig om het moeilijker te maken.') }}</div>
             <div class="set-s">Runners zien de afstand tot de dichtstbijzijnde hunter</div>
-            <div class="fx"><span class="h">Hunters +0.05</span><span class="r">Runners −0.05</span></div></div>
+            <div class="rule-impact"><span class="h">Hunters +0.05</span><span class="r">Runners −0.05</span></div></div>
           <label class="switch"><input type="checkbox" name="show_distance" id="showDist" onchange="calcMulti()"><span class="slider"></span></label>
         </div>
         <div class="set">
           <div class="set-ic"><i class="fas fa-tower-broadcast"></i></div>
           <div class="set-tx"><div class="set-t">Live afstand {{ ibtn('Live Afstand', 'Runners zien de afstand continu bijwerken, ongeacht het interval. Dit maakt het een stuk makkelijker voor runners.') }}</div>
             <div class="set-s">Continu in plaats van op een interval</div>
-            <div class="fx"><span class="h">Hunters +0.05</span><span class="r">Runners −0.05</span></div></div>
+            <div class="rule-impact"><span class="h">Hunters +0.05</span><span class="r">Runners −0.05</span></div></div>
           <label class="switch"><input type="checkbox" name="live_tracking" id="liveTrk" onchange="calcMulti()"><span class="slider"></span></label>
         </div>
         <div class="set">
           <div class="set-ic" style="color:var(--runner)"><i class="fas fa-eye-slash"></i></div>
           <div class="set-tx"><div class="set-t">Offline-knop {{ ibtn('Offline Knop', 'Runners kunnen tijdelijk hun locatie verbergen voor hunters. Na de maximale tijd zijn ze automatisch weer zichtbaar. Team-modus: alle runners delen één offline-status.') }}</div>
             <div class="set-s">Runners kunnen hun locatie even verbergen</div>
-            <div class="fx"><span class="h">Hunters +0.05</span><span class="r">Runners −0.05</span></div></div>
+            <div class="rule-impact"><span class="h">Hunters +0.05</span><span class="r">Runners −0.05</span></div></div>
           <label class="switch"><input type="checkbox" name="offline_button" id="offBtn" checked onchange="tog('offlineOpts',this);calcMulti()"><span class="slider"></span></label>
         </div>
         <div id="offlineOpts" class="sub-opts">
@@ -416,7 +423,7 @@ details.more summary::-webkit-details-marker{display:none}
           <div class="set-ic"><i class="fas fa-circle-pause"></i></div>
           <div class="set-tx"><div class="set-t">Pauze toestaan {{ ibtn('Pauze Toestaan', 'Runners kunnen pauzeren wanneer dat nodig is. De pauze is een aan/uit-stand en gaat verder zodra iedereen weer op zijn plek staat.') }}</div>
             <div class="set-s">Runners kunnen pauzeren en later weer doorgaan</div>
-            <div class="fx"><span class="h">Hunters +0.05</span><span class="r">Runners −0.05</span></div></div>
+            <div class="rule-impact"><span class="h">Hunters +0.05</span><span class="r">Runners −0.05</span></div></div>
           <label class="switch"><input type="checkbox" name="pause_allowed" id="pauseAllw" onchange="tog('pauseOpts',this);calcMulti()"><span class="slider"></span></label>
         </div>
         <div id="pauseOpts" style="display:none"></div>
@@ -424,7 +431,7 @@ details.more summary::-webkit-details-marker{display:none}
 
       <div class="panel" id="pfPanel">
         <div class="panel-h"><div class="panel-ic" style="--c:var(--warn)"><i class="fas fa-draw-polygon"></i></div>
-          <div class="panel-t">Speelveld {{ ibtn('Speelveld', 'Het gebied waarin gespeeld wordt. Buiten het veld loop je langzaam af. Je kunt ook verboden gebieden aanwijzen: een cirkel (bijv. een zendmast) of een lijn (bijv. een spoorlijn: laat bij de tunnel een opening). Zo mag alles in het park wel, behalve de mast.') }}</div></div>
+          <div class="panel-t">Speelveld {{ ibtn('Speelveld', 'Binnen het speelveld mag je spelen, behalve in rode verboden zones. Een rode cirkel blokkeert het hele rondje. Een rode lijn blokkeert alleen de strook rond de lijn, niet alles erbinnen. Blijf altijd op veilige openbare paden.') }}</div></div>
         <p class="panel-sub">Teken het gebied. Je speelvelden worden automatisch bewaard en kun je delen met vrienden.</p>
         <input type="hidden" name="playfield_json" id="playfieldJson">
 
@@ -443,14 +450,14 @@ details.more summary::-webkit-details-marker{display:none}
         <div class="pf-modes" id="pfModes">
           <button type="button" class="on" data-m="field" onclick="setPfMode('field')"><img class="pf-ico" data-vx-img="img_pf_field" {% if img('img_pf_field') %}src="{{ img('img_pf_field') }}"{% else %}hidden{% endif %} alt=""><span data-vx-fallback="img_pf_field" {% if img('img_pf_field') %}hidden{% endif %}><i class="fas fa-draw-polygon"></i></span><span>Veld</span></button>
           <button type="button" data-m="circle" onclick="setPfMode('circle')"><img class="pf-ico" data-vx-img="img_pf_circle" {% if img('img_pf_circle') %}src="{{ img('img_pf_circle') }}"{% else %}hidden{% endif %} alt=""><span data-vx-fallback="img_pf_circle" {% if img('img_pf_circle') %}hidden{% endif %}><i class="fas fa-ban"></i></span><span>Verboden zone</span></button>
-          <button type="button" data-m="line" onclick="setPfMode('line')"><img class="pf-ico" data-vx-img="img_pf_line" {% if img('img_pf_line') %}src="{{ img('img_pf_line') }}"{% else %}hidden{% endif %} alt=""><span data-vx-fallback="img_pf_line" {% if img('img_pf_line') %}hidden{% endif %}><i class="fas fa-grip-lines"></i></span><span>Verboden lijn</span></button>
+          <button type="button" data-m="line" onclick="setPfMode('line')"><img class="pf-ico" data-vx-img="img_pf_line" {% if img('img_pf_line') %}src="{{ img('img_pf_line') }}"{% else %}hidden{% endif %} alt=""><span data-vx-fallback="img_pf_line" {% if img('img_pf_line') %}hidden{% endif %}><i class="fas fa-grip-lines"></i></span><span>Verboden strook</span></button>
         </div>
         <div class="pf-hint" id="pfModeHint">Tik op de kaart om de hoeken van het speelveld te zetten (minimaal 3).</div>
-        <div class="pf-opt" id="pfOptCircle" style="display:none"><label>Straal <b id="pfRadVal">40 m</b></label><input type="range" id="pfRad" min="5" max="300" step="5" value="40" oninput="pfSetSize(this.value)" onchange="pfSizeDone()"></div>
-        <div class="pf-opt" id="pfOptLine" style="display:none"><label>Breedte <b id="pfWidVal">12 m</b></label><input type="range" id="pfWid" min="3" max="60" step="1" value="12" oninput="pfSetSize(this.value)" onchange="pfSizeDone()">
+        <div class="pf-opt" id="pfOptCircle" style="display:none"><label>Straal <b id="pfRadVal">40 m</b></label><input type="range" id="pfRad" min="10" max="300" step="5" value="40" oninput="pfSetSize(this.value)" onchange="pfSizeDone()"></div>
+        <div class="pf-opt" id="pfOptLine" style="display:none"><label>Breedte <b id="pfWidVal">12 m</b></label><input type="range" id="pfWid" min="6" max="60" step="1" value="12" oninput="pfSetSize(this.value)" onchange="pfSizeDone()">
           <button type="button" class="btn btn-primary btn-sm" onclick="finishLine()" style="margin-top:8px"><i class="fas fa-check"></i> Lijn afronden</button></div>
 
-        <div id="playfieldMap"></div>
+        <div id="playfieldMap"></div><div class="pf-legend"><span>Binnen de gekleurde veldgrens: spelen</span><span>🟥 Rode zone of strook: niet betreden</span><span>Buiten het veld: levensbalk daalt. Volg altijd veilige, toegestane paden.</span></div>
         <div class="pf-row">
           <button type="button" class="btn btn-ghost btn-sm" onclick="centerPlayfieldOnMe()"><i class="fas fa-location-crosshairs"></i> Mijn locatie</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="undoPlayfieldPoint()"><i class="fas fa-rotate-left"></i> Ongedaan</button>
@@ -476,9 +483,9 @@ details.more summary::-webkit-details-marker{display:none}
 
       <div class="panel" id="extrasPanel" data-feat="loot">
         <div class="panel-h"><div class="panel-ic" style="--c:var(--hunter)"><i class="fas fa-box-open"></i></div><div class="panel-t">Lootboxen &amp; extra's {{ ibtn("Extra's", 'Lootboxen (dropboxes) liggen verspreid over de kaart. Bij Custom kun je ook landmijnen, lasers en andere extra\'s aan zetten.') }}</div></div>
-        <p class="panel-sub">Tik om aan of uit te zetten.</p>
+        <p class="panel-sub">Tik op een kaart om het extraatje aan of uit te zetten. Tik op ⓘ voor uitleg per team.</p>
         <div class="tiles" id="extraTiles">
-          {{ tile('extra_dropboxes', 'img_extra_dropboxes', 'Dropboxes', 'fa-box-open', 'onchange="tog(\'dropboxOpts\',this)"') }}
+          {{ tile('extra_dropboxes', 'img_extra_dropboxes', 'Lootboxen', 'fa-box-open', 'onchange="tog(\'dropboxOpts\',this)"') }}
           {{ tile('extra_landmine', 'img_extra_landmine', 'Landmijn', 'fa-bomb') }}
           {{ tile('extra_laser', 'img_extra_laser', 'Laser detectie', 'fa-satellite-dish') }}
           {{ tile('extra_tripwire', 'img_extra_tripwire', 'Tripwire', 'fa-grip-lines') }}
@@ -495,7 +502,7 @@ details.more summary::-webkit-details-marker{display:none}
           <div class="pts-note">Een runner in de kelder krijgt zijn locatie 90 seconden later door aan de hunters. Hunters weten waar de kelders zijn, dus het kan ook een val zijn!</div>
         </div>
         <div id="dropboxOpts" style="display:none;margin-top:18px">
-          <div class="grp-h"><i class="fas fa-box-open" style="color:var(--accent)"></i> Dropbox-instellingen</div>
+          <div class="grp-h"><i class="fas fa-box-open" style="color:var(--accent)"></i> Lootbox-instellingen</div>
           <div class="two" style="margin-top:12px">
             <div class="fld"><label>Per team tegelijk</label><select name="dropboxes_per_team" class="form-control"><option value="1">1</option><option value="2" selected>2 (standaard)</option><option value="3">3</option><option value="4">4</option><option value="5">5 (max)</option></select></div>
             <div class="fld"><label>Voor iedereen</label><select name="dropboxes_global" class="form-control"><option value="0">Geen</option><option value="1" selected>1 (standaard)</option><option value="2">2</option><option value="3">3 (max)</option></select></div>
@@ -636,6 +643,34 @@ function nextStep(){
 function markPicks(name){
   document.querySelectorAll(`input[name=${name}]`).forEach(r=>{const p=r.closest('.pick'); if(p) p.classList.toggle('sel', r.checked);});
 }
+const EXTRA_HELP={
+  extra_dropboxes:{title:'Lootboxen',intro:'Loop naar een lootbox voor jouw team of voor iedereen (binnen 10 meter). Je krijgt willekeurig 1 tot 3 beloningen. Daarna verschijnt de box ergens anders.',hunter:'Vind de dichtstbijzijnde runner met Intel, laad je class-kracht op of verzamel bonuspunten.',runner:'Vind de dichtstbijzijnde hunter met Intel, bescherm jezelf met een schild of laad je class-kracht op.',loot:true},
+  extra_landmine:{title:'Digitale landmijn',intro:'Een Bomexpert kan een digitale val plaatsen of een vijandige mijn ontmantelen. Geen echte materialen nodig. Een tegenstander binnen 35 m kan 8 punten verliezen.',hunter:'Leg een digitale val voor runners.',runner:'Leg een digitale val voor hunters die je volgen.'},
+  extra_laser:{title:'Laser detectie',intro:'Een Laserwachter plaatst een digitale detector. Een tegenstander binnen 35 m zorgt voor een melding, zonder puntenverlies. Geen echte laser.',hunter:'Ontdek wanneer een runner in de buurt komt.',runner:'Krijg een waarschuwing als een hunter dichtbij de detector komt.'},
+  extra_tripwire:{title:'Tripwire',intro:'Een Saboteur kan binnen 10 m van een lootbox een digitale val plaatsen. Een tegenstander die dichtbij komt kan 3 punten verliezen. Geen echt draad of obstakel!',hunter:'Verras runners die loot willen verzamelen.',runner:'Verras hunters die op zoek zijn naar loot.'},
+  feat_hacker:{title:'Hacker',intro:'De Codekraker krijgt een korte hint over de dichtstbijzijnde tegenstander en een recente chat uit het spel.',hunter:'Zoek een runner met een extra hint.',runner:'Ontdek waar een hunter voor het laatst gezien is.'},
+  feat_glitch:{title:'Glitch',intro:'De Glitcher verstoort tijdelijk de kaartinformatie van het andere team.',hunter:'Maak het voor runners lastiger om jou te volgen.',runner:'Maak het voor hunters lastiger om jou te volgen.'},
+  extra_echo:{title:'Echo',intro:'Een Signal Scout ziet richting en afstand naar de dichtstbijzijnde tegenstander, geen exacte locatie.',hunter:'Weet welke kant je op moet om een runner te zoeken.',runner:'Weet uit welke richting een hunter komt.'},
+  extra_shelter:{title:'Schuilkelders',intro:'Een digitale schuilplek op de kaart; ga niet een echt gebouw of kelder in. Maximaal 90 seconden bescherming sinds binnenkomst, niet twee locatie-updates achter elkaar en niet bij live tracking.',hunter:'Je ziet de schuilplekken op de kaart, maar een locatie-update kan later komen.',runner:'Je volgende locatie-update kan worden uitgesteld als je in de schuilplek staat.'}
+};
+const LOOT_HELP=[
+  ['img_loot_points_big','Punten','+1 / +3 / +6 bij een box voor iedereen, +2 / +4 / +8 bij een teambox.'],
+  ['img_loot_intel','Intel','Richting en afstand naar de dichtstbijzijnde tegenstander.'],
+  ['img_loot_cooldown','Power','Je speciale class-kracht is meteen weer klaar.'],
+  ['img_loot_shield','Schild','2 minuten bescherming tegen vangen, sneeuwballen en puntenverlies door digitale vallen. Werkt niet buiten de zone.'],
+  ['img_loot_emp','EMP','Zet krachten van tegenstanders binnen 50 m terug op cooldown en ruimt hun digitale vallen op.'],
+  ['img_loot_medkit','Medkit','Vult je levensbalk. Alleen beschikbaar met een speelveld.']
+];
+function showExtraInfo(name){
+  const help=EXTRA_HELP[name];if(!help)return;
+  const previews=THEME_PREVIEWS[document.getElementById('soundThemeSelect').value]?.images||{};
+  const lootRows=LOOT_HELP.map(([key,label,desc])=>'<span class="loot-help-row">'+(previews[key]?'<img class="loot-help-art" alt="" src="'+previews[key]+'">':'')+'<span class="loot-help-copy"><strong>'+label+'</strong>'+desc+'</span></span>').join('');
+  showTooltip(help.title,help.intro+'<br><br><strong>🎯 Hunters</strong><br>'+help.hunter+'<br><br><strong>💨 Runners</strong><br>'+help.runner+(help.loot?'<br><br><strong>Wat zit erin? (Beide teams)</strong><br>'+lootRows:''));
+}
+document.addEventListener('DOMContentLoaded',()=>{
+  const tools=document.getElementById('wzTools');
+  if(tools)for(const id of ['vxCalm','vxMute']){const el=document.getElementById(id);if(el)tools.append(el);}
+});
 const THEME_PREVIEWS={{ theme_previews|default({})|tojson }};
 function previewSelectedTheme(){
   const selected=document.getElementById('soundThemeSelect')?.value;
@@ -1022,7 +1057,7 @@ const PF_COLORS={
 const MODE_HINTS={
   field:'Tik op de kaart om de hoeken van het speelveld te zetten (minimaal 3). Sleep een nummer om het te verplaatsen.',
   circle:'Tik op de kaart voor een nieuwe verboden zone (bijvoorbeeld rond een zendmast). Sleep het midden om te verplaatsen, sleep het witte bolletje of gebruik de schuif om de straal live aan te passen. Tik op een andere plek voor een nieuwe zone.',
-  line:'Tik langs bijvoorbeeld een spoorlijn of snelweg en tik op "Lijn afronden". De dikte op de kaart is de echte breedte in meters. Tik in de lijst op een lijn om de breedte live aan te passen. Laat een opening bij een tunnel.'
+  line:'Teken een strook langs een gevaarlijke plek, bijvoorbeeld een spoorlijn. Alleen de rode strook is verboden, ook als je een rondje tekent. De breedte is in meters: 12 m betekent 6 m aan elke kant. Sluit af met Lijn afronden. Gebruik alleen veilige openbare oversteekplaatsen.'
 };
 function getPlayfieldColor(){ return document.querySelector('[name=playfieldColorUi]:checked')?.value || 'storm'; }
 function setPfMode(m){
@@ -1221,7 +1256,7 @@ function drawPlayfield(saveProfile=true){
         const hd=L.marker([f.lat,f.lng],{draggable:true,icon:icon('<div style="width:20px;height:20px;border-radius:50%;background:#fff;border:3px solid #ef4444;box-shadow:0 2px 8px rgba(0,0,0,.5)"></div>',20)}).addTo(pfMap);
         pfSelLayers.handle=hd; pfForbLayers.push(mid,hd); placeRadiusHandle();
         hd.on('drag',ev=>{
-          const r=Math.max(5,Math.min(500,Math.round(pfMap.distance([f.lat,f.lng],ev.target.getLatLng()))));
+          const r=Math.max(10,Math.min(500,Math.round(pfMap.distance([f.lat,f.lng],ev.target.getLatLng()))));
           f.radius=r; c.setRadius(r);
           document.getElementById('pfRad').value=Math.min(300,r); document.getElementById('pfRadVal').textContent=r+' m';
         });
@@ -1229,18 +1264,18 @@ function drawPlayfield(saveProfile=true){
       }
     } else if(f.type==='line'){
       const pts=f.points.map(p=>[p.lat,p.lng]);
-      const wide=L.polyline(pts,{color:'#ef4444',opacity:sel?.6:.35,weight:Math.max(4,f.width*pfMapScale()),lineCap:'butt',interactive:true}).addTo(pfMap);
+      const wide=L.polyline(pts,{color:'#ef4444',opacity:sel?.6:.35,weight:Math.max(4,f.width*pfMapScale()),lineCap:'round',interactive:true}).addTo(pfMap);
       wide.on('click',ev=>{L.DomEvent.stopPropagation(ev); selectForb(i);});
       pfForbLayers.push(wide, L.polyline(pts,{color:sel?'#fff':'#ef4444',weight:2,dashArray:'5 4',interactive:false}).addTo(pfMap));
       if(sel) pfSelLayers.main=wide;
     }
   });
   if(pfDraft.length){
-    pfDraftLayer=L.layerGroup([L.polyline(pfDraft.map(p=>[p.lat,p.lng]),{color:'#ef4444',opacity:.35,weight:Math.max(4,parseInt(document.getElementById('pfWid').value,10)*pfMapScale()),lineCap:'butt',interactive:false}),L.polyline(pfDraft.map(p=>[p.lat,p.lng]),{color:'#fca5a5',weight:2,dashArray:'4 6'}),
+    pfDraftLayer=L.layerGroup([L.polyline(pfDraft.map(p=>[p.lat,p.lng]),{color:'#ef4444',opacity:.35,weight:Math.max(4,parseInt(document.getElementById('pfWid').value,10)*pfMapScale()),lineCap:'round',interactive:false}),L.polyline(pfDraft.map(p=>[p.lat,p.lng]),{color:'#fca5a5',weight:2,dashArray:'4 6'}),
       ...pfDraft.map(p=>L.circleMarker([p.lat,p.lng],{radius:5,color:'#fff',fillColor:'#ef4444',fillOpacity:1,weight:2}))]).addTo(pfMap);
   }
   const list=document.getElementById('pfForbList');
-  if(list) list.innerHTML=pfForb.map((f,i)=>`<div class="forb" style="${i===pfSel?'outline:2px solid #ef4444;':''}cursor:pointer" onclick="selectForb(${i})"><i class="fas fa-${f.type==='circle'?'ban':'grip-lines'}" style="color:#ef4444"></i><span>${f.type==='circle'?'Verboden zone · straal '+Math.round(f.radius)+' m':'Verboden lijn · '+f.points.length+' punten · '+Math.round(f.width)+' m breed'}</span><button type="button" class="btn btn-ghost btn-xs" onclick="event.stopPropagation();removeForb(${i})"><i class="fas fa-xmark"></i></button></div>`).join('');
+  if(list) list.innerHTML=pfForb.map((f,i)=>`<div class="forb" style="${i===pfSel?'outline:2px solid #ef4444;':''}cursor:pointer" onclick="selectForb(${i})"><i class="fas fa-${f.type==='circle'?'ban':'grip-lines'}" style="color:#ef4444"></i><span>${f.type==='circle'?'Verboden zone · straal '+Math.round(f.radius)+' m':'Verboden strook · '+f.points.length+' punten · '+Math.round(f.width)+' m breed'}</span><button type="button" class="btn btn-ghost btn-xs" onclick="event.stopPropagation();removeForb(${i})"><i class="fas fa-xmark"></i></button></div>`).join('');
   const help=document.getElementById('playfieldHelp');
   if(help && !(help.dataset.keep)) help.textContent=pfPoints.length>=3 ? `Speelveld klaar met ${pfPoints.length} punten${pfForb.length?' en '+pfForb.length+' verboden gebied'+(pfForb.length>1?'en':''):''}.` : `${pfPoints.length}/3 punten gezet. Tik minimaal 3 punten op de kaart.`;
   if(typeof renderShrinkPlan==='function') renderShrinkPlan();

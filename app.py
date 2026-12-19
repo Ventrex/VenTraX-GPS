@@ -4,10 +4,11 @@ WebSockets: native gevent-websocket (fixes the threading/greenlet conflict)
 """
 import os, json, random, string, math, time, threading, io, base64, html, mimetypes, ipaddress, secrets, re
 from datetime import datetime, timedelta, timezone
-from functools import wraps
+from functools import wraps, lru_cache
+from zipfile import ZipFile, BadZipFile
 
 from flask import (Flask, render_template, request, redirect, url_for,
-                   flash, jsonify, send_from_directory, session)
+                   flash, jsonify, send_from_directory, send_file, session)
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import text as sql_text
 from flask_login import (LoginManager, UserMixin, login_user, logout_user,
@@ -1478,6 +1479,13 @@ def _nearest_opponent(game, player):
     best = min(candidates, key=lambda p: haversine(player.last_lat, player.last_lon, p.last_lat, p.last_lon))
     return best, haversine(player.last_lat, player.last_lon, best.last_lat, best.last_lon)
 
+def loot_shield_left(game, user_id, effects=None):
+    """Remaining seconds of the rare two-minute loot shield (not zone safety)."""
+    effects = get_game_effects(game) if effects is None else effects
+    until = (effects.get('shields') or {}).get(str(user_id), 0)
+    return max(0, math.ceil(float(until or 0) - _now_ts()))
+
+
 def check_hazard_triggers(game, player, code):
     if player.last_lat is None or player.last_lon is None:
         return []
@@ -1499,6 +1507,9 @@ def check_hazard_triggers(game, player, code):
         triggered.append(player.user_id)
         changed = True
         kind = h.get('kind')
+        if kind in ('landmine', 'tripwire') and loot_shield_left(game, player.user_id, effects):
+            messages.append('Schild beschermd tegen een digitale val!')
+            continue
         if kind == 'landmine':
             player.points -= 8
             msg = f'{player.codename or player.user.username} liep in een landmijn: -8 punten'
@@ -1981,6 +1992,12 @@ def game_icons():
     if theme_skin(theme)=='christmas':
         for key in ('gift-open','mission','shelter','snowball','shield','lightning','tracker','compass'):
             out[key.replace('-','_')]=f'/static/img/vx-christmas-item-{key}.webp'
+    elif theme and theme.slug in SEASONAL_PACKS:
+        for key, card in {'gift_open':'loot','mission':'missions','shelter':'survival','shield':'survival',
+                          'lightning':'gadgets','tracker':'hunter','compass':'adventure'}.items():
+            filename = seasonal_asset(theme.slug, card)
+            if filename:
+                out[key] = '/backgrounds/' + filename
     return out
 
 # -- Items (EMP, Medkit), Lokaas, schuilkelders and the ways of catching ----------------------------
@@ -2227,7 +2244,8 @@ def shot_cooldown(player):
     return max(0, math.ceil(SHOT_COOLDOWN_SEC - (datetime.utcnow() - player.last_shot_at).total_seconds()))
 
 def hit_protected(player):
-    return bool(player.last_hit_at and (datetime.utcnow() - player.last_hit_at).total_seconds() < HIT_PROTECTION_SEC)
+    return bool((player.last_hit_at and (datetime.utcnow() - player.last_hit_at).total_seconds() < HIT_PROTECTION_SEC)
+                or loot_shield_left(player.game, player.user_id))
 
 def subtract_life(player):
     player.max_lives = player_max_lives(player)
@@ -2468,7 +2486,7 @@ def check_freeze(game, me, lat, lon, acc):
     if not fr:
         return None
     now = _now_ts()
-    if float(fr['until']) <= now:
+    if float(fr['until']) <= now or loot_shield_left(game, me.user_id, effects):
         effects['frozen'].pop(str(me.user_id), None)
         effects.setdefault('freeze_immune', {})[str(me.user_id)] = now + FREEZE_IMMUNE_SEC
         save_game_effects(game, effects)
@@ -2847,6 +2865,56 @@ CHRISTMAS_UI = {'accent': '#d9b560', 'bg_color': '#06140e', 'bg_overlay': 44,
                 'font_head': 'Playfair Display', 'font_body': 'DM Sans'}
 CHRISTMAS_BG = 'vx-christmas-town.webp'
 CHRISTMAS_LOGO = 'vx-christmas-logo.webp'
+# Each built-in season has its own story art and original soundtrack. The user's
+# uploads always take precedence; other defaults are never selected automatically.
+SEASONAL_PACKS = frozenset(('klassiek', 'halloween', 'pasen', 'koningsdag', 'oudennieuw', 'zomer', 'sinterklaas', 'neon'))
+SEASONAL_AUDIO = SEASONAL_PACKS
+SEASONAL_ART_SLUGS = SEASONAL_PACKS | frozenset(('kerst',))
+
+SEASONAL_ART_TILES = ('hunter','runner','town','loot','easy','medium','hard','custom',
+                      'classic','adventure','battlefield','stealth','survival','missions','gadgets','powerups')
+_SEASON_TILE_RE = re.compile(r'^vx-season-([a-z]+)-([a-z]+)\.webp$')
+
+@lru_cache(maxsize=32)
+def season_zip_members(path):
+    try:
+        with ZipFile(path) as pack:
+            return frozenset(pack.namelist())
+    except (OSError, BadZipFile):
+        return frozenset()
+
+def season_art_archive(name):
+    match = _SEASON_TILE_RE.fullmatch(name)
+    if not match or match[1] not in SEASONAL_ART_SLUGS or match[2] not in SEASONAL_ART_TILES:
+        return None
+    path = os.path.join(app.root_path, 'static', 'seasons', match[1] + '.zip')
+    return path if name in season_zip_members(path) else None
+
+def seasonal_asset(slug, name):
+    if slug not in SEASONAL_ART_SLUGS:
+        return ''
+    return _existing_bg(f'vx-season-{slug}-{name}.webp')
+
+def season_audio_path(slug, event):
+    if slug not in SEASONAL_AUDIO or event not in SOUND_EVENT_KEYS:
+        return None
+    folder = os.path.join(app.root_path, 'static', 'sfx', 'seasonal', 'v1', slug)
+    if event == 'site_music':
+        path = os.path.join(folder, 'site_music.mp3')
+        return path if os.path.isfile(path) else None
+    path = os.path.join(folder, 'effects.zip')
+    return path if event + '.mp3' in season_zip_members(path) else None
+
+def serve_season_member(path, member, mimetype, max_age):
+    """Serve the exact image/audio member; never extract files to the filesystem."""
+    try:
+        with ZipFile(path) as pack:
+            item = pack.getinfo(member)
+            data = pack.read(item)
+        return send_file(io.BytesIO(data), mimetype=mimetype, download_name=member,
+                         conditional=True, etag=f'{item.CRC:08x}-{item.file_size}', max_age=max_age)
+    except (OSError, BadZipFile, KeyError):
+        return ('', 404)
 
 def theme_skin(theme):
     # The built-in seasonal theme must work for databases predating the skin migration.
@@ -2881,6 +2949,11 @@ def theme_ui(theme):
     christmas = theme_skin(theme) == 'christmas'
     d = {**d, **CHRISTMAS_UI} if christmas else d
     bg_image = _existing_bg(theme.bg_image or '')
+    # Seasonal backgrounds are built-ins, not replacements of a valid upload.
+    season_bg = seasonal_asset(theme.slug, 'town') if theme.slug in SEASONAL_PACKS else ''
+    seasonal_default = bool(season_bg and not bg_image)
+    if seasonal_default:
+        bg_image = season_bg
     # Recover a missing/old background without replacing an existing custom upload.
     builtin_bg = christmas and (not bg_image or bg_image == 'vx-christmas-bg.webp')
     if builtin_bg:
@@ -2891,6 +2964,8 @@ def theme_ui(theme):
     logo = _existing_bg(theme.logo or '')
     if christmas and (not logo or logo in ('logo_round.png', 'logo_default.png', '_logo_round.png')):
         logo = _existing_bg(CHRISTMAS_LOGO)
+    if theme.slug in SEASONAL_PACKS - {'klassiek'} and (not logo or logo in ('logo_round.png','_logo_round.png','logo_default.png')):
+        logo = seasonal_asset(theme.slug,'hunter')
     logo = logo or SiteSetting.get('site_logo', '') or 'logo_round.png'
     return {
         'accent': d['accent'] if legacy_palette else (theme.accent or d['accent']),
@@ -2898,7 +2973,7 @@ def theme_ui(theme):
         'font_head': d['font_head'] if legacy_palette else (theme.font_head or d['font_head']), 'font_body': theme.font_body or d['font_body'],
         'font_head_file': theme.font_head_file or '', 'font_body_file': theme.font_body_file or '',
         'radius': theme.radius if theme.radius is not None else d['radius'],
-        'bg_overlay': d['bg_overlay'] if builtin_bg else (theme.bg_overlay or d['bg_overlay']),
+        'bg_overlay': d['bg_overlay'] if builtin_bg else 55 if seasonal_default and (theme.bg_overlay is None or theme.bg_overlay == 82) else (theme.bg_overlay or d['bg_overlay']),
         'bg_image': bg_image,
         'logo': logo,
     }
@@ -2908,8 +2983,10 @@ def _existing_bg(name):
     (older databases were seeded with a default that was never shipped)."""
     if not name or os.path.basename(name) != name:
         return ''
+    if season_art_archive(name):
+        return name
     if not os.path.isfile(os.path.join(app.config['BG_FOLDER'], name)) and not (
-        name.startswith('vx-christmas-') and os.path.isfile(os.path.join(app.root_path, 'static', 'img', name))
+        name.startswith(('vx-christmas-', 'vx-season-')) and os.path.isfile(os.path.join(app.root_path, 'static', 'img', name))
     ):
         return ''
     return name
@@ -6020,8 +6097,19 @@ def sound_theme_payload(theme):
             if clips:
                 builtin_events[event] = clips
                 events.setdefault(event, clips)  # Actual custom uploads always win.
+    elif theme.slug in SEASONAL_AUDIO:
+        for event in SOUND_EVENT_KEYS:
+            if event in ('site_music', 'ambient') and not theme.synth:
+                continue
+            relative = f'static/sfx/seasonal/v1/{theme.slug}/{event}.mp3'
+            if season_audio_path(theme.slug, event):
+                volume = 55 if event == 'site_music' else 42 if event == 'ambient' else 100
+                clips = [{'id': 0, 'url': '/' + relative, 'volume': volume}]
+                builtin_events[event] = clips
+                events.setdefault(event, clips)
     version = f"{theme.id}-{theme.volume}-{theme.near_m}-{theme.close_m}-" + '.'.join(str(c.id) for c in theme.clips)
     if theme_skin(theme)=='christmas': version+='-winter-fx2'
+    elif theme.slug in SEASONAL_AUDIO: version+='-season-v1'
     return {
         'id': theme.id, 'slug': theme.slug, 'name': theme.name, 'skin': theme_skin(theme),
         'synth': bool(theme.synth), 'volume': max(0, min(100, theme.volume if theme.volume is not None else 80)),
@@ -6433,6 +6521,32 @@ CHRISTMAS_ART = {
     'img_class_laserwachter':'card-laserwachter','img_class_saboteur':'card-saboteur','img_class_glitcher':'card-glitcher',
     'img_class_spoorzoeker':'card-spoorzoeker','img_class_lokvogel':'card-lokvogel','img_class_trackerschutter':'card-trackerschutter'
 }
+# 16 illustrated motifs per season; related powers share a visual family while
+# role, difficulty and each main gameplay mode have different art.
+SEASONAL_ART = {
+    'img_role_hunter':'hunter','img_role_runner':'runner',
+    'img_marker_hunter':'hunter','img_marker_runner':'runner',
+    'diff_easy_img':'easy','diff_medium_img':'medium','diff_hard_img':'hard','diff_custom_img':'custom',
+    'img_style_classic':'classic','img_style_adventure':'adventure','img_style_battlefield':'battlefield',
+    'img_style_stealth':'stealth','img_style_survival':'survival','img_style_custom':'custom',
+    'img_style_zone':'battlefield','img_style_missions':'missions',
+    'img_extra_dropboxes':'loot','img_extra_landmine':'battlefield','img_extra_laser':'gadgets',
+    'img_extra_tripwire':'stealth','img_extra_hacker':'custom','img_extra_glitch':'gadgets',
+    'img_extra_echo':'hunter','img_extra_shelter':'survival',
+    'img_catch_tag':'runner','img_catch_lasso':'adventure','img_catch_freeze':'gadgets',
+    'img_pf_field':'classic','img_pf_circle':'battlefield','img_pf_line':'stealth',
+    'img_pfcolor_radiation':'gadgets','img_pfcolor_storm':'hunter','img_pfcolor_nuclear':'loot','img_pfcolor_heat':'powerups',
+    'img_loot_box':'loot','img_loot_points_small':'easy','img_loot_points_medium':'medium',
+    'img_loot_points_big':'hard','img_loot_intel':'hunter','img_loot_cooldown':'custom',
+    'img_loot_shield':'survival','img_loot_emp':'gadgets','img_loot_medkit':'powerups',
+    'img_class_signal_scout':'hunter','img_class_codekraker':'custom','img_class_bomexpert':'battlefield',
+    'img_class_laserwachter':'gadgets','img_class_saboteur':'stealth','img_class_glitcher':'gadgets',
+    'img_class_spoorzoeker':'adventure','img_class_lokvogel':'runner','img_class_trackerschutter':'hunter',
+}
+# The detailed Christmas items/personas stay. Upgrade the old stock portraits
+# only for roles, difficulty and gameplay-mode cards; new cards tell the story.
+CHRISTMAS_NEUTRAL_KEYS = {key for key in SEASONAL_ART if key.startswith(('img_role_', 'img_marker_', 'diff_', 'img_style_'))}
+
 CHRISTMAS_PERSONAS = {
     'Kerstwachter':'kerstwachter','Sneeuwster':'sneeuwster','Winterwachter':'winterwachter',
     'Pakjespiet':'pakjespiet','Kerstelf':'kerstelf','Rendier':'rendier',
@@ -6445,9 +6559,19 @@ def site_image(key, theme_id=None, *, theme=None, settings=None):
     if tid and theme is None:
         theme = db.session.get(SoundTheme, tid)
     christmas = theme_skin(theme) == 'christmas'
+    slug = theme.slug if theme else ''
+    season_card = SEASONAL_ART.get(key)
+    if key == f'img_soundtheme_{tid}':
+        season_card = 'town'
+    new_christmas_art = christmas and key in CHRISTMAS_NEUTRAL_KEYS
+    default_name = f"vx-christmas-{CHRISTMAS_ART.get(key, '')}.webp"
     if tid:
         name = _existing_bg(read(_img_setting(key, tid), '') or '')
-        if name and not (christmas and name in CHRISTMAS_LEGACY_ASSETS):
+        if name and not (christmas and (name in CHRISTMAS_LEGACY_ASSETS or (new_christmas_art and name == default_name))):
+            return f'/backgrounds/{name}'
+    if new_christmas_art:
+        name = seasonal_asset('kerst', season_card)
+        if name:
             return f'/backgrounds/{name}'
     if christmas:
         asset = CHRISTMAS_ART.get(key)
@@ -6460,8 +6584,17 @@ def site_image(key, theme_id=None, *, theme=None, settings=None):
             name = _existing_bg(f'vx-christmas-{asset}.webp')
             if name:
                 return f'/backgrounds/{name}'
-    name = _existing_bg(read(key, '') or '')
-    return f'/backgrounds/{name}' if name else ''
+    global_name = _existing_bg(read(key, '') or '')
+    if slug == 'klassiek' and global_name:
+        return f'/backgrounds/{global_name}'  # legacy neutral user uploads
+    if slug in SEASONAL_PACKS and season_card:
+        # Keep a custom tile uploaded as the theme's unscoped preview.
+        if key == f'img_soundtheme_{tid}' and global_name:
+            return f'/backgrounds/{global_name}'
+        name = seasonal_asset(slug, season_card)
+        if name:
+            return f'/backgrounds/{name}'
+    return f'/backgrounds/{global_name}' if global_name else ''
 
 
 def _image_scope():
@@ -6478,15 +6611,21 @@ def _image_scope():
 def admin_images():
     tid = _image_scope()
     groups = []
+    theme = db.session.get(SoundTheme, tid) if tid else None
     all_slots = list(IMAGE_SLOTS) + [("Geluid & sfeer thema's (Nieuw Spel)",
                                       [(f'img_soundtheme_{t.id}', t.name) for t in SoundTheme.query.order_by(SoundTheme.name).all()])]
     for title, items in all_slots:
         row = []
         for k, label in items:
             own = _existing_bg(SiteSetting.get(_img_setting(k, tid), '') or '')
-            general = _existing_bg(SiteSetting.get(k, '') or '') if tid else ''
-            row.append({'key': k, 'label': label, 'url': f'/backgrounds/{own}' if own else '',
-                        'inherited': f'/backgrounds/{general}' if (tid and not own and general) else ''})
+            own_url = f'/backgrounds/{own}' if own else ''
+            displayed = site_image(k, tid, theme=theme) if tid else own_url
+            # Stock references that were previously saved in the DB are still stock,
+            # not custom uploads. Preview the actual themed fallback in the admin.
+            custom = own_url if own_url == displayed and (not tid or not own.startswith(('vx-christmas-','vx-season-'))) else ''
+            row.append({'key': k, 'label': label, 'url': custom,
+                        'inherited': displayed if tid and not custom else '',
+                        'source': 'Ingebouwd thema' if displayed.startswith(('/backgrounds/vx-season-','/backgrounds/vx-christmas-')) else 'Algemene afbeelding'})
         groups.append((title, row))
     return render_template('admin_images.html', groups=groups, themes=SoundTheme.query.order_by(SoundTheme.name).all(), scope=tid)
 
@@ -7720,7 +7859,10 @@ def bg_file(fn):
     # Site logo / background are chosen in the admin portal and live in the (volume-mounted)
     # backgrounds folder. If the file is missing there, fall back to the images shipped in
     # static/img instead of serving a broken image.
-    if fn.startswith('vx-christmas-') and os.path.isfile(os.path.join(IMG_FOLDER, fn)):
+    pack = season_art_archive(fn)
+    if pack:
+        return serve_season_member(pack, fn, 'image/webp', 86400)
+    if fn.startswith(('vx-christmas-', 'vx-season-')) and os.path.isfile(os.path.join(IMG_FOLDER, fn)):
         return send_from_directory(IMG_FOLDER, fn)
     if os.path.isfile(os.path.join(app.config['BG_FOLDER'], os.path.basename(fn))):
         return send_from_directory(app.config['BG_FOLDER'], fn)
@@ -7728,6 +7870,15 @@ def bg_file(fn):
     if os.path.isfile(os.path.join(IMG_FOLDER, os.path.basename(fallback))):
         return send_from_directory(IMG_FOLDER, fallback)
     return ('', 404)
+@app.route('/static/sfx/seasonal/v1/<slug>/<event>.mp3')
+def seasonal_audio_file(slug, event):
+    path = season_audio_path(slug, event)
+    if not path:
+        return ('', 404)
+    if event == 'site_music':
+        return send_from_directory(os.path.dirname(path), 'site_music.mp3', max_age=31536000)
+    return serve_season_member(path, event + '.mp3', 'audio/mpeg', 31536000)
+
 @app.route('/handleiding')
 def handleiding():
     return render_template('handleiding.html')
@@ -7993,6 +8144,16 @@ def init_db():
                     SiteSetting.set(key, 'vx-christmas-card-town.webp')
                 db.session.commit()
             SiteSetting.set('migr_christmas_story_art_2026', '1')
+        if not SiteSetting.get('migr_neutral_christmas_roles_2026'):
+            kerst = SoundTheme.query.filter_by(slug='kerst').first()
+            if kerst:
+                for key in CHRISTMAS_NEUTRAL_KEYS:
+                    scope = _img_setting(key, kerst.id)
+                    old = SiteSetting.get(scope)
+                    name = seasonal_asset('kerst', SEASONAL_ART[key])
+                    if name and (not old or old in CHRISTMAS_LEGACY_ASSETS or old == f'vx-christmas-{CHRISTMAS_ART[key]}.webp'):
+                        SiteSetting.set(scope, name)
+            SiteSetting.set('migr_neutral_christmas_roles_2026','1')
         # themes made before colours were per theme: give them a look (Halloween keeps its orange)
         for th in SoundTheme.query.all():
             base = HALLOWEEN_UI if th.skin == 'halloween' else {}

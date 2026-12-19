@@ -4,7 +4,7 @@
  * - Caches theme sounds + static assets so game sounds also play on a bad connection.
  * Pages and API calls are never cached: the game always talks to the live server.
  */
-const VERSION = 'vx-christmas-2026-v8';
+const VERSION = 'vx-seasonal-2026-v9';
 const ASSETS = VERSION + '-assets';
 const SOUNDS = VERSION + '-sounds';
 
@@ -24,12 +24,12 @@ self.addEventListener('fetch', e => {
   if (url.origin !== location.origin) return;
 
   // Uploaded theme sounds have unique file names -> cache forever.
-  if (url.pathname.startsWith('/audio/themes/') || url.pathname.startsWith('/static/sfx/christmas/')) {
+  if (url.pathname.startsWith('/audio/themes/') || (url.pathname.startsWith('/static/sfx/christmas/') || url.pathname.startsWith('/static/sfx/seasonal/'))) {
     e.respondWith(cacheFirst(req, SOUNDS));
     return;
   }
   // Shipped static files: serve from cache but refresh in the background.
-  if (url.pathname.startsWith('/static/js/') || url.pathname.startsWith('/static/css/') || url.pathname.startsWith('/static/img/') || url.pathname.startsWith('/backgrounds/vx-christmas-')) {
+  if (url.pathname.startsWith('/static/js/') || url.pathname.startsWith('/static/css/') || url.pathname.startsWith('/static/img/') || (url.pathname.startsWith('/backgrounds/vx-christmas-') || url.pathname.startsWith('/backgrounds/vx-season-'))) {
     e.respondWith(networkFirst(req, ASSETS));
   }
 });

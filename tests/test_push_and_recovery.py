@@ -121,10 +121,10 @@ assert.equal(icon.style.display,'none');
 selected=classicId;
 previewSelectedTheme();
 assert.equal(root.dataset.skin,'classic');
-assert.equal(bg.style.backgroundImage,'none');
-assert.equal(picture.style.backgroundImage,'');
-assert.equal(picture.className,'ph');
-assert.equal(icon.style.display,'');
+assert.match(bg.style.backgroundImage,/vx-season-klassiek-town/);
+assert.match(picture.style.backgroundImage,/vx-season-klassiek-hunter/);
+assert.equal(picture.className,'bg');
+assert.equal(icon.style.display,'none');
 assert.match(status.textContent,/Klassiek/);
 """
     path=tmp_path/'preview-toggle.cjs';path.write_text(js+mock)
