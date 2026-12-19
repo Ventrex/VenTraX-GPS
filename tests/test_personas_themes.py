@@ -38,7 +38,8 @@ def test_picture_per_theme_wins_over_general(appmodule, client):
     assert client.get(f"/admin/images?theme={halloween}").status_code == 200
     client.post(f"/admin/images/img_role_hunter/clear?theme={halloween}")
     with appmodule.app.app_context():
-        assert appmodule.site_image("img_role_hunter", halloween) == general
+        assert appmodule.site_image("img_role_hunter", halloween).endswith("vx-season-halloween-hunter.webp")
+        assert appmodule.site_image("img_role_hunter", default) == general   # global upload retained
 
 
 def lobby_game(appmodule, theme_slug="halloween"):

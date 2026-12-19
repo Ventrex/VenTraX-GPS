@@ -1264,14 +1264,14 @@ function drawPlayfield(saveProfile=true){
       }
     } else if(f.type==='line'){
       const pts=f.points.map(p=>[p.lat,p.lng]);
-      const wide=L.polyline(pts,{color:'#ef4444',opacity:sel?.6:.35,weight:Math.max(4,f.width*pfMapScale()),lineCap:'butt',interactive:true}).addTo(pfMap);
+      const wide=L.polyline(pts,{color:'#ef4444',opacity:sel?.6:.35,weight:Math.max(4,f.width*pfMapScale()),lineCap:'round',interactive:true}).addTo(pfMap);
       wide.on('click',ev=>{L.DomEvent.stopPropagation(ev); selectForb(i);});
       pfForbLayers.push(wide, L.polyline(pts,{color:sel?'#fff':'#ef4444',weight:2,dashArray:'5 4',interactive:false}).addTo(pfMap));
       if(sel) pfSelLayers.main=wide;
     }
   });
   if(pfDraft.length){
-    pfDraftLayer=L.layerGroup([L.polyline(pfDraft.map(p=>[p.lat,p.lng]),{color:'#ef4444',opacity:.35,weight:Math.max(4,parseInt(document.getElementById('pfWid').value,10)*pfMapScale()),lineCap:'butt',interactive:false}),L.polyline(pfDraft.map(p=>[p.lat,p.lng]),{color:'#fca5a5',weight:2,dashArray:'4 6'}),
+    pfDraftLayer=L.layerGroup([L.polyline(pfDraft.map(p=>[p.lat,p.lng]),{color:'#ef4444',opacity:.35,weight:Math.max(4,parseInt(document.getElementById('pfWid').value,10)*pfMapScale()),lineCap:'round',interactive:false}),L.polyline(pfDraft.map(p=>[p.lat,p.lng]),{color:'#fca5a5',weight:2,dashArray:'4 6'}),
       ...pfDraft.map(p=>L.circleMarker([p.lat,p.lng],{radius:5,color:'#fff',fillColor:'#ef4444',fillOpacity:1,weight:2}))]).addTo(pfMap);
   }
   const list=document.getElementById('pfForbList');

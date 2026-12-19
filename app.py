@@ -6611,15 +6611,21 @@ def _image_scope():
 def admin_images():
     tid = _image_scope()
     groups = []
+    theme = db.session.get(SoundTheme, tid) if tid else None
     all_slots = list(IMAGE_SLOTS) + [("Geluid & sfeer thema's (Nieuw Spel)",
                                       [(f'img_soundtheme_{t.id}', t.name) for t in SoundTheme.query.order_by(SoundTheme.name).all()])]
     for title, items in all_slots:
         row = []
         for k, label in items:
             own = _existing_bg(SiteSetting.get(_img_setting(k, tid), '') or '')
-            general = _existing_bg(SiteSetting.get(k, '') or '') if tid else ''
-            row.append({'key': k, 'label': label, 'url': f'/backgrounds/{own}' if own else '',
-                        'inherited': f'/backgrounds/{general}' if (tid and not own and general) else ''})
+            own_url = f'/backgrounds/{own}' if own else ''
+            displayed = site_image(k, tid, theme=theme) if tid else own_url
+            # Stock references that were previously saved in the DB are still stock,
+            # not custom uploads. Preview the actual themed fallback in the admin.
+            custom = own_url if own_url == displayed and (not tid or not own.startswith(('vx-christmas-','vx-season-'))) else ''
+            row.append({'key': k, 'label': label, 'url': custom,
+                        'inherited': displayed if tid and not custom else '',
+                        'source': 'Ingebouwd thema' if displayed.startswith(('/backgrounds/vx-season-','/backgrounds/vx-christmas-')) else 'Algemene afbeelding'})
         groups.append((title, row))
     return render_template('admin_images.html', groups=groups, themes=SoundTheme.query.order_by(SoundTheme.name).all(), scope=tid)
 

@@ -74,7 +74,7 @@ def test_seasonal_music_and_main_cues_use_correct_theme(appmodule,client):
             assert 'site_music' not in no_ambience['events'] and 'ambient' not in no_ambience['events']
             assert 'zone_out' in no_ambience['events']
 
-def test_seven_ready_seasonal_packs_and_christmas_upgrade(appmodule,client):
+def test_all_nine_seasonal_packs_and_christmas_upgrade(appmodule,client):
     from pathlib import Path
     from zipfile import ZipFile
     from PIL import Image
@@ -82,7 +82,7 @@ def test_seven_ready_seasonal_packs_and_christmas_upgrade(appmodule,client):
     m=appmodule
     with m.app.app_context():
         assert set(m.SEASONAL_ART)==set(m.IMAGE_KEYS)
-        for slug in ('klassiek','halloween','pasen','koningsdag','oudennieuw','neon','kerst'):
+        for slug in sorted(m.SEASONAL_ART_SLUGS):
             theme=m.SoundTheme.query.filter_by(slug=slug).one()
             with ZipFile(Path('static/seasons')/(slug+'.zip')) as z:
                 assert len(z.namelist())==16
