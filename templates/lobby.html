@@ -217,6 +217,10 @@
           {% endif %}
           <button class="btn btn-ghost btn-sm" onclick="allowLobbySensor('mic')"><i class="fas fa-microphone"></i> Microfoon (optioneel)</button>
           <div id="micStatus" style="font-size:12px;color:var(--text2);margin:6px 0">Geen toegang? Dan blijft opnemen uit.</div>
+          {% if push_key %}
+          <button id="pushButton" class="btn btn-ghost btn-sm" onclick="enableZonePush()"><i class="fas fa-bell"></i> Zonewaarschuwingen op vergrendelscherm</button>
+          <div id="pushStatus" style="font-size:12px;color:var(--text2);margin:6px 0">Optioneel. Op iPhone: open VenTrax vanaf je beginscherm.</div>
+          {% endif %}
           <button class="btn btn-ghost btn-sm" onclick="VXSound.unlock();VXSound.play('badge')"><i class="fas fa-volume-high"></i> Geluid testen</button>
         </div>
 
@@ -553,6 +557,25 @@ function setGpsGate(open, msg) {
     btn.disabled = false;
     btn.innerHTML = '<i class="fas fa-satellite-dish"></i> Locatie toestaan';
   }
+}
+async function enableZonePush(){
+  const status=document.getElementById('pushStatus'),button=document.getElementById('pushButton');
+  if(!status||GAME_STATUS!=='lobby'||countdownStarted)return;
+  if(!window.Notification||!navigator.serviceWorker||!window.PushManager){
+    status.textContent='Meldingen niet beschikbaar. Voeg VenTrax op iPhone toe aan je beginscherm.';return;
+  }
+  button.disabled=true;
+  try{
+    // All permission prompts occur here, in the lobby after a direct tap.
+    if(await Notification.requestPermission()!=='granted')throw Error('Meldingen niet toegestaan.');
+    const reg=await navigator.serviceWorker.ready;
+    const raw={{ push_key|default('')|tojson }};
+    const key=Uint8Array.from(atob(raw.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-raw.length%4)%4)),c=>c.charCodeAt(0));
+    const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+    const response=await fetch('/api/game/'+CODE+'/push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(sub)});
+    if(!response.ok)throw Error('Kon meldingen niet aanmelden.');
+    status.textContent='Zonewaarschuwingen aangemeld. GPS blijft afhankelijk van je scherm.';
+  }catch(e){status.textContent=e.message||'Meldingen niet beschikbaar.';button.disabled=false;}
 }
 function enableGPS(fromGate=false, allowPrompt=true) {
   if ((GAME_STATUS !== 'lobby'||countdownStarted) && allowPrompt) {showGpsErr('Spel gestart. Stel locatie in via je browserinstellingen.');return;}

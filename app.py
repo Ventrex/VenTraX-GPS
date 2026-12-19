@@ -20,6 +20,7 @@ from PIL import Image, ImageDraw
 import qrcode
 from qrcode.image.styledpil import StyledPilImage
 import requests as http_requests
+import vxpush
 
 # gevent-websocket (NOT flask-sock â€” that causes greenlet threading conflicts)
 from geventwebsocket import WebSocketError
@@ -1155,7 +1156,7 @@ def _pause_state_key(game_id):
     return f'pause_state:{game_id}'
 
 _GAME_STATE_PREFIXES = ('playfield', 'game_extras', 'game_lootboxes', 'game_classes', 'game_effects', 'runner_location_snapshots',
-                        'game_end_result', 'zone_state', 'pause_state', 'missions', 'zone_shrink', 'hunter_visible')
+                        'game_end_result', 'zone_state', 'pause_state', 'missions', 'zone_shrink', 'hunter_visible', 'push_subscriptions')
 
 def game_state_keys(game_id):
     return [f'{p}:{game_id}' for p in _GAME_STATE_PREFIXES]
@@ -1726,6 +1727,10 @@ def update_zone_pressure(game, player, outside_distance_m, forbidden=False, accu
     if not outside:
         item.pop('grace_until', None)
     grace = max(0, int((item.get('grace_until') or 0) - game.effective_elapsed))
+    if float(accuracy or 0)>50:
+        # Poor GPS is a warning, not proof someone left the field.
+        delta=0
+        outside=outside or was_outside
     if outside and grace:
         pass
     elif outside:
@@ -1743,6 +1748,7 @@ def update_zone_pressure(game, player, outside_distance_m, forbidden=False, accu
         'forbidden': bool(forbidden) and outside,
         'limit_sec': limit_sec,
         'margin_m': margin_m,
+        'uncertain': float(accuracy or 0)>50,
     })
     state[key] = item
     SiteSetting.set(_zone_state_key(game.id), json.dumps(state))
@@ -1764,6 +1770,7 @@ def get_zone_pressure(game, user_id):
         'outside': bool(item.get('outside')),
         'forbidden': bool(item.get('forbidden')),
         'grace_remaining': max(0, int((item.get('grace_until') or 0) - game.effective_elapsed)),
+        'uncertain': bool(item.get('uncertain')),
         'pct': round(min(100, (seconds / max(1, limit_sec)) * 100), 1),
     }
 
@@ -4068,7 +4075,7 @@ def lobby(code):
     join_url = f"{app.config['BASE_URL']}/join?code={code}"
     return render_template('lobby.html', class_loadouts=CLASS_LOADOUTS, game=game, me=me, players=players,
                            qr_file=qr_file, join_url=join_url,
-                           game_extras=get_game_extras(game), **game_sound_ctx(game))
+                           game_extras=get_game_extras(game), push_key=vxpush.settings()[0] if vxpush.enabled() else "", **game_sound_ctx(game))
 
 def game_settings_dict(game):
     return {
@@ -4620,6 +4627,9 @@ def finish_game(game, reason='manual', broadcast=True):
         winner_role = 'runner'
         message = 'Er zijn geen actieve hunters meer. Runners hebben gewonnen.'
     game.status = 'finished'
+    SiteSetting.query.filter_by(key=f'push_subscriptions:{game.id}').delete(synchronize_session=False)
+    for key in list(_PUSH_PRESENCE):
+        if key[0]==game.id: _PUSH_PRESENCE.pop(key,None)
     game.ended_at = datetime.utcnow()
     if winner_role in ('hunter', 'runner') and not no_points:
         for p in game.players:
@@ -4691,6 +4701,62 @@ def sweep_finished_active_games():
             u.guest_game_id = None
     db.session.commit()
 
+# Push subscriptions are per game and account, never exposed in state or logs.
+_PUSH_PRESENCE = {}
+def push_subscriptions(game):
+    try:
+        data=json.loads(SiteSetting.get(f'push_subscriptions:{game.id}', '{}') or '{}')
+        return data if isinstance(data,dict) else {}
+    except (ValueError,TypeError):
+        return {}
+
+@app.route('/api/game/<code>/push', methods=['POST'])
+@login_required
+def api_push_subscription(code):
+    game=Game.query.filter_by(code=code).first_or_404()
+    if not GamePlayer.query.filter_by(game_id=game.id,user_id=current_user.id).first():
+        return jsonify(error='Niet in spel'),403
+    if game.status!='lobby' or not vxpush.enabled():
+        return jsonify(error='Alleen beschikbaar in de lobby met Web Push ingesteld'),400
+    data=request.get_json(silent=True) or {}
+    if not vxpush.valid_subscription(data):
+        return jsonify(error='Ongeldig push-abonnement'),400
+    subscriptions=push_subscriptions(game)
+    subscriptions[str(current_user.id)]={'endpoint':data['endpoint'],'keys':data['keys']}
+    SiteSetting.set(f'push_subscriptions:{game.id}',json.dumps(subscriptions))
+    return jsonify(success=True)
+
+@app.route('/api/game/<code>/presence', methods=['POST'])
+@login_required
+def api_game_presence(code):
+    game=Game.query.filter_by(code=code).first_or_404()
+    if game.status!='active' or not GamePlayer.query.filter_by(game_id=game.id,user_id=current_user.id).first():
+        return jsonify(error='Niet in spel'),403
+    data=request.get_json(silent=True) or {}
+    if type(data.get('visible')) is not bool:
+        return jsonify(error='Ongeldige status'),400
+    _PUSH_PRESENCE[(game.id,current_user.id)]=(data['visible'],time.time())
+    return jsonify(success=True)
+
+def notify_zone_push(game, tag, body, only_user=None):
+    if not vxpush.enabled():
+        return
+    import gevent
+    subscriptions=push_subscriptions(game)
+    for player in game.players:
+        if player.is_caught or (only_user is not None and player.user_id!=only_user):
+            continue
+        sub=subscriptions.get(str(player.user_id))
+        if not sub:
+            continue
+        visible,when=_PUSH_PRESENCE.get((game.id,player.user_id),(True,0))
+        age=gps_age(player)
+        if visible and age is not None and age<30:
+            continue
+        if not visible and time.time()-when>game.duration_minutes*60+600:
+            continue
+        gevent.spawn(vxpush.send, sub, 'VenTrax GPS', body, game.code, tag)
+
 @app.route('/api/game/<code>/location', methods=['POST'])
 @login_required
 def api_location(code):
@@ -4705,6 +4771,8 @@ def api_location(code):
     if fix is None: return jsonify(error='Ongeldige locatie'), 400
     lat, lon, acc, speed_ms = fix
     acquired = fix_datetime(d)
+    if type(d.get('visible')) is bool:
+        _PUSH_PRESENCE[(game.id,me.user_id)]=(d['visible'],time.time())
     if me.last_gps_at and acquired <= me.last_gps_at:
         return jsonify(success=True, duplicate=True, points=round(me.points, 2), distance=round(me.distance),
                        zone_pressure=get_zone_pressure(game, me.user_id), eliminated=bool(me.is_caught))
@@ -4736,13 +4804,14 @@ def api_location(code):
     forbidden = in_forbidden_area(game, lat, lon)
     zone_pressure = update_zone_pressure(game, me, outside_m, forbidden, acc, recovering=recovering, old_position=old_position)
     eliminated = False
-    if outside_m > zone_margin_m(acc):
+    if zone_pressure.get('outside'):
         # One warning when you step outside (the life bar shows the rest), not one on every GPS update.
         if zone_pressure.get('just_left'):
+            notify_zone_push(game, 'zone-out', 'Je laatst gemelde locatie is buiten de veilige zone. Open het spel en keer veilig terug!', only_user=me.user_id)
             hazard_messages.append('Je bent in een verboden gebied. Ga direct weg!' if forbidden
                                    else 'Je bent buiten het speelveld. Ga direct terug!')
             log_activity('playfield_violation', f'{me.codename or current_user.username} buiten speelveld in {game.code}')
-        if zone_pressure.get('seconds', 0) >= zone_pressure.get('limit_sec', 30) and not me.is_caught:
+        if zone_pressure.get('seconds', 0) >= zone_pressure.get('limit_sec', 30) and not me.is_caught and acc<=50:
             me.is_caught = True
             eliminated = True
             hub.broadcast(code, 'player_zone_out', {
@@ -7221,6 +7290,15 @@ def _zone_loop(code):
                          if not p.is_caught and p.last_lat is not None and p.last_lon is not None]
                 state, events = zonelib.step(zone_state(game), game.effective_elapsed, cfg, pf['points'],
                                              forbidden=pf.get('forbidden'), players=spots)
+                # Warn hidden/stale clients at most once per threshold; no coordinates in push.
+                pending=state.get('pending')
+                if pending:
+                    left=pending['at']-game.effective_elapsed
+                    sent=pending.setdefault('push_thresholds',[])
+                    due=[t for t in (120,60,30) if 0<left<=t and t not in sent]
+                    if due:
+                        sent.extend(due)
+                        notify_zone_push(game, f'zone-{pending["phase"]}', f'Nieuwe zone over ongeveer {max(1,math.ceil(left))} seconden. Open het spel en ga via veilige paden naar de oranje zone.')
                 # Both changes in one transaction (SiteSetting.set commits immediately).
                 def stage_setting(key, value):
                     row = db.session.get(SiteSetting, key)
@@ -7235,10 +7313,12 @@ def _zone_loop(code):
                 for kind, info in events:
                     if kind == 'warn':
                         hub.broadcast(code, 'zone_warning', info)
+                        notify_zone_push(game, f'zone-{info["phase"]}', 'Er komt een kleinere zone. Open het spel om de kaart en looptijd te bekijken.')
                     elif kind == 'shrink':
                         log_activity('zone_shrunk', f"phase {info['phase']}", game_id=game.id)
                         db.session.commit()
                         hub.broadcast(code, 'zone_shrunk', info)
+                        notify_zone_push(game, f'zone-{info["phase"]}', 'De nieuwe zone is actief. Open het spel en controleer of je veilig binnen de groene grens bent.')
                     elif kind == 'final':
                         hub.broadcast(code, 'zone_final', info)
     except Exception:

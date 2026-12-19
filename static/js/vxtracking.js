@@ -33,7 +33,7 @@
   function createTracker({onFix, onStatus, onWake, lobby = false}) {
     let running = false, watcher = null, wake = null, wakePending = false, startPending = false;
     let last = 0, startAt = 0, lastRecovery = 0, ticker = null, generation = 0;
-    let fixPending = false, permissionLost = false, lastFix = null;
+    let fixPending = null, permissionLost = false, lastFix = null;
     const visible = () => document.visibilityState === 'visible';
     const status = (kind, detail) => onStatus?.(kind, detail);
     async function acquireWake() {
@@ -91,20 +91,23 @@
           {enableHighAccuracy: true, timeout: 18000, maximumAge: 0});
         lastRecovery = Date.now();
       } catch (_) { status('searching'); }
-      finally { startPending = false; }
+      finally { startPending = false; if(running && visible() && !permissionLost && watcher!==null) refresh(); }
     }
-    async function refresh() {
-      if (!running || !visible() || fixPending || startPending || permissionLost || watcher === null) return;
-      fixPending = true;
-      try {
-        if (!(await canRead())) { clearWatch(); permissionLost = true; status('permission'); return; }
-        if (!running || !visible()) return;
-        const gen = generation;
-        await new Promise(resolve => {
-          n.geolocation.getCurrentPosition(p => { accept(p, gen); resolve(); },
-            e => { error(e, gen); resolve(); }, {enableHighAccuracy: true, timeout: 8000, maximumAge: 0});
+    function refresh() {
+      if(fixPending)return fixPending;
+      if(!running||!visible()||!n.geolocation)return Promise.resolve(null);
+      fixPending=(async()=>{
+        if(!(await canRead())){clearWatch();permissionLost=true;status('permission');return null;}
+        if(!running||!visible())return null;
+        const gen=generation;
+        return new Promise(resolve=>{
+          n.geolocation.getCurrentPosition(p=>{
+            accept(p,gen);
+            resolve(gen===generation && Date.now()-p.timestamp<=25000 ? p : null);
+          },e=>{error(e,gen);resolve(null);},{enableHighAccuracy:true,timeout:8000,maximumAge:0});
         });
-      } finally { fixPending = false; }
+      })().finally(()=>{fixPending=null;});
+      return fixPending;
     }
     function tick() {
       if (!running || !visible()) return;
@@ -112,14 +115,15 @@
       const quiet = Date.now() - (last || startAt);
       if (quiet > 35000) status(permissionLost ? 'permission' : 'stale');
       if (watcher === null || quiet > 25000) {
-        if (!permissionLost && Date.now() - lastRecovery > 20000) startWatch();
+        if (Date.now() - lastRecovery > (permissionLost ? 30000 : 20000)) {lastRecovery=Date.now();startWatch();}
       } else if (quiet > 7000) refresh();
     }
     function resume() {
       if (!running || !visible()) return;
       acquireWake();
       // Browser settings may have changed; recheck silently on return.
-      startWatch();
+      if(watcher===null || Date.now()-last>15000 || permissionLost) startWatch();
+      else refresh();
     }
     function stop() {
       running = false; clearWatch(); clearInterval(ticker); ticker = null;
@@ -138,7 +142,7 @@
       root.addEventListener('pageshow', resume);
       root.addEventListener('online', resume);
     }
-    return {start, stop, resume, permission, lastFix: () => lastFix};
+    return {start, stop, resume, permission, refresh, lastFix: () => lastFix};
   }
   root.VXTracking = {createTracker, permission, allowCompass, compassHeading};
 })(window);

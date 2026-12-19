@@ -846,7 +846,7 @@ function syncDeadlinesFromState(d) {
 // browser, so we keep the screen awake for the duration of the game instead.
 // (True background GPS with the screen off isn't possible for a web app -
 // only a native app can do that - so this is the closest reliable fix.)
-let tracker=null,lastServerGps=0,lastSentGps=0,gpsSending=false,gpsLatest=null,gpsBadSince=0,gpsWarnAt=0,pollBusy=false,shotUntil=0,shotBusy=false,batteryMode=false;
+let tracker=null,lastServerGps=0,lastSentGps=0,gpsSending=false,gpsInFlight=null,gpsLatest=null,gpsBadSince=0,gpsWarnAt=0,pollBusy=false,shotUntil=0,shotBusy=false,batteryMode=false;
 let currentLives={{ lives|tojson }}, currentMaxLives={{ max_lives|tojson }};
 function updateLives(left,max){
   if(Number.isFinite(left)&&Number.isFinite(max)){
@@ -876,18 +876,47 @@ function startGPS(){
   tracker.start();
 }
 function stopTracking(){tracker?.stop();gpsLatest=null;}
+function gpsPayload(pos){
+  const c=pos.coords;
+  return {lat:c.latitude,lon:c.longitude,accuracy:c.accuracy,speed:c.speed??null,fix_at:pos.timestamp,
+          visible:document.visibilityState==='visible'};
+}
+function reportPresence(visible){
+  try{navigator.sendBeacon('/api/game/'+CODE+'/presence',new Blob([JSON.stringify({visible})],{type:'application/json'}));}catch(e){}
+}
+function flushBeforeHide(){
+  reportPresence(false);
+  if(endScreenShown||outShown||GAME_STATUS==='finished')return;
+  const pos=gpsLatest||tracker?.lastFix();
+  if(pos&&Date.now()-pos.timestamp<=25000&&pos.timestamp>lastServerGps){
+    try{navigator.sendBeacon('/api/game/'+CODE+'/location',new Blob([JSON.stringify(gpsPayload(pos))],{type:'application/json'}));}catch(e){}
+  }
+}
+async function gpsForAction(){
+  if(endScreenShown||outShown)return false;
+  const recent=tracker?.lastFix();
+  const pos=recent&&Date.now()-recent.timestamp<2500 ? recent : await tracker?.refresh();
+  if(gpsInFlight)await gpsInFlight;
+  const fix=pos||tracker?.lastFix();
+  if(fix&&Date.now()-fix.timestamp<=18000&&fix.timestamp>lastServerGps)await onGPS(fix,true);
+  if(endScreenShown||outShown)return false;
+  const ok=lastServerGps&&Date.now()-lastServerGps<=20000;
+  if(!ok){gpsStatus('stale');showToast('Wacht op een actuele GPS-positie en probeer opnieuw.','warn',4500);}
+  return !!ok;
+}
 function restartTracking(){
   if(endScreenShown||outShown)return;
-  lastSentGps=0;gpsLatest=null;startGPS();tracker?.resume();connectWS();pollState();
+  reportPresence(true);lastSentGps=0;gpsLatest=null;startGPS();tracker?.resume();connectWS();pollState();
 }
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')restartTracking();});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){zoneOutSoundAt=0;restartTracking();}else flushBeforeHide();});
 window.addEventListener('pageshow',restartTracking);
 window.addEventListener('online',restartTracking);
-window.addEventListener('pagehide',()=>stopTracking());
+window.addEventListener('pagehide',()=>{flushBeforeHide();stopTracking();});
+window.addEventListener('focus',restartTracking);
 setInterval(()=>{
   if(endScreenShown||outShown||GAME_STATUS==='finished')return;
   if(gpsLatest&&!gpsSending&&Date.now()-lastSentGps>=3000&&Date.now()-gpsLatest.timestamp<=25000)onGPS(gpsLatest);
-  if(lastServerGps&&Date.now()-lastServerGps>30000)gpsStatus('stale');
+  if(lastServerGps&&Date.now()-lastServerGps>30000){gpsStatus('stale');}
   updateSnowballBtn();
 },1000);
 function updateSnowballBtn(){
@@ -902,7 +931,9 @@ async function throwSnowball(){
   if(h===null||!b||b.disabled)return;
   shotBusy=true;updateSnowballBtn();
   try{
-    const r=await fetch('/api/game/'+CODE+'/snowball',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({heading:h})});
+    if(!await gpsForAction())return;
+    const freshHeading=VXTracking.compassHeading();if(freshHeading===null){showToast('Richt opnieuw. Kompas zoekt.','warn');return;}
+    const r=await fetch('/api/game/'+CODE+'/snowball',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({heading:freshHeading})});
     const d=await r.json();if(d.cooldown)shotUntil=Date.now()+d.cooldown*1000;
     showToast(d.error||d.message,d.hit?'success':d.error?'warn':'info',5000);
     if(d.success)VXSound.play(d.hit?'snowball_hit':'snowball_miss');
@@ -1268,7 +1299,8 @@ function updateLootboxes(boxes) {
   });
 }
 
-function claimLootbox(id) {
+async function claimLootbox(id) {
+  if(!await gpsForAction())return;
   fetch('/api/game/' + CODE + '/lootbox/' + id + '/claim', {method:'POST'})
     .then(r => r.json()).then(d => {
       if (d.error) { showToast(d.error, 'error'); return; }
@@ -1384,10 +1416,11 @@ function closeMissionSheet() {
   document.getElementById('missionSheet').classList.remove('open');
   if (missionOffer) dismissedOffer = missionOffer.point;
 }
-function chooseMission(tier) {
+async function chooseMission(tier) {
   if (!missionOffer) return;
   const point = missionOffer.point;
   document.getElementById('missionSheet').classList.remove('open');
+  if(!await gpsForAction())return;
   fetch('/api/game/' + CODE + '/mission/choose', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({point, tier})})
     .then(r => r.json()).then(d => {
       if (d.error) { showToast(d.error, 'error'); return; }
@@ -1416,9 +1449,10 @@ function renderItems(list) {
   bar.dataset.key = key;
   bar.innerHTML = myItems.map(it => `<button class="mab ${it.id}" title="${escHtml(it.name)}: ${escHtml(it.desc)}" onclick="useItem('${it.id}')"><i class="fas ${it.icon}"></i><span class="mab-label">${it.count > 1 ? it.count + 'x' : escHtml(it.name)}</span></button>`).join('');
 }
-function useItem(id) {
+async function useItem(id) {
   const it = myItems.find(x => x.id === id); if (!it) return;
   if (!confirm(`${it.name} gebruiken?\n${it.desc}`)) return;
+  if(!await gpsForAction())return;
   fetch('/api/game/' + CODE + '/item', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({item: id})})
     .then(r => r.json()).then(d => {
       if (d.error) { showToast(d.error, 'warn', 6000); return; }
@@ -1513,13 +1547,14 @@ function updateCatchButton() {
   b.title = gameCatchMode === 'lasso' ? 'Lasso gooien naar de dichtste runner (binnen 20 m)' : 'Bevries de dichtste runner (binnen 25 m)';
 }
 setInterval(updateCatchButton, 1000);
-function catchAction() {
+async function catchAction() {
   if (gameCatchMode === 'tag') return;
   // freezegun: the server grabs a frozen runner within 8 m, otherwise it freezes the nearest runner
   const action = gameCatchMode;
   const mayGrab = gameCatchMode === 'freeze' && anyFrozen;
   if (progressPct < CATCH_MIN_PROGRESS_PCT) { showToast(`Vangen kan vanaf ${CATCH_MIN_PROGRESS_PCT}% van de speeltijd`, 'warn'); return; }
   if (!mayGrab && catchCooldownUntil > Date.now()) { showToast('Nog even laden...', 'warn'); return; }
+  if(!await gpsForAction())return;
   fetch('/api/game/' + CODE + '/catch_action', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action})})
     .then(r => r.json()).then(d => {
       if (d.cooldown) catchCooldownUntil = Date.now() + d.cooldown * 1000;
@@ -1532,10 +1567,11 @@ function catchAction() {
     }).catch(() => showToast('Vangen mislukt', 'error'));
 }
 
-function onGPS(pos) {
+function onGPS(pos,force=false) {
   if(endScreenShown||outShown||GAME_STATUS==='finished'||Date.now()-pos.timestamp>25000)return;
-  gpsLatest=pos;
-  if(gpsSending||Date.now()-lastSentGps<3000)return;
+  if(pos.timestamp<=lastServerGps){if(gpsLatest?.timestamp<=lastServerGps)gpsLatest=null;return;}
+  if(!gpsLatest||gpsLatest.timestamp<=pos.timestamp)gpsLatest=pos;
+  if(gpsSending||(!force&&Date.now()-lastSentGps<3000))return gpsInFlight;
   gpsSending=true;lastSentGps=Date.now();gpsLatest=null;
   const {latitude: lat, longitude: lon, accuracy: acc, speed} = pos.coords;
   lastGpsAt = Date.now();
@@ -1563,11 +1599,12 @@ function onGPS(pos) {
 
   // Check speed for warning/sound. Accuracy is included to filter GPS drift.
   checkSpeed(speed, acc);
-  fetch('/api/game/' + CODE + '/location', {
+  checkLocalZone(lat,lon,acc);
+  gpsInFlight=fetch('/api/game/' + CODE + '/location', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({lat, lon, accuracy: acc, speed: speed ?? null, fix_at:pos.timestamp}), signal:AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined
+    body: JSON.stringify(gpsPayload(pos)), keepalive:true, signal:AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined
   }).then(r => r.json()).then(d => {
-    if(d.success){lastServerGps=Date.now();document.getElementById('gpsRecovery').style.display='none';gpsBadSince=0;}
+    if(d.success){lastServerGps=Math.max(lastServerGps,pos.timestamp);document.getElementById('gpsRecovery').style.display='none';gpsBadSince=0;}
     if (d.eliminated && d.status !== 'finished') showOutScreen(d.zone_pressure && d.zone_pressure.pct >= 100 ? (d.zone_pressure.forbidden ? 'Je stond te lang in een verboden gebied.' : 'Je was te lang buiten het speelveld.') : 'Je bent gepakt.');
     if (d.status === 'finished') { showEndScreen(d); return; }
     if (d.points !== undefined) {
@@ -1584,7 +1621,9 @@ function onGPS(pos) {
     }
     if (MY_ROLE === 'runner' && headstartOver && !isPaused) { VXSound.nearby(d.nearest_hunter); setRadarHot(d.nearest_hunter); }
     (d.hazard_messages || []).forEach(m => showToast(m, 'warn', 8000));
-  }).catch(()=>gpsStatus('stale')).finally(()=>{gpsSending=false;});
+  }).catch(()=>{gpsStatus('stale');if(!gpsLatest||gpsLatest.timestamp<pos.timestamp)gpsLatest=pos;})
+    .finally(()=>{gpsSending=false;gpsInFlight=null;});
+  return gpsInFlight;
 }
 
 // ---- Runner: when do the hunters get my location, and which spot do they see? ----
@@ -1636,6 +1675,29 @@ function tickLocCd() {
   el.classList.toggle('warn', !flash && left > 20 && left <= 60);
 }
 
+// A fresh local GPS fix can warn even when mobile data is temporarily down.
+function checkLocalZone(lat,lon,accuracy){
+  if(!PLAYFIELD?.points?.length||accuracy>50)return;
+  const pts=PLAYFIELD.points,margin=5+Math.min(25,accuracy||0);
+  let inside=false;
+  for(let i=0,j=pts.length-1;i<pts.length;j=i++){
+    const a=pts[i],b=pts[j];
+    if((a.lng>lon)!==(b.lng>lon)&&lat<(b.lat-a.lat)*(lon-a.lng)/(b.lng-a.lng)+a.lat)inside=!inside;
+  }
+  const k=Math.cos(lat*Math.PI/180)*111320;
+  const near=(a,b)=>{
+    const x=(a.lng-lon)*k,y=(a.lat-lat)*111320,dx=(b.lng-a.lng)*k,dy=(b.lat-a.lat)*111320;
+    const t=Math.max(0,Math.min(1,-(x*dx+y*dy)/(dx*dx+dy*dy||1)));
+    return Math.hypot(x+t*dx,y+t*dy);
+  };
+  const border=Math.min(...pts.map((p,i)=>near(p,pts[(i+1)%pts.length])));
+  const forbidden=(PLAYFIELD.forbidden||[]).some(f=>f.type==='circle'?
+    f.radius-distM(lat,lon,f.lat,f.lng)>margin:
+    f.type==='line'&&f.points.slice(1).some((p,i)=>f.width/2-near(f.points[i],p)>margin));
+  // Positive-only local alert; the server decides when it is safe again and controls damage.
+  if(forbidden||(!inside&&border>margin))handleZoneStatus(true,forbidden,true);
+}
+
 function updateZoneBar(z) {
   const bar = document.getElementById('zoneBar');
   if (!bar) return;
@@ -1648,6 +1710,7 @@ function updateZoneBar(z) {
   document.getElementById('zoneBarPct').textContent = Math.round(lifePct) + '%';
   const remaining = Math.max(0, Math.ceil((z.limit_sec || 30) - (z.seconds || 0)));
   const title = document.querySelector('#zoneBar .zb-title span');
+  if(z.uncertain){ title.textContent='GPS onnauwkeurig';document.getElementById('zoneBarText').textContent='Controleer de kaart en wacht op een betere GPS-positie. Levensbalk tijdelijk bevroren.';return;}
   if (z.outside) {
     title.textContent = z.forbidden ? 'Verboden gebied' : 'Buiten speelveld';
     document.getElementById('zoneBarText').textContent = z.forbidden
@@ -1983,12 +2046,13 @@ function submitNameGuess(targetId, guessedName, overlay) {
   });
 }
 
-function doTarget() {
+async function doTarget() {
   const runnerId = actionRunnerId;
   const runnerName = actionRunnerName;
   closeActionModal();
   if (!runnerId) return;
   if (targetCooldown > 0) { showToast(`Cooldown actief: nog ${fmtMM(targetCooldown)}`, 'warn'); return; }
+  if(!await gpsForAction())return;
   fetch('/api/game/' + CODE + '/target', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({runner_id: runnerId})
@@ -2034,12 +2098,13 @@ function doGuessName() {
 }
 
 // â”€â”€ Catch runner â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-function doCatch() {
+async function doCatch() {
   if (document.getElementById('am-catch').disabled) return;
   const runnerId = actionRunnerId;
   const name = actionRunnerName;
   closeActionModal();
   if (!runnerId) return;
+  if(!await gpsForAction())return;
   fetch('/api/game/' + CODE + '/catch', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({runner_id: runnerId})
@@ -2153,9 +2218,10 @@ function updateOfflineBtn(d) {
   }
 }
 
-function toggleOffline() {
+async function toggleOffline() {
   if (isOffline) { showToast(`Offline actief. Nog ${fmtMM(offlineRemaining)}.`, 'warn'); return; }
   if ((targetEndsAt && Date.now() < targetEndsAt) || targetExpiry > 0) { showToast('Je bent getarget. Offline niet mogelijk.', 'warn'); return; }
+  if(!await gpsForAction())return;
   fetch('/api/game/' + CODE + '/offline', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({offline: true})
@@ -2249,11 +2315,12 @@ function updatePowerButton() {
   }
 }
 
-function useClassPower() {
+async function useClassPower() {
   if (!MY_CLASS) { showToast('Geen class actief', 'error'); return; }
   if (pauseActive) { showToast('Tijdens pauze zijn powers uitgeschakeld.', 'warn'); return; }
   if (!headstartOver) { showToast('Power kan pas na de voorsprong gebruikt worden', 'warn'); return; }
   if (classCooldown > 0) { showToast(`Power cooldown: nog ${fmtMM(classCooldown)}`, 'warn'); return; }
+  if(!await gpsForAction())return;
   fetch('/api/game/' + CODE + '/class_power', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({})})
     .then(r => r.json()).then(d => {
       if (d.error) {

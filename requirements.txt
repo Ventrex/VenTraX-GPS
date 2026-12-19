@@ -11,3 +11,5 @@ qrcode[pil]==8.2
 itsdangerous==2.2.0
 requests==2.32.3
 shapely==2.1.2
+
+pywebpush==2.0.3

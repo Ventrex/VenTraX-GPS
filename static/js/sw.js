@@ -4,7 +4,7 @@
  * - Caches theme sounds + static assets so game sounds also play on a bad connection.
  * Pages and API calls are never cached: the game always talks to the live server.
  */
-const VERSION = 'vx-christmas-2026-v1';
+const VERSION = 'vx-christmas-2026-v2';
 const ASSETS = VERSION + '-assets';
 const SOUNDS = VERSION + '-sounds';
 
@@ -49,3 +49,25 @@ async function networkFirst(req, name) {
   const net = fetch(req).then(res => { if (res.ok && res.status === 200) cache.put(req, res.clone()); return res; }).catch(() => null);
   return (await net) || hit || new Response('', {status: 504});
 }
+
+// Web Push: no GPS in a service worker. Explicit, visible zone reminders only.
+self.addEventListener('push',e=>{
+  let d;try{d=e.data.json();}catch(err){return;}
+  if(!d||!/^[_A-Z0-9-]{4,16}$/.test(d.code||''))return;
+  e.waitUntil(self.registration.showNotification('VenTrax GPS',{
+    body:String(d.body||'Open VenTrax om het spel te controleren.').slice(0,200),
+    icon:'/static/img/icon-192.png',tag:'vx-'+d.code+'-'+String(d.tag||'zone'),
+    data:{url:'/game/'+d.code},renotify:true,vibrate:[400,150,400]
+  }));
+});
+self.addEventListener('notificationclick',e=>{
+  e.notification.close();
+  const url=new URL(e.notification.data?.url||'/',self.location.origin);
+  if(url.origin!==self.location.origin)return;
+  e.waitUntil((async()=>{
+    for(const c of await self.clients.matchAll({type:'window',includeUncontrolled:true})){
+      if(c.url===url.href){await c.focus();return;}
+    }
+    await self.clients.openWindow(url.href);
+  })());
+});

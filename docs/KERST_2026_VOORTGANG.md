@@ -11,7 +11,6 @@ Werkbranch: `release/christmas-2026`, draft PR #32. Main en productie blijven on
 - [x] Gerichte tests: 30 geslaagd (test_zone, test_zone_transition, test_life_bar, test_christmas_release).
 - [ ] Fysieke iPhone/Android-test, gesproken waarschuwingen en herstelscenario; echte spoorzone op staging.
 
-## Volgende fasen
 ## Fase 2 – satellietkaart
 - [x] Laatst daadwerkelijk vrijgegeven positie op server bewaren, met GPS-leeftijd (ook offline/pauze/herladen). Geen actuele verborgen positie; lokaas, tracker, glitch en headstart gerespecteerd.
 - [x] WebSocket locatie-events bevatten uitsluitend gebruikers-id, geen ruwe coördinaten; state-API autoriseert zicht.
@@ -20,7 +19,14 @@ Werkbranch: `release/christmas-2026`, draft PR #32. Main en productie blijven on
 - [x] 33 gerichte regressietests geslaagd (hunter-map, catch/items/shelters, life bar, christmas).
 - [ ] Visueel testen op smalle schermen (3 runners, 2 hunters, eigen targets, offline, kaartkanteling en reset).
 
+## Fase 3 – GPS-herstel, waarschuwingen en optionele Web Push
+- [x] Watcher en wake lock herstellen bij focus, online, pageshow en unlock. Positie/acquisitietijd blijven leidend. Vers geo-fix op spelacties, keepalive en best-effort laatste nieuwe fix bij scherm verbergen. Geen achtergrond-GPS gegarandeerd.
+- [x] Lokale waarschuwing op verse GPS tegen laatst bekende zone, ook als serververbinding wegvalt; server beheert schade. Bij onnauwkeurige GPS (>50 m) geen nieuwe zoneschade.
+- [x] Web Push opt-in uitsluitend vanuit lobby, indien HTTPS, browserondersteuning en VAPID-configuratie aanwezig zijn. Off-screen/stale spelers krijgen zoneherinneringen; geen GPS-gegevens in notificaties. Op iOS webapp vanaf beginscherm vereist. Push garandeert geen tijdige bezorging of de detectie van een nieuwe grensoverschrijding bij een gesuspendeerde browser.
+- [x] Pushabonnementen gevalideerd op bekende pushproviders, privé per spel/deelnemer, verwijderd na einde spel.
+- [x] 30 gerichte regressietests geslaagd, plus 4 afzonderlijke tests met Node-syntaxcontrole voor gerenderde hunter-/runner-/lobbypagina's.
+- [ ] Staging: VAPID-sleutelpaar genereren en in .env plaatsen, echte Android/iOS-lockscreen push aantonen. Zie https://webkit.org/blog/13878/ en https://developer.mozilla.org/en-US/docs/Web/API/PushManager/permissionState. Indien push niet beschikbaar is: duidelijk melden en scherm aanhouden.
+
 ## Resterende fasen
-- [ ] Fase 3: GPS-resume + verzending bij acties, kritieke alarmen, realistische browserbeperkingen, Web Push beoordelen.
 - [ ] Fase 4: originele stoere cartoon-kerstbeelden (10–12 jaar), kerstige lootboxen/power-ups/missies en geluiden; performant.
 - [ ] Fase 5: volledige regressie, test-/deploy-/rollbackplan, expliciete go/no-go. Deadline voor 28 december 2026.
