@@ -694,8 +694,8 @@ SOUND_EVENTS = [
     ('end',          'Spelverloop', 'Einde van het spel',            'Het spel is afgelopen.', False),
     ('end_win',      'Spelverloop', 'Einde: gewonnen',               'Optioneel: speelt i.p.v. "Einde" als jouw team wint.', False),
     ('end_lose',     'Spelverloop', 'Einde: verloren',               'Optioneel: speelt i.p.v. "Einde" als jouw team verliest.', False),
-    ('site_music',   'Sfeer',       'Achtergrondmuziek op de site',  'Speelt zacht en herhaalt zolang je op de site bent (niet in de lobby of tijdens het spel). Zonder eigen muziek speelt een ingebouwde sfeertoon.', True),
-    ('ambient',      'Sfeer',       'Sfeergeluid (willekeurig)',     'Zet hier meerdere enge geluidjes: er wordt af en toe een willekeurig geluid gespeeld tijdens het spel.', False),
+    ('site_music',   'Sfeer',       'Achtergrondmuziek op de site',  'Speelt zacht en herhaalt zolang je op de site bent (niet in de lobby of tijdens het spel). Zonder eigen muziek speelt de ingebouwde themamuziek of sfeertoon.', True),
+    ('ambient',      'Sfeer',       'Sfeergeluid (willekeurig)',     'Sfeergeluiden die af en toe willekeurig worden afgespeeld tijdens het spel.', False),
     ('hunter_near',  'Gevaar',      'Hunter in de buurt',            'Runner: een Hunter is dichtbij (afstand stel je per thema in).', False),
     ('hunter_close', 'Gevaar',      'Hunter heel dichtbij',          'Runner: een Hunter is bijna bij je. Wordt vaker herhaald.', False),
     ('zone_out',     'Gevaar',      'Je loopt buiten de zone',       'Waarschuwing zodra je buiten het speelveld bent.', False),
@@ -3836,6 +3836,7 @@ def new_game():
                            'font_url': font_url, 'font_faces': font_faces, 'font_head': head, 'font_body': body,
                            'logo': ui['logo'], 'radius': ui['radius'],
                            'card': site_image(f'img_soundtheme_{th.id}', th.id, theme=th, settings=image_settings),
+                           'sound': sound_theme_payload(th),
                            'accent': ui['accent'], 'bg_color': ui['bg_color'],
                            'bg_image': ui['bg_image'], 'bg_overlay': ui['bg_overlay'],
                            'images': {k: site_image(k, th.id, theme=th, settings=image_settings) for k in preview_keys}}
@@ -6002,23 +6003,31 @@ def sound_theme_payload(theme):
                 'id': c.id, 'url': f'/audio/themes/{c.filename}',
                 'volume': max(0, min(100, c.volume if c.volume is not None else 100)),
             })
+    builtin_events = {}
     if theme_skin(theme) == 'christmas':
-        # Built-ins are shipped outside Docker's mounted upload/audio volume.
-        # Uploaded admin clips continue to take precedence.
+        # The score and sound effects live outside the mounted admin upload volume.
+        # Versioned paths prevent old MP3s from a previous service worker cache.
         for event in SOUND_EVENT_KEYS:
-            if event in events or event == 'site_music' or (event == 'ambient' and not theme.synth):
+            if event in ('site_music', 'ambient') and not theme.synth:
                 continue
-            path=os.path.join(app.root_path,'static','sfx','christmas',event+'.mp3')
-            if os.path.isfile(path):
-                events[event]=[{'id':0,'url':f'/static/sfx/christmas/{event}.mp3','volume':100}]
+            names = ('ambient', 'ambient_sleigh', 'ambient_footsteps', 'ambient_chimes') if event == 'ambient' else (event,)
+            volume = 55 if event == 'site_music' else 42 if event == 'ambient' else 100
+            clips = []
+            for name in names:
+                relative = f'static/sfx/christmas/v2/{name}.mp3'
+                if os.path.isfile(os.path.join(app.root_path, relative)):
+                    clips.append({'id': 0, 'url': '/' + relative, 'volume': volume})
+            if clips:
+                builtin_events[event] = clips
+                events.setdefault(event, clips)  # Actual custom uploads always win.
     version = f"{theme.id}-{theme.volume}-{theme.near_m}-{theme.close_m}-" + '.'.join(str(c.id) for c in theme.clips)
-    if theme_skin(theme)=='christmas': version+='-winter-fx1'
+    if theme_skin(theme)=='christmas': version+='-winter-fx2'
     return {
         'id': theme.id, 'slug': theme.slug, 'name': theme.name, 'skin': theme_skin(theme),
         'synth': bool(theme.synth), 'volume': max(0, min(100, theme.volume if theme.volume is not None else 80)),
         'near_m': theme.near_m or 120, 'close_m': theme.close_m or 40,
         'ambient_min': max(10, theme.ambient_min or 45), 'ambient_max': max(15, theme.ambient_max or 150),
-        'events': events, 'version': version,
+        'events': events, 'builtin_events': builtin_events, 'version': version,
     }
 
 def game_sound_ctx(game):

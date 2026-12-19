@@ -191,8 +191,12 @@
           <input type="file" accept="audio/*,.mp3,.ogg,.wav,.m4a,.aac" multiple onchange="uploadFiles('{{ ev.key }}', this.files); this.value=''">
         </label>
         <div class="progress"><i></i></div>
+        {% if payload.builtin_events and ev.key in payload.builtin_events %}
+        <details style="margin-top:8px"><summary style="font-size:12px;color:var(--text2);cursor:pointer">Ingebouwde kerstgeluiden beluisteren</summary>
+          {% for clip in payload.builtin_events[ev.key] %}<audio controls preload="none" style="width:100%;height:34px;margin-top:5px" src="{{ clip.url }}"></audio>{% endfor %}
+        </details>{% endif %}
         <div class="synth-tag" {% if selected.clips|selectattr('event','equalto',ev.key)|list|length %}style="display:none"{% endif %}>
-          <i class="fas fa-wave-square"></i> Geen eigen geluid: {{ 'het ingebouwde geluid speelt' if (selected.synth or ev.key not in ('site_music', 'ambient')) else 'stil' }}.
+          <i class="fas fa-wave-square"></i> Geen eigen geluid: {{ 'originele ingebouwde kersttrack' if payload.builtin_events and ev.key in payload.builtin_events else 'het ingebouwde geluid speelt' if (selected.synth or ev.key not in ('site_music', 'ambient')) else 'stil' }}.
         </div>
       </div>
       {% endfor %}
@@ -232,9 +236,10 @@ const THEME_PAYLOAD = {{ payload|tojson }};
 // Test an event with exactly what players will hear (uploaded clip, else built-in sound)
 function testEvent(ev) {
   VXSound.unlock();
+  if(VXSound.isPlaying(ev)){VXSound.stop(ev);return;}
   const t = JSON.parse(JSON.stringify(THEME_PAYLOAD));
   // include clips added since the page loaded
-  t.events = {};
+  t.events = {...(t.builtin_events||{})};
   document.querySelectorAll('.ev').forEach(box => {
     const key = box.dataset.event, list = [];
     box.querySelectorAll('.clip').forEach(c => {

@@ -33,10 +33,11 @@ def test_original_sound_pack_used_for_christmas(appmodule,client):
         payload=m.sound_theme_payload(th)
         assets=list(Path('static/sfx/christmas').glob('*.mp3'))
         assert len(assets)==40
+        assert len(list(Path('static/sfx/christmas/v2').glob('*.mp3')))==44
+        assert len(payload['events']['ambient'])==4
         for event in m.SOUND_EVENT_KEYS:
-            if event=='site_music':continue
             clip=payload['events'][event][0]
-            assert clip['url'].startswith('/static/sfx/christmas/')
+            assert clip['url'].startswith('/static/sfx/christmas/v2/')
             assert Path(clip['url'].lstrip('/')).stat().st_size>1000
         classic=m.SoundTheme.query.filter_by(slug='klassiek').one()
         assert not any(c['url'].startswith('/static/sfx/christmas/') for clips in m.sound_theme_payload(classic)['events'].values() for c in clips)
@@ -91,7 +92,7 @@ def test_old_christmas_record_with_missing_assets_has_runtime_defaults(appmodule
         assert m.theme_ui(th)['bg_image'] == 'vx-christmas-town.webp'
         assert m.theme_ui(th)['accent'] == '#d9b560'
         assert m.site_image('img_loot_box', th.id) == '/backgrounds/vx-christmas-item-gift.webp'
-        assert m.sound_theme_payload(th)['events']['go'][0]['url'].endswith('/christmas/go.mp3')
+        assert m.sound_theme_payload(th)['events']['go'][0]['url'].endswith('/christmas/v2/go.mp3')
 
 
 def test_wizard_can_switch_to_kerst_and_back_to_classic(appmodule, client):
@@ -180,3 +181,22 @@ def test_complete_story_art_is_present_and_legacy_stock_is_upgraded(appmodule, c
         custom = next(Path('static/backgrounds').glob('179*.png')).name
         m.SiteSetting.set(m._img_setting('img_role_hunter', kerst.id), custom)
         assert m.site_image('img_role_hunter', kerst.id) == '/backgrounds/' + custom
+
+def test_music_and_effects_are_versioned_and_custom_clips_win(appmodule):
+    m=appmodule
+    with m.app.app_context():
+        th=m.SoundTheme.query.filter_by(slug='kerst').one()
+        payload=m.sound_theme_payload(th)
+        assert payload['events']['site_music'][0]['url'].endswith('/v2/site_music.mp3')
+        assert payload['events']['site_music'][0]['volume'] < payload['events']['zone_out'][0]['volume']
+        assert len(payload['events']['ambient']) == 4
+        m.db.session.add(m.SoundClip(theme_id=th.id,event='lootbox_open',filename='custom.mp3',volume=0))
+        m.db.session.commit()
+        payload=m.sound_theme_payload(th)
+        assert payload['events']['lootbox_open'][0]['url']=='/audio/themes/custom.mp3'
+        assert payload['events']['lootbox_open'][0]['volume']==0
+        assert payload['builtin_events']['lootbox_open'][0]['url'].endswith('/v2/lootbox_open.mp3')
+        th.synth=False
+        payload=m.sound_theme_payload(th)
+        assert 'site_music' not in payload['events'] and 'ambient' not in payload['events']
+        assert 'zone_out' in payload['events']

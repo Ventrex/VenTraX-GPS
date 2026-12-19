@@ -11,7 +11,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <script src="/static/js/vxperm.js?v=christmas26-v4"></script>
 <script src="/static/js/vxtracking.js?v=christmas26-v4"></script>
-<script src="/static/js/vxsound.js?v=christmas26-v4"></script>
+<script src="/static/js/vxsound.js?v=christmas26-v7"></script>
 <link rel="icon" type="image/png" href="/static/img/icon-192.png">
 <link rel="apple-touch-icon" href="/static/img/icon-192.png">
 <title>{% block title %}{{ site_name }}{% endblock %}</title>
@@ -608,7 +608,8 @@ function fmtDist(m){return m>=1000?`${(m/1000).toFixed(1)}km`:`${Math.round(m)}m
   };
   window.vxSetupSound = function(){
     VXSound.unlock();
-    VXSound.init({hint: false}).then(() => { VXSound.play('hunter_near'); });
+    const currentTheme = VXSound.theme();
+    VXSound.init(currentTheme ? {theme: currentTheme, hint: false} : {hint: false}).then(() => { VXSound.play('hunter_near'); });
     markStep('stepSnd', true); $('sndTxt').textContent = 'Hoor je iets? Dan staat het goed.';
     $('btnSnd').textContent = 'Nog een keer';
   };
@@ -650,7 +651,7 @@ function fmtDist(m){return m>=1000?`${(m/1000).toFixed(1)}km`:`${Math.round(m)}m
   document.addEventListener('vx:mute',paint); paint();
   {% if request.endpoint not in ('lobby','game_dashboard') and not (request.endpoint or '').startswith('admin') %}
   VXSound.startMusic();           // background music; the lobby and the game have their own sounds
-  VXSound.init({% if sound_theme is defined %}{theme: {{ sound_theme|tojson }}}{% else %}{}{% endif %});
+  {% if request.endpoint != 'new_game' %}VXSound.init({% if sound_theme is defined %}{theme: {{ sound_theme|tojson }}}{% else %}{}{% endif %});{% endif %}
   {% endif %}
 })();
 </script>
