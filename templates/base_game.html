@@ -23,18 +23,7 @@
 <link rel="preload" as="style" href="{{ site_font_url }}" onload="this.onload=null;this.rel='stylesheet'">
 <noscript><link rel="stylesheet" href="{{ site_font_url }}"></noscript>
 {% endif %}
-{% if site_font_faces %}<style>{{ site_font_faces|safe }}
-html[data-skin="christmas"]{--bg:#06140e;--bg2:#101e16;--bg3:#192c20;--bg4:#25372b;--accent:#d9b560;--accent-2:#b9223d;--hunter:#ff7777;--runner:#73e0b0;--border:rgba(222,188,115,.25)}
-html[data-skin="christmas"] .btn-primary{background:linear-gradient(135deg,#a51f33,#7d1429);color:#fff;border:1px solid #e8bc70}
-html[data-skin="christmas"] .site-bg::after{background:rgba(2,12,8,.50)}
-html[data-skin="christmas"] .particle{background:#fff7d9;opacity:.72;box-shadow:0 0 6px #fff3cc}
-html[data-skin="christmas"] .card,html[data-skin="christmas"] .panel{border-color:rgba(223,186,103,.26)}
-html[data-skin="christmas"] .topbar{background:linear-gradient(120deg,#10251a,#47212a)}
-html[data-skin="christmas"] #vxLife{border-color:#d9b560;color:#fff4d4}
-html[data-skin="christmas"] .bbar{background:#10251a}
-@media(prefers-reduced-motion:reduce){html[data-skin="christmas"] .particle{animation:none}}
-
-</style>{% endif %}
+{% if site_font_faces %}<style>{{ site_font_faces|safe }}</style>{% endif %}
 {% block extra_head %}{% endblock %}
 <style>
 @font-face{font-family:'VXNum';src:local('Arial'),local('Helvetica Neue'),local('Helvetica'),local('Roboto'),local('Segoe UI'),local('Liberation Sans'),local('DejaVu Sans');font-weight:100 900;unicode-range:U+0030-003A,U+002B-002E,U+0025,U+00D7,U+2212}
@@ -86,6 +75,7 @@ html.calm *{animation-duration:.01ms!important;animation-iteration-count:1!impor
 @media (prefers-reduced-motion:reduce){.fx,.radar,.loot-confetti{display:none!important}}
 /* Leaflet attribution hide */
 .leaflet-control-attribution{display:none!important}
+{% include '_christmas_skin.css' %}
 </style>
 </head>
 <script>try{if(localStorage.getItem('vx_calm')==='1')document.documentElement.classList.add('calm')}catch(e){}</script>

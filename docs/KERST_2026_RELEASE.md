@@ -1,9 +1,10 @@
 # VenTrax-GPS – Kerstrelease 2026
 
-**Doel:** vóór 28 december live, maar eerst op echte telefoons verifiëren. Gebruik geen lopend spel voor een update. De releasebranch is `release/christmas-2026`.
+**Doel:** vóór 28 december live, maar eerst op echte telefoons verifiëren. Gebruik geen lopend spel voor een update. De release staat op `main` (PR #32 gemerged op verzoek eigenaar); gebruik main voor de actuele hotfixes.
 
 ## 1. Wat is veranderd?
 
+- **Hele site:** ga naar Admin > Thema’s & geluiden, kies Kerst en tik bovenaan op **Activeer voor de hele site**. Bij kiezen zie je eerst een voorbeeld; na activering staat er “Actief op de hele site”.
 - Kies **Kerst** bij het aanmaken van een spel: originele actiecartoon voor 10–12 jaar, zes verschillende personages, cadeaukisten en kerstitems, 40 originele wintereffecten, aparte sfeermute. Ook de configuratiekaarten kunnen het kerstthema tonen. Bestaande themabestanden en handmatige instellingen blijven behouden. Klassiek blijft de standaard totdat je Kerst kiest.
 - In de lobby: GPS permanent toestaan, geluid testen, optioneel kompas, camera en microfoon toestaan. De maker ziet of de GPS-fix van een deelnemer actueel is. Geen nieuwe permissieaanvragen in de spelweergave; bij intrekking verschijnt een melding met instructies.
 - Scherm blijft aan via Screen Wake Lock zolang de speler zichtbaar speelt. GPS wordt gecontroleerd, de verbinding herstelt bij terugkeer en de app toont waarschuwingen bij ontbrekende locaties. Rustige modus beperkt animaties/geluid; GPS blijft actief.
@@ -30,7 +31,7 @@ docker compose ps
 
 Haal de release op met de huidige bestaande Git-methode. Er is geen nieuw token nodig als je bestaande toegang of publieke anonieme leesrechten werkt. Gebruik een aparte worktree zodat productie niet verandert:
 ```bash
-git fetch origin release/christmas-2026
+git fetch origin main
 git worktree add --detach ../ventrax-kerst-test FETCH_HEAD
 cd ../ventrax-kerst-test
 cp .env.example .env
@@ -123,7 +124,7 @@ bash ../ventrax-kerst-test/scripts/backup-release.sh
 ```
 Noteer het exacte pad dat verschijnt en test de rollback op staging. Backup bevat database, uploads, logbestanden, .env, lokale Docker-image en git-bundle; bescherm deze map, bewaar indien mogelijk nog een versleutelde kopie elders.
 
-Pas na review en merge van de release naar `main`:
+Na back-up en acceptatiecontrole: haal de actuele main op.
 ```bash
 git status --short             # stop als onbedoelde lokale wijzigingen bestaan
 git branch --show-current      # verwacht main; bij afwijking eerst afstemmen
@@ -150,7 +151,7 @@ bash /pad/naar/backup/rollback-release.sh /pad/naar/backup --restore-data
 
 - Lees de actuele testuitkomst en volledig gecommitteerde voortgang in [KERST_2026_VOORTGANG.md](KERST_2026_VOORTGANG.md).
 - Automatische tests gebruiken geïsoleerde SQLite-databases. Node controleert de werkelijk gerenderde runner-, hunter-, lobby- en nieuw-spel-JavaScript; een nagebootste telefoon controleert toestemmingen, wake lock en GPS-herstart. De rollbackrepetitie gebruikt een **Docker-stub** en echte tijdelijke bestanden, niet een werkelijke container.
-- Chromium is hier niet uitvoerbaar; de browserdownload is geblokkeerd. Geen echte mobiele visualisatie, sensormeting, echte pushbezorging of Docker-rollback uitgevoerd. Daarom blijft PR #32 draft: laat de praktijktests bepalen of productie klaar is.
+- Chromium is hier niet uitvoerbaar; de browserdownload is geblokkeerd. Geen echte mobiele visualisatie, sensormeting, echte pushbezorging of Docker-rollback uitgevoerd. PR #32 is op verzoek eigenaar gemerged; laat de praktijktests bepalen of productie klaar is.
 - Bekende externe afhankelijkheden: satelliettiles en kaartbibliotheek, HTTPS, browser- en telefoonbeleid. Geen onrealistische garantie dat GPS blijft draaien wanneer iOS of Android de pagina stilzet. Voor gegarandeerde achtergrondlocatie is een native app met OS-achtergrondmachtiging nodig.
 
 ## 7. Planning

@@ -142,7 +142,7 @@ details.more summary::-webkit-details-marker{display:none}
 
 {% macro tile(name, key, label, icon, extra='') -%}
 <label class="tile"><input type="checkbox" name="{{ name }}" {{ extra|safe }}>
-  <div class="tile-img" data-vx-picture="{{key}}" {% if img(key) %}style="background-image:url('{{ img(key) }}')"{% endif %}>{% if not img(key) %}<i class="fas {{ icon }}"></i>{% endif %}</div>
+  <div class="tile-img" data-vx-picture="{{key}}" {% if img(key) %}style="background-image:url('{{ img(key) }}')"{% endif %}><i class="fas {{ icon }}" {% if img(key) %}style="display:none"{% endif %}></i></div>
   <div class="tile-t">{{ label }}</div></label>
 {%- endmacro %}
 
@@ -205,13 +205,13 @@ details.more summary::-webkit-details-marker{display:none}
         <div class="picks">
           <label class="pick sel" id="rh" style="--c:var(--hunter)" onclick="selectRole('hunter', event)">
             <input type="radio" name="role" value="hunter" style="display:none" checked>
-            {% if img('img_role_hunter') %}<div class="bg" data-vx-picture="img_role_hunter" style="background-image:url('{{ img('img_role_hunter') }}')"></div>{% else %}<div class="ph" data-vx-picture="img_role_hunter"><i class="fas fa-crosshairs"></i></div>{% endif %}
+            <div class="{{ 'bg' if img('img_role_hunter') else 'ph' }}" data-vx-picture="img_role_hunter" {% if img('img_role_hunter') %}style="background-image:url('{{ img('img_role_hunter') }}')"{% endif %}><i class="fas fa-crosshairs" {% if img('img_role_hunter') %}style="display:none"{% endif %}></i></div>
             <div class="pick-ck"><i class="fas fa-check"></i></div>
             <div class="pick-body"><div class="pick-t">Hunter</div><div class="pick-d">Jij jaagt op de runners</div></div>
           </label>
           <label class="pick" id="rr" style="--c:var(--runner)" onclick="selectRole('runner', event)">
             <input type="radio" name="role" value="runner" style="display:none">
-            {% if img('img_role_runner') %}<div class="bg" data-vx-picture="img_role_runner" style="background-image:url('{{ img('img_role_runner') }}')"></div>{% else %}<div class="ph" data-vx-picture="img_role_runner"><i class="fas fa-person-running"></i></div>{% endif %}
+            <div class="{{ 'bg' if img('img_role_runner') else 'ph' }}" data-vx-picture="img_role_runner" {% if img('img_role_runner') %}style="background-image:url('{{ img('img_role_runner') }}')"{% endif %}><i class="fas fa-person-running" {% if img('img_role_runner') %}style="display:none"{% endif %}></i></div>
             <div class="pick-ck"><i class="fas fa-check"></i></div>
             <div class="pick-body"><div class="pick-t">Runner</div><div class="pick-d">Jij ontsnapt aan de hunters</div></div>
           </label>
@@ -227,22 +227,22 @@ details.more summary::-webkit-details-marker{display:none}
         <input type="hidden" name="game_style" id="gameStyleInput" value="classic">
         <div class="picks">
           <div class="pick sel" id="style-classic" onclick="selectGameStyle('classic')">
-            {% if img('img_style_classic') %}<div class="bg" data-vx-picture="img_style_classic" style="background-image:url('{{ img('img_style_classic') }}')"></div>{% else %}<div class="ph" data-vx-picture="img_style_classic"><i class="fas fa-eye-slash"></i></div>{% endif %}
+            <div class="{{ 'bg' if img('img_style_classic') else 'ph' }}" data-vx-picture="img_style_classic" {% if img('img_style_classic') %}style="background-image:url('{{ img('img_style_classic') }}')"{% endif %}><i class="fas fa-eye-slash" {% if img('img_style_classic') %}style="display:none"{% endif %}></i></div>
             <div class="pick-ck"><i class="fas fa-check"></i></div><div class="pick-body"><div class="pick-t">Classic</div><div class="pick-d">Jachtseizoen: hunters jagen op runners. Geen lootboxen, geen krimpende zone, geen missies. Gewoon rennen en verstoppen.</div></div></div>
           <div class="pick" id="style-adventure" onclick="selectGameStyle('adventure')">
-            {% if img('img_style_adventure') %}<div class="bg" data-vx-picture="img_style_adventure" style="background-image:url('{{ img('img_style_adventure') }}')"></div>{% else %}<div class="ph" data-vx-picture="img_style_adventure"><i class="fas fa-compass"></i></div>{% endif %}
+            <div class="{{ 'bg' if img('img_style_adventure') else 'ph' }}" data-vx-picture="img_style_adventure" {% if img('img_style_adventure') %}style="background-image:url('{{ img('img_style_adventure') }}')"{% endif %}><i class="fas fa-compass" {% if img('img_style_adventure') %}style="display:none"{% endif %}></i></div>
             <div class="pick-ck"><i class="fas fa-check"></i></div><div class="pick-body"><div class="pick-t">Adventure</div><div class="pick-d">Lootboxen liggen verspreid over de kaart en je hebt Echo. Het speelveld blijft even groot.</div></div></div>
           <div class="pick" id="style-battlefield" onclick="selectGameStyle('battlefield')">
-            {% if img('img_style_battlefield') %}<div class="bg" data-vx-picture="img_style_battlefield" style="background-image:url('{{ img('img_style_battlefield') }}')"></div>{% else %}<div class="ph" data-vx-picture="img_style_battlefield"><i class="fas fa-burst"></i></div>{% endif %}
+            <div class="{{ 'bg' if img('img_style_battlefield') else 'ph' }}" data-vx-picture="img_style_battlefield" {% if img('img_style_battlefield') %}style="background-image:url('{{ img('img_style_battlefield') }}')"{% endif %}><i class="fas fa-burst" {% if img('img_style_battlefield') %}style="display:none"{% endif %}></i></div>
             <div class="pick-ck"><i class="fas fa-check"></i></div><div class="pick-body"><div class="pick-t">Battlefield</div><div class="pick-d">Het speelveld wordt steeds kleiner, net als bij Fortnite, met vallen: landmijn, laser en tripwire.</div></div></div>
           <div class="pick" id="style-stealth" onclick="selectGameStyle('stealth')">
-            {% if img('img_style_stealth') %}<div class="bg" data-vx-picture="img_style_stealth" style="background-image:url('{{ img('img_style_stealth') }}')"></div>{% else %}<div class="ph" data-vx-picture="img_style_stealth"><i class="fas fa-user-secret"></i></div>{% endif %}
+            <div class="{{ 'bg' if img('img_style_stealth') else 'ph' }}" data-vx-picture="img_style_stealth" {% if img('img_style_stealth') %}style="background-image:url('{{ img('img_style_stealth') }}')"{% endif %}><i class="fas fa-user-secret" {% if img('img_style_stealth') %}style="display:none"{% endif %}></i></div>
             <div class="pick-ck"><i class="fas fa-check"></i></div><div class="pick-body"><div class="pick-t">Shadow Ops</div><div class="pick-d">Krimpende zone, missies voor runners (zodat ze blijven lopen), lootboxen en sluipextra's: tripwire, hacker, glitch en echo.</div></div></div>
           <div class="pick" id="style-survival" onclick="selectGameStyle('survival')">
-            {% if img('img_style_survival') %}<div class="bg" data-vx-picture="img_style_survival" style="background-image:url('{{ img('img_style_survival') }}')"></div>{% else %}<div class="ph" data-vx-picture="img_style_survival"><i class="fas fa-skull-crossbones"></i></div>{% endif %}
+            <div class="{{ 'bg' if img('img_style_survival') else 'ph' }}" data-vx-picture="img_style_survival" {% if img('img_style_survival') %}style="background-image:url('{{ img('img_style_survival') }}')"{% endif %}><i class="fas fa-skull-crossbones" {% if img('img_style_survival') %}style="display:none"{% endif %}></i></div>
             <div class="pick-ck"><i class="fas fa-check"></i></div><div class="pick-body"><div class="pick-t">Survival</div><div class="pick-d">Krimpende zone, lootboxen en vallen (landmijn, laser). Zoek spullen en blijf binnen de lijn.</div></div></div>
           <div class="pick" id="style-custom" onclick="selectGameStyle('custom')">
-            {% if img('img_style_custom') %}<div class="bg" data-vx-picture="img_style_custom" style="background-image:url('{{ img('img_style_custom') }}')"></div>{% else %}<div class="ph" data-vx-picture="img_style_custom"><i class="fas fa-sliders"></i></div>{% endif %}
+            <div class="{{ 'bg' if img('img_style_custom') else 'ph' }}" data-vx-picture="img_style_custom" {% if img('img_style_custom') %}style="background-image:url('{{ img('img_style_custom') }}')"{% endif %}><i class="fas fa-sliders" {% if img('img_style_custom') %}style="display:none"{% endif %}></i></div>
             <div class="pick-ck"><i class="fas fa-check"></i></div><div class="pick-body"><div class="pick-t">Custom</div><div class="pick-d">Zelf alles instellen: lootboxen, krimpende zone, missies en alle extra's. Je krijgt alle opties te zien.</div></div></div>
         </div>
         <div class="pts-note" id="styleSummary"></div>
@@ -257,22 +257,22 @@ details.more summary::-webkit-details-marker{display:none}
         <input type="hidden" name="difficulty" id="diffInput" value="medium">
         <div class="picks">
           <div class="pick" id="dc-easy" style="--c:var(--runner)" onclick="selDiff('easy')">
-            {% if img('diff_easy_img') %}<div class="bg" data-vx-picture="diff_easy_img" style="background-image:url('{{ img('diff_easy_img') }}')"></div>{% else %}<div class="ph" data-vx-picture="diff_easy_img"><i class="fas fa-seedling"></i></div>{% endif %}
+            <div class="{{ 'bg' if img('diff_easy_img') else 'ph' }}" data-vx-picture="diff_easy_img" {% if img('diff_easy_img') %}style="background-image:url('{{ img('diff_easy_img') }}')"{% endif %}><i class="fas fa-seedling" {% if img('diff_easy_img') %}style="display:none"{% endif %}></i></div>
             <div class="pick-tag">Hunters ×1.0 · Runners ×1.5</div><div class="pick-ck"><i class="fas fa-check"></i></div>
             <div class="pick-body"><div class="pick-t">Makkelijk</div><div class="pick-d">Makkelijk voor hunters: geen offline knop, snelle updates.</div></div>
           </div>
           <div class="pick" id="dc-medium" style="--c:var(--warn)" onclick="selDiff('medium')">
-            {% if img('diff_medium_img') %}<div class="bg" data-vx-picture="diff_medium_img" style="background-image:url('{{ img('diff_medium_img') }}')"></div>{% else %}<div class="ph" data-vx-picture="diff_medium_img"><i class="fas fa-scale-balanced"></i></div>{% endif %}
+            <div class="{{ 'bg' if img('diff_medium_img') else 'ph' }}" data-vx-picture="diff_medium_img" {% if img('diff_medium_img') %}style="background-image:url('{{ img('diff_medium_img') }}')"{% endif %}><i class="fas fa-scale-balanced" {% if img('diff_medium_img') %}style="display:none"{% endif %}></i></div>
             <div class="pick-tag">Beide ×1.25</div><div class="pick-ck"><i class="fas fa-check"></i></div>
             <div class="pick-body"><div class="pick-t">Gemiddeld</div><div class="pick-d">Balans tussen hunters en runners. Aanbevolen.</div></div>
           </div>
           <div class="pick" id="dc-hard" style="--c:var(--danger)" onclick="selDiff('hard')">
-            {% if img('diff_hard_img') %}<div class="bg" data-vx-picture="diff_hard_img" style="background-image:url('{{ img('diff_hard_img') }}')"></div>{% else %}<div class="ph" data-vx-picture="diff_hard_img"><i class="fas fa-fire"></i></div>{% endif %}
+            <div class="{{ 'bg' if img('diff_hard_img') else 'ph' }}" data-vx-picture="diff_hard_img" {% if img('diff_hard_img') %}style="background-image:url('{{ img('diff_hard_img') }}')"{% endif %}><i class="fas fa-fire" {% if img('diff_hard_img') %}style="display:none"{% endif %}></i></div>
             <div class="pick-tag">Hunters ×1.5 · Runners ×1.0</div><div class="pick-ck"><i class="fas fa-check"></i></div>
             <div class="pick-body"><div class="pick-t">Moeilijk</div><div class="pick-d">Moeilijk voor hunters: geen target, runners krijgen meer hulp.</div></div>
           </div>
           <div class="pick" id="dc-custom" style="--c:var(--hunter)" onclick="selDiff('custom')">
-            {% if img('diff_custom_img') %}<div class="bg" data-vx-picture="diff_custom_img" style="background-image:url('{{ img('diff_custom_img') }}')"></div>{% else %}<div class="ph" data-vx-picture="diff_custom_img"><i class="fas fa-wand-magic-sparkles"></i></div>{% endif %}
+            <div class="{{ 'bg' if img('diff_custom_img') else 'ph' }}" data-vx-picture="diff_custom_img" {% if img('diff_custom_img') %}style="background-image:url('{{ img('diff_custom_img') }}')"{% endif %}><i class="fas fa-wand-magic-sparkles" {% if img('diff_custom_img') %}style="display:none"{% endif %}></i></div>
             <div class="pick-tag">Punten automatisch</div><div class="pick-ck"><i class="fas fa-check"></i></div>
             <div class="pick-body"><div class="pick-t">Custom</div><div class="pick-d">Stel alles zelf in. De punten worden eerlijk berekend.</div></div>
           </div>
@@ -539,12 +539,13 @@ details.more summary::-webkit-details-marker{display:none}
 
       <div class="panel">
         <div class="panel-h"><div class="panel-ic" style="--c:#a78bfa"><i class="fas fa-volume-high"></i></div><div class="panel-t">Geluid &amp; sfeer {{ ibtn('Geluid & sfeer', 'Een thema bepaalt de geluidjes (start, hunter in de buurt, lootbox, ...) en het uiterlijk van het spel, bijvoorbeeld een enge Halloween-sfeer. De beheerder maakt en wijzigt thema\'s in het Admin Panel.') }}</div></div>
-        <p class="panel-sub">Kies het thema voor geluid en uiterlijk.</p>
+        <p class="panel-sub">Kies het thema voor geluid en uiterlijk. Je ziet meteen een voorbeeld; dit geldt alleen voor dit nieuwe spel.</p>
+        <p id="themePreviewStatus" aria-live="polite" style="color:var(--accent);font-weight:700;margin-bottom:12px"></p>
         <div class="picks three">
           {% for th in sound_themes %}
           <label class="pick small {{ 'sel' if default_sound_theme and th.id == default_sound_theme.id }}" style="--c:{{ th.accent or '#c4161c' }}" onclick="selTheme(this)">
             <input type="radio" name="sound_theme" value="{{ th.id }}" style="display:none" {{ 'checked' if default_sound_theme and th.id == default_sound_theme.id }}>
-            {% if img('img_soundtheme_' ~ th.id) %}<div class="bg" style="background-image:url('{{ img('img_soundtheme_' ~ th.id) }}')"></div>{% elif th.slug == 'kerst' %}<div class="bg" style="background-image:url('/static/img/vx-christmas-bg.webp')"></div>{% else %}<div class="ph" style="font-size:34px"><i class="fas {{ 'fa-ghost' if th.skin == 'halloween' else 'fa-music' }}"></i></div>{% endif %}
+            {% if img('img_soundtheme_' ~ th.id, th.id) %}<div class="bg" style="background-image:url('{{ img('img_soundtheme_' ~ th.id, th.id) }}')"></div>{% elif th.slug == 'kerst' %}<div class="bg" style="background-image:url('/static/img/vx-christmas-bg.webp')"></div>{% else %}<div class="ph" style="font-size:34px"><i class="fas {{ 'fa-ghost' if th.skin == 'halloween' else 'fa-music' }}"></i></div>{% endif %}
             <div class="pick-ck"><i class="fas fa-check"></i></div>
             <div class="pick-body"><div class="pick-t" style="font-size:15px">{{ th.name }}</div></div>
           </label>
@@ -566,7 +567,7 @@ details.more summary::-webkit-details-marker{display:none}
           <div class="tiles cls-tiles" style="margin-bottom:14px">
             {% for c in class_loadouts if side in (c.sides or ['hunter','runner']) %}
             <label class="tile cls-tile"><input type="checkbox" name="classes_{{ side }}" value="{{ c.id }}" checked onchange="clsCount()">
-              <div class="tile-img" {% if img('img_class_' ~ c.id) %}style="background-image:url('{{ img('img_class_' ~ c.id) }}')"{% endif %}>{% if not img('img_class_' ~ c.id) %}<i class="fas fa-id-badge"></i>{% endif %}</div>
+              <div class="tile-img" data-vx-picture="img_class_{{ c.id }}" {% if img('img_class_' ~ c.id) %}style="background-image:url('{{ img('img_class_' ~ c.id) }}')"{% endif %}><i class="fas fa-id-badge" {% if img('img_class_' ~ c.id) %}style="display:none"{% endif %}></i></div>
               <div class="tile-t">{{ c.name }}<small style="display:block;font-weight:500;color:var(--text2);font-size:11px;margin-top:3px;line-height:1.35">{{ c.desc }}</small></div></label>
             {% endfor %}
           </div>
@@ -633,21 +634,31 @@ function nextStep(){
 function markPicks(name){
   document.querySelectorAll(`input[name=${name}]`).forEach(r=>{const p=r.closest('.pick'); if(p) p.classList.toggle('sel', r.checked);});
 }
-const CHRISTMAS_PREVIEW={{ christmas_preview|default({})|tojson }};
+const THEME_PREVIEWS={{ theme_previews|default({})|tojson }};
 function previewSelectedTheme(){
-  const selected=Number(document.querySelector('[name=sound_theme]:checked')?.value);
-  const christmas=selected===CHRISTMAS_PREVIEW.id;
+  const selected=document.querySelector('[name=sound_theme]:checked')?.value;
+  const preview=THEME_PREVIEWS[selected];
+  if(!preview)return;
+  const root=document.documentElement;
+  root.dataset.skin=preview.skin;
+  root.style.setProperty('--accent',preview.accent);
+  root.style.setProperty('--accent-glow',preview.accent+'44');
+  root.style.setProperty('--bg',preview.bg_color);
+  root.style.setProperty('--vx-bg-overlay',preview.bg_image?preview.bg_overlay/100:0);
+  if(['christmas','halloween'].includes(preview.skin)&&typeof applyTheme==='function')applyTheme('dark');
+  const bg=document.querySelector('.site-bg');
+  if(bg){bg.style.backgroundImage=preview.bg_image?'url("/backgrounds/'+encodeURIComponent(preview.bg_image)+'")':'none';bg.style.backgroundColor='var(--bg)';}
+  const status=document.getElementById('themePreviewStatus');if(status)status.textContent='Gekozen: '+preview.name;
   document.querySelectorAll('[data-vx-picture]').forEach(el=>{
-    if(!el.hasAttribute('data-original-class')){
-      el.dataset.originalClass=el.className;el.dataset.originalBackground=el.style.backgroundImage;
-    }
-    const asset=christmas&&CHRISTMAS_PREVIEW.images?.[el.dataset.vxPicture];
-    if(asset){ if(el.classList.contains('ph'))el.className='bg';el.style.backgroundImage='url("'+asset+'")';el.querySelectorAll('i').forEach(i=>i.style.display='none');}
-    else {el.className=el.dataset.originalClass;el.style.backgroundImage=el.dataset.originalBackground;el.querySelectorAll('i').forEach(i=>i.style.display='');}
+    const asset=preview.images?.[el.dataset.vxPicture];
+    if(!el.classList.contains('tile-img'))el.className=asset?'bg':'ph';
+    el.style.backgroundImage=asset?'url("'+asset+'")':'';
+    el.querySelectorAll('i').forEach(i=>i.style.display=asset?'none':'');
   });
 }
 function selTheme(el){const r=el.querySelector('input'); if(r){r.checked=true; markPicks('sound_theme');previewSelectedTheme();}}
 document.addEventListener('DOMContentLoaded',previewSelectedTheme);
+document.addEventListener('change',ev=>{if(ev.target.matches('[name=sound_theme]'))previewSelectedTheme();});
 
 function clsCount(){
   let ok=true;

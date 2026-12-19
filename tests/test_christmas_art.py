@@ -40,3 +40,77 @@ def test_original_sound_pack_used_for_christmas(appmodule,client):
         classic=m.SoundTheme.query.filter_by(slug='klassiek').one()
         assert not any(c['url'].startswith('/static/sfx/christmas/') for clips in m.sound_theme_payload(classic)['events'].values() for c in clips)
     assert client.get('/static/sfx/christmas/zone_out.mp3').status_code==200
+
+def test_selected_admin_theme_previews_then_explicitly_activates(appmodule, client):
+    from test_themes_pages import login as admin_login
+    m = appmodule
+    admin_login(client, m)
+    with m.app.app_context():
+        th = m.SoundTheme.query.filter_by(slug='kerst').one()
+        tid = th.id
+        assert not th.font_head_file and not th.font_body_file
+        default_id = m.get_default_sound_theme().id
+
+    # Opening the admin editor is a visible preview, not a global mutation.
+    html = client.get(f'/admin/sounds?theme={tid}').get_data(as_text=True)
+    assert 'data-skin="christmas"' in html
+    assert 'Seasonal styling is independent' in html
+    assert 'id="activateTheme"' in html
+    assert 'Voorbeeld – nog niet actief' in html
+    assert '/backgrounds/vx-christmas-bg.webp' in html
+    with m.app.app_context():
+        assert m.get_default_sound_theme().id == default_id
+
+    # The explicit action activates on every subsequently rendered page, even for an anonymous visitor.
+    assert client.post(f'/admin/sounds/theme/{tid}/default').status_code == 302
+    anon = m.app.test_client()
+    site = anon.get('/').get_data(as_text=True)
+    assert 'data-skin="christmas"' in site
+    assert 'Seasonal styling is independent' in site
+    assert "background:url('/backgrounds/vx-christmas-bg.webp')" in site
+    assert 'body{isolation:isolate;' in site
+    assert 'fx-layer' in site
+    assert anon.get('/api/sound_theme').get_json()['skin'] == 'christmas'
+    assert anon.get('/backgrounds/vx-christmas-bg.webp').status_code == 200
+    assert client.post(f'/admin/sounds/theme/{default_id}/default').status_code == 302
+    assert 'data-skin="classic"' in anon.get('/').get_data(as_text=True)
+
+
+def test_old_christmas_record_with_missing_assets_has_runtime_defaults(appmodule):
+    m = appmodule
+    with m.app.app_context():
+        th = m.SoundTheme.query.filter_by(slug='kerst').one()
+        th.skin = 'classic'
+        th.bg_image = 'removed-custom-background.jpg'
+        th.accent = '#22c55e'
+        th.bg_color = '#030a06'
+        m.SiteSetting.set(m._img_setting('img_loot_box', th.id), 'removed-custom-box.png')
+        m.db.session.commit()
+        assert m.theme_skin(th) == 'christmas'
+        assert m.theme_ui(th)['bg_image'] == 'vx-christmas-bg.webp'
+        assert m.theme_ui(th)['accent'] == '#d9b560'
+        assert m.site_image('img_loot_box', th.id) == '/backgrounds/vx-christmas-gift.webp'
+        assert m.sound_theme_payload(th)['events']['go'][0]['url'].endswith('/christmas/go.mp3')
+
+
+def test_wizard_can_switch_to_kerst_and_back_to_classic(appmodule, client):
+    import re
+    from test_themes_pages import login as admin_login
+    m = appmodule
+    admin_login(client, m)
+    with m.app.app_context():
+        xmas_id = m.SoundTheme.query.filter_by(slug='kerst').one().id
+        classic_id = m.SoundTheme.query.filter_by(slug='klassiek').one().id
+    html = client.get('/new_game').get_data(as_text=True)
+    previews = json.loads(re.search(r'const THEME_PREVIEWS=(.*?);', html).group(1))
+    festive, classic = previews[str(xmas_id)], previews[str(classic_id)]
+    assert festive['skin'] == 'christmas'
+    assert festive['bg_image'] == 'vx-christmas-bg.webp'
+    assert festive['images']['img_role_hunter'].endswith('vx-christmas-hunter.webp')
+    assert festive['images']['img_class_bomexpert'].endswith('vx-christmas-snowball.webp')
+    assert classic['skin'] == 'classic'
+    assert not classic['images']['img_role_hunter']
+    assert 'id="themePreviewStatus"' in html
+    assert 'root.dataset.skin=preview.skin' in html
+    assert "el.style.backgroundImage=asset?" in html
+    assert "data-vx-picture=\"img_role_hunter\"" in html

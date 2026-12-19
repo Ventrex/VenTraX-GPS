@@ -1,0 +1,18 @@
+/* Seasonal styling is independent of uploaded fonts and only applies to Christmas. */
+html[data-skin="christmas"]{
+  color-scheme:dark;--accent-2:#b9223d;--hunter:#ff7777;--runner:#73e0b0;
+  --bg2:color-mix(in srgb,var(--bg) 88%,#385a43);--bg3:color-mix(in srgb,var(--bg) 78%,#385a43);
+  --bg4:color-mix(in srgb,var(--bg) 65%,#4c7154);
+  --border:rgba(223,186,103,.32);--text:#fff7e7;--text2:#c6cfc0;
+  --glass:rgba(9,27,19,.84)
+}
+html[data-skin="christmas"] body{isolation:isolate;background:var(--bg)}
+html[data-skin="christmas"] .site-bg{background-color:var(--bg)}
+html[data-skin="christmas"] .site-bg::before{background:radial-gradient(ellipse at 75% 15%,rgba(231,175,84,.16),transparent 65%)}
+html[data-skin="christmas"] .btn-primary{background:linear-gradient(135deg,#a51f33,#7d1429);color:#fff;border:1px solid #e8bc70}
+html[data-skin="christmas"] .nav,html[data-skin="christmas"] .topbar{background:linear-gradient(120deg,#10251a,#47212a)}
+html[data-skin="christmas"] .particle{background:#fff7d9;opacity:.72;box-shadow:0 0 6px #fff3cc}
+html[data-skin="christmas"] .card,html[data-skin="christmas"] .panel{border-color:var(--border)}
+html[data-skin="christmas"] #vxLife{border-color:#d9b560;color:#fff4d4}
+html[data-skin="christmas"] .bbar{background:#10251a}
+@media(prefers-reduced-motion:reduce){html[data-skin="christmas"] .particle{animation:none}}

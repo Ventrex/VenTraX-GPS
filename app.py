@@ -1978,7 +1978,7 @@ def game_icons():
         if u:
             out[k[4:]] = u                                  # 'marker_hunter', 'loot_emp', 'class_codekraker'
     theme = getattr(__import__('flask').g,'theme_override',None)
-    if theme and theme.skin=='christmas':
+    if theme_skin(theme)=='christmas':
         for key in ('gift-open','mission','shelter','snowball','shield','lightning','tracker','compass'):
             out[key.replace('-','_')]=f'/static/img/vx-christmas-{key}.webp'
     return out
@@ -2843,6 +2843,16 @@ def get_profile_playfield(user_id):
 THEME_UI_DEFAULTS = {'accent': '#c4161c', 'bg_color': '#000000', 'font_head': 'Space Grotesk', 'font_body': 'DM Sans',
                      'radius': 12, 'bg_overlay': 82}
 HALLOWEEN_UI = {'accent': '#ff6a13', 'bg_color': '#06040a'}
+CHRISTMAS_UI = {'accent': '#d9b560', 'bg_color': '#06140e', 'bg_overlay': 60,
+                'font_head': 'Playfair Display', 'font_body': 'DM Sans'}
+CHRISTMAS_BG = 'vx-christmas-bg.webp'
+
+def theme_skin(theme):
+    # The built-in seasonal theme must work for databases predating the skin migration.
+    if theme and theme.slug == 'kerst':
+        return 'christmas'
+    return (theme.skin if theme else None) or 'classic'
+
 # Google Fonts and the weights each really has (asking for a missing weight makes Google reject the whole request).
 HEAD_FONT_GROUPS = [
     ('Modern', {'Space Grotesk': '500;700', 'Sora': '600;700', 'Outfit': '600;700', 'Plus Jakarta Sans': '600;800',
@@ -2867,13 +2877,22 @@ def theme_ui(theme):
     if theme is None:
         return {**d, 'bg_image': '', 'font_head_file': '', 'font_body_file': '',
                 'logo': SiteSetting.get('site_logo', '') or 'logo_round.png'}
+    christmas = theme_skin(theme) == 'christmas'
+    d = {**d, **CHRISTMAS_UI} if christmas else d
+    bg_image = _existing_bg(theme.bg_image or '')
+    # Recover a missing/old background without replacing an existing custom upload.
+    builtin_bg = christmas and not bg_image
+    if builtin_bg:
+        bg_image = _existing_bg(CHRISTMAS_BG)
+    legacy_palette = christmas and theme.accent == '#22c55e' and theme.bg_color == '#030a06'
     return {
-        'accent': theme.accent or d['accent'], 'bg_color': theme.bg_color or d['bg_color'],
+        'accent': d['accent'] if legacy_palette else (theme.accent or d['accent']),
+        'bg_color': d['bg_color'] if legacy_palette else (theme.bg_color or d['bg_color']),
         'font_head': theme.font_head or d['font_head'], 'font_body': theme.font_body or d['font_body'],
         'font_head_file': theme.font_head_file or '', 'font_body_file': theme.font_body_file or '',
         'radius': theme.radius if theme.radius is not None else d['radius'],
-        'bg_overlay': theme.bg_overlay or d['bg_overlay'],
-        'bg_image': _existing_bg(theme.bg_image or ''),
+        'bg_overlay': d['bg_overlay'] if builtin_bg else (theme.bg_overlay or d['bg_overlay']),
+        'bg_image': bg_image,
         'logo': theme.logo or SiteSetting.get('site_logo', '') or 'logo_round.png',
     }
 
@@ -2915,9 +2934,12 @@ def site_context():
         ui = theme_ui(theme)
     except Exception:
         db.session.rollback()
+        theme = None
         ui = theme_ui(None)
     font_url, font_faces, font_head, font_body = font_assets(ui)
     return {
+        'site_skin':          theme_skin(theme),
+        'site_theme_slug':    theme.slug if theme else '',
         'site_font_url':      font_url,
         'site_font_faces':    font_faces,
         'site_name':          SiteSetting.get('site_name',          'VenTrax'),
@@ -3000,14 +3022,9 @@ def inject_site():
     ctx['img'] = site_image
     try:
         ctx['nav_pages'] = CmsPage.query.filter_by(published=True, show_in_nav=True).order_by(CmsPage.sort_order, CmsPage.title).all()
-        default_theme = get_default_sound_theme()
-        ctx['site_skin'] = (default_theme.skin if default_theme else None) or 'classic'
-        ctx['site_theme_slug'] = (default_theme.slug if default_theme else None) or ''
     except Exception:
         db.session.rollback()
         ctx['nav_pages'] = []
-        ctx['site_skin'] = 'classic'
-        ctx['site_theme_slug'] = ''
     return ctx
 
 def serialize_post(p, uid):
@@ -3799,14 +3816,22 @@ def new_game():
         generate_qr(game.code, app.config['BASE_URL'])
         return redirect(url_for('lobby', code=game.code))
     default_game_name = f'{site_context()["site_name"]} {datetime.now().strftime("%d-%m-%Y %H:%M")}'
-    christmas=SoundTheme.query.filter_by(slug='kerst').first()
-    christmas_preview={'id':christmas.id,'images':{k:site_image(k,christmas.id) for k in sorted(IMAGE_KEYS) if k.startswith(('img_role_','img_style_','img_extra_','diff_'))}} if christmas else {}
-    return render_template('new_game.html', default_game_name=default_game_name, christmas_preview=christmas_preview,
+    themes = SoundTheme.query.order_by(SoundTheme.name).all()
+    preview_keys = sorted(k for k in IMAGE_KEYS if k.startswith(('img_role_', 'img_style_', 'img_extra_', 'diff_', 'img_class_')))
+    previews = {}
+    image_settings = {row.key: row.value for row in SiteSetting.query.filter(SiteSetting.key.like('img_%') | SiteSetting.key.like('diff_%')).all()}
+    for th in themes:
+        ui = theme_ui(th)
+        previews[th.id] = {'skin': theme_skin(th), 'slug': th.slug, 'name': th.name,
+                           'accent': ui['accent'], 'bg_color': ui['bg_color'],
+                           'bg_image': ui['bg_image'], 'bg_overlay': ui['bg_overlay'],
+                           'images': {k: site_image(k, th.id, theme=th, settings=image_settings) for k in preview_keys}}
+    return render_template('new_game.html', default_game_name=default_game_name, theme_previews=previews,
                            saved_playfield=get_profile_playfield(current_user.id) or get_latest_global_playfield(),
                            saved_playfields=get_global_playfields(),
                            profile_playfields=get_profile_playfields_for_user(current_user.id),
                            game_templates=get_game_templates_for_user(current_user.id),
-                           sound_themes=SoundTheme.query.order_by(SoundTheme.name).all(),
+                           sound_themes=themes,
                            default_sound_theme=get_default_sound_theme(),
                            class_loadouts=CLASS_LOADOUTS,
                            import_zone=load_shared_playfield(request.args.get('zone')))
@@ -5940,7 +5965,7 @@ def sound_theme_payload(theme):
                 'id': c.id, 'url': f'/audio/themes/{c.filename}',
                 'volume': max(0, min(100, c.volume if c.volume is not None else 100)),
             })
-    if theme.skin == 'christmas':
+    if theme_skin(theme) == 'christmas':
         # Built-ins are shipped outside Docker's mounted upload/audio volume.
         # Uploaded admin clips continue to take precedence.
         for event in SOUND_EVENT_KEYS:
@@ -5950,9 +5975,9 @@ def sound_theme_payload(theme):
             if os.path.isfile(path):
                 events[event]=[{'id':0,'url':f'/static/sfx/christmas/{event}.mp3','volume':100}]
     version = f"{theme.id}-{theme.volume}-{theme.near_m}-{theme.close_m}-" + '.'.join(str(c.id) for c in theme.clips)
-    if theme.skin=='christmas': version+='-winter-fx1'
+    if theme_skin(theme)=='christmas': version+='-winter-fx1'
     return {
-        'id': theme.id, 'slug': theme.slug, 'name': theme.name, 'skin': theme.skin or 'classic',
+        'id': theme.id, 'slug': theme.slug, 'name': theme.name, 'skin': theme_skin(theme),
         'synth': bool(theme.synth), 'volume': max(0, min(100, theme.volume if theme.volume is not None else 80)),
         'near_m': theme.near_m or 120, 'close_m': theme.close_m or 40,
         'ambient_min': max(10, theme.ambient_min or 45), 'ambient_max': max(15, theme.ambient_max or 150),
@@ -5963,7 +5988,7 @@ def game_sound_ctx(game):
     from flask import g
     theme = get_game_sound_theme(game)
     g.theme_override = theme      # colours/fonts of this game's theme apply to the page
-    return {'page_skin': (theme.skin if theme else None) or 'classic',
+    return {'page_skin': theme_skin(theme),
             'sound_theme': sound_theme_payload(theme)}
 
 @app.route('/api/sound_theme')
@@ -6035,6 +6060,8 @@ def admin_sounds():
     except ValueError:
         selected_id = 0
     selected = next((t for t in themes if t.id == selected_id), None) or get_default_sound_theme()
+    from flask import g
+    g.theme_override = selected  # Preview only: default is changed by the explicit POST button.
     groups = {}
     for key, group, label, desc, loop in SOUND_EVENTS:
         groups.setdefault(group, []).append({'key': key, 'label': label, 'desc': desc})
@@ -6043,7 +6070,8 @@ def admin_sounds():
                            skins=SOUND_SKINS, payload=sound_theme_payload(selected) if selected else None,
                            ui=theme_ui(selected) if selected else None, settings=settings,
                            head_font_groups=HEAD_FONT_GROUPS, body_fonts=BODY_FONTS,
-                           klassiek=SoundTheme.query.filter_by(slug='klassiek').first())
+                           klassiek=SoundTheme.query.filter_by(slug='klassiek').first(),
+                           selected_skin=theme_skin(selected))
 
 @app.route('/admin/sounds/theme/new', methods=['POST'])
 @login_required
@@ -6093,7 +6121,9 @@ def admin_sound_theme_save(tid):
     if name:
         theme.name = name
     theme.description = (f.get('description') or '')[:300]
-    if f.get('skin') in dict(SOUND_SKINS):
+    if theme.slug == 'kerst':
+        theme.skin = 'christmas'
+    elif f.get('skin') in dict(SOUND_SKINS):
         theme.skin = f.get('skin')
     theme.synth = f.get('synth') == 'on'
     theme.volume = _int_field(f, 'volume', 80, 0, 100)
@@ -6326,15 +6356,50 @@ def _image_theme_id():
 def _img_setting(key, theme_id):
     return f'{key}@{theme_id}' if theme_id else key
 
-def site_image(key, theme_id=None):
-    """URL of an admin-uploaded picture, or '' (then templates fall back to an icon).
-    A picture set for the active theme wins; otherwise the general one (all themes) is used."""
+CHRISTMAS_ART = {
+    'img_role_hunter':'hunter','img_role_runner':'runner',
+    'img_marker_hunter':'hunter','img_marker_runner':'runner',
+    'img_loot_box':'gift','img_loot_points_small':'mission','img_loot_points_medium':'gift-open',
+    'img_loot_points_big':'gift-open','img_loot_intel':'compass','img_loot_cooldown':'lightning',
+    'img_loot_shield':'shield','img_loot_emp':'lightning','img_loot_medkit':'medkit',
+    'img_extra_dropboxes':'gift','img_extra_landmine':'snowball','img_extra_laser':'tracker',
+    'img_extra_tripwire':'shield','img_extra_hacker':'tracker','img_extra_glitch':'lightning','img_extra_echo':'compass',
+    'diff_easy_img':'elf','diff_medium_img':'winterguard','diff_hard_img':'hunter','diff_custom_img':'compass',
+    'img_pf_field':'mission','img_pf_circle':'shield','img_pf_line':'tracker',
+    'img_pfcolor_radiation':'shield','img_pfcolor_storm':'snowball','img_pfcolor_nuclear':'gift-open','img_pfcolor_heat':'lightning',
+    'img_style_classic':'bg','img_style_adventure':'elf','img_style_battlefield':'winterguard',
+    'img_style_stealth':'runner','img_style_survival':'shelter','img_style_custom':'compass',
+    'img_style_zone':'shield','img_style_missions':'mission',
+    'img_class_signal_scout':'compass','img_class_codekraker':'tracker','img_class_bomexpert':'snowball',
+    'img_class_laserwachter':'tracker','img_class_saboteur':'shield','img_class_glitcher':'lightning',
+    'img_class_spoorzoeker':'compass','img_class_lokvogel':'elf','img_class_trackerschutter':'tracker'
+}
+
+def site_image(key, theme_id=None, *, theme=None, settings=None):
+    """Resolve scoped/custom art before built-in Christmas art and general pictures."""
     tid = theme_id if theme_id is not None else _image_theme_id()
-    for k in ([_img_setting(key, tid)] if tid else []) + [key]:
-        name = _existing_bg(SiteSetting.get(k, '') or '')
+    read = settings.get if settings is not None else SiteSetting.get
+    if tid:
+        name = _existing_bg(read(_img_setting(key, tid), '') or '')
         if name:
             return f'/backgrounds/{name}'
-    return ''
+    if tid and theme is None:
+        theme = db.session.get(SoundTheme, tid)
+    if theme_skin(theme) == 'christmas':
+        asset = CHRISTMAS_ART.get(key)
+        if key == f'img_soundtheme_{tid}':
+            # A theme card has its own global admin-upload slot.
+            name = _existing_bg(read(key, '') or '')
+            if name:
+                return f'/backgrounds/{name}'
+            asset = 'bg'
+        if asset:
+            name = _existing_bg(f'vx-christmas-{asset}.webp')
+            if name:
+                return f'/backgrounds/{name}'
+    name = _existing_bg(read(key, '') or '')
+    return f'/backgrounds/{name}' if name else ''
+
 
 def _image_scope():
     """?theme=<id> picks a theme, nothing means 'all themes'. Returns the theme id or None."""
@@ -7811,29 +7876,25 @@ def init_db():
                     if persona.name in portraits and (not persona.image or persona.image.startswith('vx-christmas-')):
                         persona.image=f'vx-christmas-{portraits[persona.name]}.webp'
                 # Scoped preset illustrations, not global changes to other seasons.
-                names={
-                    'img_marker_hunter':'hunter','img_marker_runner':'runner',
-                    'img_loot_box':'gift','img_loot_points_small':'mission','img_loot_points_medium':'gift-open',
-                    'img_loot_points_big':'gift-open','img_loot_intel':'compass','img_loot_cooldown':'lightning',
-                    'img_loot_shield':'shield','img_loot_emp':'lightning','img_loot_medkit':'medkit',
-                    'img_extra_dropboxes':'gift','img_extra_landmine':'snowball','img_extra_laser':'tracker',
-                    'img_extra_tripwire':'shield','img_extra_hacker':'tracker','img_extra_glitch':'lightning','img_extra_echo':'compass',
-                    'diff_easy_img':'elf','diff_medium_img':'winterguard','diff_hard_img':'hunter','diff_custom_img':'compass',
-                    'img_pf_field':'mission','img_pf_circle':'shield','img_pf_line':'tracker',
-                    'img_pfcolor_radiation':'shield','img_pfcolor_storm':'snowball','img_pfcolor_nuclear':'gift-open','img_pfcolor_heat':'lightning',
-                    'img_style_classic':'bg','img_style_adventure':'elf','img_style_battlefield':'winterguard',
-                    'img_style_stealth':'runner','img_style_survival':'shelter','img_style_custom':'compass',
-                    'img_style_zone':'shield','img_style_missions':'mission',
-                    'img_class_signal_scout':'compass','img_class_codekraker':'tracker','img_class_bomexpert':'snowball',
-                    'img_class_laserwachter':'tracker','img_class_saboteur':'shield','img_class_glitcher':'lightning',
-                    'img_class_spoorzoeker':'compass','img_class_lokvogel':'elf','img_class_trackerschutter':'tracker'
-                }
+                names = CHRISTMAS_ART
                 for key,asset in names.items():
                     scope=_img_setting(key,kerst.id)
                     if SiteSetting.get(scope) is None:
                         SiteSetting.set(scope,f'vx-christmas-{asset}.webp')
                 db.session.commit()
             SiteSetting.set('migr_christmas_cartoon_2026','1')
+        if not SiteSetting.get('migr_christmas_visible_2026'):
+            kerst = SoundTheme.query.filter_by(slug='kerst').first()
+            if kerst:
+                kerst.skin = 'christmas'
+                if not _existing_bg(kerst.bg_image or ''):
+                    kerst.bg_image = CHRISTMAS_BG
+                    kerst.bg_overlay = CHRISTMAS_UI['bg_overlay']
+                if kerst.accent == '#22c55e' and kerst.bg_color == '#030a06':
+                    kerst.accent = CHRISTMAS_UI['accent']
+                    kerst.bg_color = CHRISTMAS_UI['bg_color']
+                db.session.commit()
+            SiteSetting.set('migr_christmas_visible_2026', '1')
         # themes made before colours were per theme: give them a look (Halloween keeps its orange)
         for th in SoundTheme.query.all():
             base = HALLOWEEN_UI if th.skin == 'halloween' else {}

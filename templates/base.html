@@ -24,18 +24,7 @@
 <link rel="preload" as="style" href="{{ site_font_url }}" onload="this.onload=null;this.rel='stylesheet'">
 <noscript><link rel="stylesheet" href="{{ site_font_url }}"></noscript>
 {% endif %}
-{% if site_font_faces %}<style>{{ site_font_faces|safe }}
-html[data-skin="christmas"]{--bg:#06140e;--bg2:#101e16;--bg3:#192c20;--bg4:#25372b;--accent:#d9b560;--accent-2:#b9223d;--hunter:#ff7777;--runner:#73e0b0;--border:rgba(222,188,115,.25)}
-html[data-skin="christmas"] .btn-primary{background:linear-gradient(135deg,#a51f33,#7d1429);color:#fff;border:1px solid #e8bc70}
-html[data-skin="christmas"] .site-bg::after{background:rgba(2,12,8,.50)}
-html[data-skin="christmas"] .particle{background:#fff7d9;opacity:.72;box-shadow:0 0 6px #fff3cc}
-html[data-skin="christmas"] .card,html[data-skin="christmas"] .panel{border-color:rgba(223,186,103,.26)}
-html[data-skin="christmas"] .topbar{background:linear-gradient(120deg,#10251a,#47212a)}
-html[data-skin="christmas"] #vxLife{border-color:#d9b560;color:#fff4d4}
-html[data-skin="christmas"] .bbar{background:#10251a}
-@media(prefers-reduced-motion:reduce){html[data-skin="christmas"] .particle{animation:none}}
-
-</style>{% endif %}
+{% if site_font_faces %}<style>{{ site_font_faces|safe }}</style>{% endif %}
 
 <!-- Icons: local fallback first, then CDN async -->
 <link rel="preload" as="style" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"
@@ -81,7 +70,7 @@ button{font-family:inherit}
 .site-bg{position:fixed;inset:0;z-index:-1;
   {% if site_bg %}background:url('/backgrounds/{{ site_bg }}') center/cover no-repeat;
   {% else %}background:radial-gradient(ellipse 120% 60% at 70% -10%,{{ site_accent or '#e11d48' }}1a,transparent 60%),var(--bg);{% endif %}}
-{% if site_bg %}.site-bg::after{content:'';position:absolute;inset:0;background:rgba(10,10,15,{{ site_bg_overlay or '0.82' }})}{% endif %}
+.site-bg::after{content:'';position:absolute;inset:0;background:rgba(10,10,15,var(--vx-bg-overlay,{{ site_bg_overlay if site_bg else 0 }}))}
 
 /* NAV */
 .nav{position:sticky;top:0;z-index:800;background:rgba(10,10,15,.88);backdrop-filter:blur(18px) saturate(180%);border-bottom:1px solid var(--border);height:60px;display:flex;align-items:center;padding:0 20px;gap:6px}
@@ -377,6 +366,7 @@ html[data-skin="halloween"] .hw-hide{display:none}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
 }
+{% include '_christmas_skin.css' %}
 </style>
 <script>try{if(localStorage.getItem('vx_calm')==='1')document.documentElement.classList.add('calm')}catch(e){}</script>
 </head>
@@ -554,7 +544,7 @@ html[data-skin="halloween"] .hw-hide{display:none}
 // Theme
 function toggleTheme(){const t=document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark';localStorage.setItem('vf_theme',t);applyTheme(t)}
 // Scary skin is always dark; light mode would wash it out.
-function applyTheme(t){ if(document.documentElement.getAttribute('data-skin')==='halloween') t='dark'; document.documentElement.setAttribute('data-theme',t);document.getElementById('themeIcon').className=t==='dark'?'fas fa-moon':'fas fa-sun'}
+function applyTheme(t){ if(['halloween','christmas'].includes(document.documentElement.getAttribute('data-skin'))) t='dark'; document.documentElement.setAttribute('data-theme',t);document.getElementById('themeIcon').className=t==='dark'?'fas fa-moon':'fas fa-sun'}
 applyTheme(localStorage.getItem('vf_theme')||'dark');
 
 // Mobile nav

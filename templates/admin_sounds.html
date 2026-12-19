@@ -40,7 +40,7 @@
   <p style="color:var(--text2);margin-bottom:22px;max-width:780px;line-height:1.6">
     Een <b>thema</b> bepaalt het uiterlijk (kleuren, lettertype, logo, achtergrond) <i>en</i> de geluiden. <b>Klassiek</b> is de basis:
     een nieuw thema begint als kopie daarvan en je past alles zelf aan. Het <b>standaardthema</b> geldt voor de hele site en voor
-    nieuwe spellen; de spelmaker kan per spel een ander thema kiezen.
+    nieuwe spellen; kies links een thema voor een voorbeeld en klik op <b>Activeer voor de hele site</b> om het daadwerkelijk toe te passen.
   </p>
 
   <div class="snd-layout">
@@ -49,7 +49,7 @@
       <div class="th-list">
         {% for t in themes %}
         <a class="th-item {% if selected and t.id == selected.id %}active{% endif %}" href="{{ url_for('admin_sounds', theme=t.id) }}">
-          <i class="fas {{ 'fa-ghost' if t.skin == 'halloween' else 'fa-music' }}" style="color:var(--accent);width:18px;text-align:center"></i>
+          <i class="fas {{ 'fa-snowflake' if t.slug == 'kerst' or t.skin == 'christmas' else ('fa-ghost' if t.skin == 'halloween' else 'fa-music') }}" style="color:var(--accent);width:18px;text-align:center"></i>
           <div style="flex:1;min-width:0"><b>{{ t.name }}</b><small>{{ t.clips|length }} geluid{{ 'en' if t.clips|length != 1 }}</small></div>
           {% if t.is_default %}<span class="pill">STANDAARD</span>{% endif %}
         </a>
@@ -69,13 +69,24 @@
     <!-- Selected theme -->
     {% if selected %}
     <div>
+      <section class="card" style="margin-bottom:14px;display:flex;gap:14px;align-items:center;flex-wrap:wrap" aria-label="Thema activeren">
+        {% if ui.bg_image %}<img src="/backgrounds/{{ ui.bg_image }}" alt="Voorbeeld {{ selected.name }}" style="width:112px;height:76px;object-fit:cover;border-radius:10px">{% endif %}
+        <div style="flex:1;min-width:170px">
+          <h2 style="font-size:20px;margin-bottom:4px">{{ selected.name }}</h2>
+          {% if selected.is_default %}<b style="color:var(--runner)">Actief op de hele site</b>
+          {% else %}<p style="font-size:13px;color:var(--text2);margin-bottom:9px">Voorbeeld – nog niet actief voor andere spelers.</p>
+          <form method="POST" action="{{ url_for('admin_sound_theme_default', tid=selected.id) }}">
+            <button type="submit" class="btn btn-primary" id="activateTheme"><i class="fas fa-check"></i> Activeer voor de hele site</button>
+          </form>{% endif %}
+        </div>
+      </section>
       <form method="POST" action="{{ url_for('admin_sound_theme_save', tid=selected.id) }}" enctype="multipart/form-data" class="card">
         <div class="card-title"><i class="fas fa-sliders"></i> Thema: {{ selected.name }}
           {% if selected.is_default %}<span class="pill" style="margin-left:6px">STANDAARD</span>{% endif %}</div>
         <div class="fgrid">
           <div class="form-group"><label class="form-label">Naam</label><input class="form-control" name="name" value="{{ selected.name }}" maxlength="80"></div>
           <div class="form-group"><label class="form-label">Effecten</label>
-            <select class="form-control" name="skin">{% for k, label in skins %}<option value="{{ k }}" {{ 'selected' if selected.skin == k }}>{{ label }}</option>{% endfor %}</select></div>
+            <select class="form-control" name="skin">{% for k, label in skins %}<option value="{{ k }}" {{ 'selected' if selected_skin == k }}>{{ label }}</option>{% endfor %}</select></div>
           <div class="form-group"><label class="form-label">Hoofdvolume ({{ selected.volume }}%)</label>
             <input class="form-control" type="range" name="volume" min="0" max="100" value="{{ selected.volume }}" oninput="this.previousElementSibling.textContent='Hoofdvolume ('+this.value+'%)'"></div>
         </div>
@@ -127,7 +138,7 @@
           <div class="form-group"><label class="form-label">Achtergrondafbeelding</label>
             {% if ui.bg_image %}<img src="/backgrounds/{{ ui.bg_image }}" style="max-height:56px;margin-bottom:8px;border-radius:8px" alt="">{% endif %}
             <input class="form-control" type="file" name="bg_image" accept="image/*">
-            {% if selected.bg_image %}<label style="font-size:12px;color:var(--text2);display:block;margin-top:6px"><input type="checkbox" name="clear_bg_image" value="1"> Achtergrond verwijderen</label>{% endif %}</div>
+            {% if selected.bg_image %}<label style="font-size:12px;color:var(--text2);display:block;margin-top:6px"><input type="checkbox" name="clear_bg_image" value="1"> {{ "Standaard kerstachtergrond herstellen" if selected_skin == "christmas" else "Achtergrond verwijderen" }}</label>{% endif %}</div>
         </div>
 
         <div class="grp-title">Geluid</div>
@@ -144,12 +155,6 @@
       </form>
 
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0 0">
-        {% if not selected.is_default %}
-        <form method="POST" action="{{ url_for('admin_sound_theme_default', tid=selected.id) }}"
-              onsubmit="return confirm('Dit thema (en dit uiterlijk) voor de hele site en nieuwe spellen gebruiken?')">
-          <button class="btn btn-ghost btn-sm"><i class="fas fa-star"></i> Maak standaardthema voor de hele site</button>
-        </form>
-        {% endif %}
         <form method="POST" action="{{ url_for('admin_sound_theme_delete', tid=selected.id) }}"
               onsubmit="return confirm('Thema en alle geluidjes verwijderen?')">
           <button class="btn btn-ghost btn-sm" style="color:var(--danger)"><i class="fas fa-trash"></i> Thema verwijderen</button>

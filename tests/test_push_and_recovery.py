@@ -89,8 +89,41 @@ def test_new_game_preview_javascript(appmodule,client,tmp_path):
     if not shutil.which('node'):pytest.skip('Node.js unavailable')
     login(client,make_user(appmodule,username='maker_preview'))
     response=client.get('/new_game')
-    assert response.status_code==200 and b'CHRISTMAS_PREVIEW' in response.data
+    assert response.status_code==200 and b'THEME_PREVIEWS' in response.data
     for i,script in enumerate(re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>',response.get_data(as_text=True),re.S)):
         if not script.strip():continue
         path=tmp_path/f'newgame-{i}.js';path.write_text(script)
         subprocess.run(['node','--check',str(path)],check=True,capture_output=True)
+    # Exercise the actual rendered preview function, not merely its syntax.
+    html=response.get_data(as_text=True)
+    js=re.search(r'(const THEME_PREVIEWS=.*?)(?=function selTheme)',html,re.S).group(1)
+    mock=r"""
+const assert=require('node:assert/strict');
+const entries=Object.entries(THEME_PREVIEWS);
+const [christmasId,christmas]=entries.find(([,p])=>p.skin==='christmas');
+const [classicId,classic]=entries.find(([,p])=>p.slug==='klassiek');
+let selected=christmasId;
+const icon={style:{}}, picture={className:'ph',style:{},dataset:{vxPicture:'img_role_hunter'},querySelectorAll:()=>[icon]};
+picture.classList={contains:c=>picture.className===c};
+const bg={style:{}},status={textContent:''},vars={};
+const root={dataset:{},style:{setProperty:(k,v)=>vars[k]=v}};
+global.document={documentElement:root,querySelector:s=>s==='.site-bg'?bg:{value:selected},getElementById:()=>status,querySelectorAll:()=>[picture]};
+global.applyTheme=()=>{};
+previewSelectedTheme();
+assert.equal(root.dataset.skin,'christmas');
+assert.equal(vars['--accent'],christmas.accent);
+assert.match(bg.style.backgroundImage,/vx-christmas-bg/);
+assert.match(picture.style.backgroundImage,/hunter.webp/);
+assert.equal(picture.className,'bg');
+assert.equal(icon.style.display,'none');
+selected=classicId;
+previewSelectedTheme();
+assert.equal(root.dataset.skin,'classic');
+assert.equal(bg.style.backgroundImage,'none');
+assert.equal(picture.style.backgroundImage,'');
+assert.equal(picture.className,'ph');
+assert.equal(icon.style.display,'');
+assert.match(status.textContent,/Klassiek/);
+"""
+    path=tmp_path/'preview-toggle.cjs';path.write_text(js+mock)
+    subprocess.run(['node',str(path)],check=True,capture_output=True)

@@ -1,6 +1,6 @@
 # Kerstrelease 2026 – voortgang (19 december 2026)
 
-Werkbranch: `release/christmas-2026`, draft PR #32. Main en productie blijven ongewijzigd totdat de eigenaar toestemming geeft. Dit document wordt per fase gecommit; begin een volgende sessie altijd vanaf de actuele branch. Bestaande release (eerder 142 tests groen) bevat QR-gasten, levens, sneeuwballen, basis-kerstassets en lokale rollback zonder token; zie KERST_2026_RELEASE.md.
+Oorspronkelijke werkbranch: `release/christmas-2026`, PR #32 gemerged op verzoek van de eigenaar (19 december 2026, merge `fb8a413`). Nieuwe hotfixes op `main`. Dit document wordt per fase gecommit; begin een volgende sessie altijd vanaf de actuele main. Fysieke acceptatie blijft open. Bestaande release (eerder 142 tests groen) bevat QR-gasten, levens, sneeuwballen, basis-kerstassets en lokale rollback zonder token; zie KERST_2026_RELEASE.md.
 
 ## Fase 1 – zoneplanning en waarschuwingen
 - [x] Dynamische looptijd: minimaal 3 min (instelbaar), langzaamste bekende positie, 4 km/u, 35% omwegmarge en 60 sec veiligheidsbuffer.
@@ -46,6 +46,17 @@ Werkbranch: `release/christmas-2026`, draft PR #32. Main en productie blijven on
 - [x] Volledige Python-regressiesuite: **160 geslaagd** (19 december 2026); aanvullende Node lifecycle-test: **geslaagd**. Render-/syntaxcontroles en rollback met gesimuleerde Docker-opdrachten inbegrepen. Geen echte Docker-rollback uitgevoerd.
 - [x] Staging-, back-up-, test- en uitrolplan uitgebreid naar T01–T30 in KERST_2026_RELEASE.md; expliciete go/no-go.
 - [ ] Fysieke telefoon- en browsertest, echte push, kaartweergave en audio: nog niet uitgevoerd. Browserbinary niet beschikbaar en download geblokkeerd; daadwerkelijke deployment nog niet uitgevoerd.
-- [ ] Eerst staging, daarna alleen na geslaagde kritieke tests en toestemming van de eigenaar main/production bijwerken. Deadline vóór 28 december 2026.
+- [x] Eigenaar heeft uitdrukkelijk gevraagd de release direct naar main te mergen. PR #32 is gemerged.
+- [ ] Fysieke kritieke tests en productieacceptatie; deadline vóór 28 december 2026.
 
-**Hervatten:** checkout/pull de branch `release/christmas-2026`, lees dit document, volg T01–T30 in KERST_2026_RELEASE.md en fix eventuele afwijkingen in nieuwe commits. Alle implementatiefases zijn afgerond; fysieke acceptatie en productie-uitrol staan nog open.
+**Hervatten:** checkout/pull de branch `main`, lees dit document, volg T01–T30 in KERST_2026_RELEASE.md en fix eventuele afwijkingen in nieuwe commits. Fysieke acceptatie en verificatie op Proxmox staan nog open.
+
+
+## Hotfix – Kerstthema zichtbaar maken (19 december 2026)
+- [x] Kerststijl stond per ongeluk binnen een optioneel lettertypeblok. Gemeenschappelijke CSS staat nu onafhankelijk van geüploade fonts in zowel gewone pagina's als spelschermen.
+- [x] De kerstachtergrond wordt zichtbaar boven de body-achtergrond, zodat deze niet achter de ondoorzichtige pagina verdwijnt. Donker thema voor Kerst met rood-goud-groene accenten; rustige modus blijft gerespecteerd.
+- [x] Admin > Thema's & geluiden: kiezen geeft onmiddellijk een zichtbaar, request-lokaal voorbeeld. Een duidelijke knop bovenaan activeert het gekozen thema voor de hele site en nieuwe spellen; de status bevestigt de actie. Andere thema's en aangepaste uploads blijven behouden.
+- [x] Nieuw spel: live voorbeeld van de gekozen kleuren, achtergrond, rollen, stijlen, classes en extra's. Terugschakelen naar Klassiek herstelt gewone plaatjes/iconen.
+- [x] Runtime fallback en databaseherstel voor verouderde kerstinstellingen, ontbrekende achtergronden en art; bestaande geldige uploads niet vervangen. Service-workercache versie verhoogd.
+- [x] 44 gerichte tests en volledige suite van 163 tests geslaagd; extra Node-test van de werkelijke gerenderde previewfunctie (Kerst → Klassiek) groen.
+- [ ] Fysieke weergave op Proxmox/iPhone/Android nog te controleren; browserbinary niet beschikbaar.
