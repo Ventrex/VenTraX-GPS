@@ -2867,7 +2867,7 @@ CHRISTMAS_BG = 'vx-christmas-town.webp'
 CHRISTMAS_LOGO = 'vx-christmas-logo.webp'
 # Each built-in season has its own story art and original soundtrack. The user's
 # uploads always take precedence; other defaults are never selected automatically.
-SEASONAL_PACKS = frozenset(('klassiek', 'halloween', 'pasen', 'koningsdag', 'oudennieuw', 'zomer', 'sinterklaas', 'neon'))
+SEASONAL_PACKS = frozenset(('klassiek', 'halloween', 'pasen', 'koningsdag', 'oudennieuw', 'zomer', 'sinterklaas', 'neon', 'gaming', 'film'))
 SEASONAL_AUDIO = SEASONAL_PACKS
 SEASONAL_ART_SLUGS = SEASONAL_PACKS | frozenset(('kerst',))
 
@@ -8021,6 +8021,19 @@ def init_db():
                                               font_head=fh, font_body=fb, radius=12, bg_overlay=82))
             db.session.commit()
             SiteSetting.set('migr_themes_v1', '1')
+        # Add new adventure packs to existing installations as well as fresh databases.
+        # Keep the selected default, custom theme metadata and earlier deletions intact.
+        if not SiteSetting.get('migr_gaming_film_2026'):
+            extra = [
+                ('gaming', 'Gaming', 'Speelse arcade-avonturen met sterren, power-ups en retro gamegeluiden.', '#a3e635', '#09162d', 'Oxanium'),
+                ('film', 'Filmavontuur', 'Op avontuur in een filmwereld met schijnwerpers, filmpremières en heldenmuziek.', '#f7b84b', '#071c24', 'Outfit'),
+            ]
+            for slug, name, desc, acc, bgc, fh in extra:
+                if not SoundTheme.query.filter_by(slug=slug).first():
+                    db.session.add(SoundTheme(slug=slug, name=name, description=desc, skin='classic', accent=acc, bg_color=bgc,
+                                              font_head=fh, font_body='DM Sans', radius=18, bg_overlay=55, is_default=False))
+            # SiteSetting.set commits the inserts and migration marker together.
+            SiteSetting.set('migr_gaming_film_2026', '1')
         if not SiteSetting.get('migr_personas_v1'):
             hw = SoundTheme.query.filter_by(slug='halloween').first()
             if hw:
