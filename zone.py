@@ -44,26 +44,109 @@ def _scaled(points, center, factor):
             for p in points]
 
 
-def shrink_polygon(points, factor=0.7, rng=None):
-    """-> (new_points, centre) with the new field inside `points`.
-    The new centre is moved a random distance from the old one (never so far that the new field sticks out)."""
+def shrink_polygon(points, factor=0.7, rng=None, forbidden=None):
+    """Retain the requested fraction of *playable* area, including irregular fields.
+
+    Work in local metres rather than lat/lon degrees. Never replace a concave field
+    with a tiny inscribed circle. First try the familiar moved/scaled outline, then
+    try an inward buffer or a one-sided trim. Keep forbidden strips/circles fixed.
+    If no safe contiguous outline meets the area target, keep the current field.
+    """
+    from shapely.geometry import Polygon, Point, LineString, box
+    from shapely.ops import unary_union
+    from shapely.affinity import scale, rotate
     rng = rng or random.Random()
     c0 = centroid(points)
-    if not point_in_polygon(c0[0], c0[1], points):
-        return _circle_inside(points, factor)
-    r = mean_radius_m(points)
-    kx = _kx(c0[0])
-    for max_off in (0.45, 0.3, 0.15, 0.0):             # try a wild centre first, then calmer ones
-        for _ in range(12 if max_off else 1):
-            ang = rng.uniform(0, 2 * math.pi)
-            off = rng.uniform(0, max_off * r)
-            center = (c0[0] + math.sin(ang) * off / M_LAT, c0[1] + math.cos(ang) * off / kx)
-            if not point_in_polygon(center[0], center[1], points):
-                continue
-            new = _scaled(points, center, factor)
-            if all(point_in_polygon(p['lat'], p['lng'], points) for p in new):
-                return new, {'lat': round(center[0], 7), 'lng': round(center[1], 7)}
-    return _circle_inside(points, factor)
+    kx = max(1e-6, _kx(c0[0]))
+    def xy(p):
+        return ((p['lng'] - c0[1]) * kx, (p['lat'] - c0[0]) * M_LAT)
+    def ll(pt):
+        return {'lat': round(c0[0] + pt[1] / M_LAT, 7), 'lng': round(c0[1] + pt[0] / kx, 7)}
+    old = Polygon([xy(p) for p in points])
+    if not old.is_valid or old.area < 1:
+        return points, {'lat': c0[0], 'lng': c0[1]}
+    obstacles = []
+    for f in forbidden or []:
+        try:
+            if f['type'] == 'circle':
+                obstacles.append(Point(xy(f)).buffer(float(f['radius']), quad_segs=12))
+            elif f['type'] == 'line':
+                obstacles.append(LineString([xy(p) for p in f['points']]).buffer(float(f['width']) / 2))
+        except (ValueError, KeyError, TypeError):
+            continue
+    blocked = unary_union(obstacles)
+    playable = old.difference(blocked)
+    if playable.area < 1:
+        c = old.representative_point()
+        return points, ll(c.coords[0])
+    target = playable.area * factor ** 2
+    # Stay a little inside the edge to account for rounding in the wire format.
+    inner = old.buffer(-0.15)
+    if inner.is_empty:
+        return points, ll(playable.representative_point().coords[0])
+    best = None
+    def consider(poly):
+        nonlocal best
+        if poly.geom_type != 'Polygon' or not poly.is_valid or poly.is_empty or poly.interiors:
+            return False
+        if not inner.covers(poly):
+            return False
+        safe = poly.difference(blocked)
+        ratio = safe.area / playable.area
+        if ratio < factor ** 2 - .015 or ratio > .995 or safe.is_empty:
+            return False
+        score = abs(safe.area - target) / playable.area
+        if best is None or score < best[0]:
+            best = (score, poly, safe)
+        return score <= .006
+    # Preserve the shape and move the centre in ordinary convex playfields.
+    radius = mean_radius_m(points)
+    for off_factor in (.25, .12, 0):
+        for _ in range(8 if off_factor else 1):
+            angle = rng.uniform(0, 2 * math.pi)
+            off = rng.uniform(0, off_factor * radius)
+            origin = (math.cos(angle)*off, math.sin(angle)*off)
+            candidate = scale(old, xfact=factor, yfact=factor, origin=origin)
+            if consider(candidate):
+                break
+        if best and best[0] <= .006:
+            break
+    def tune(builder, lo, hi):
+        # builder retains more geometry as parameter grows.
+        for _ in range(24):
+            mid = (lo + hi) / 2
+            poly = builder(mid)
+            area = poly.difference(blocked).area
+            consider(poly)
+            if area < target: lo = mid
+            else: hi = mid
+    if not best or best[0] > .006:
+        span = max(old.bounds[2]-old.bounds[0], old.bounds[3]-old.bounds[1])
+        # Inward offset becomes larger as x grows from -span to zero.
+        tune(lambda x: inner.buffer(x, join_style=2), -span, 0)
+        # One-sided trimming preserves a large connected part of L-shaped fields.
+        for ang in (0, 45, 90, 135, 180, 225, 270, 315):
+            turned = rotate(inner, ang, origin=(0, 0))
+            x0,y0,x1,y1 = turned.bounds
+            def clipped(x):
+                poly = rotate(turned.intersection(box(x0-1, y0-1, x, y1+1)), -ang, origin=(0,0))
+                # Numerically enforce containment.
+                return poly.intersection(inner)
+            tune(clipped, x0, x1)
+            if best and best[0] <= .006: break
+    if best is None or best[0] > .03:
+        c = playable.representative_point()
+        return points, ll(c.coords[0])
+    _, poly, safe = best
+    # An excluded railway may split the zone. Announce a point in the largest safe part, not on the tracks.
+    if safe.geom_type == 'MultiPolygon':
+        safe = max(safe.geoms, key=lambda g: g.area)
+    c = safe.representative_point()
+    result = [ll(p) for p in list(poly.exterior.coords)[:-1]]
+    # Rounding and slivers are never allowed to push the new boundary outside the old one.
+    if len(result) < 3 or not old.covers(Polygon([xy(p) for p in result])):
+        return points, ll(c.coords[0])
+    return result, ll(c.coords[0])
 
 
 def _edge_distance_m(lat, lng, points):
@@ -97,7 +180,76 @@ def _circle_inside(points, factor):
     return regular_polygon(best[0], best[1], radius, 20), {'lat': round(best[0], 7), 'lng': round(best[1], 7)}
 
 
-def step(state, elapsed, cfg, points, rng=None):
+def travel_seconds(points, target, forbidden, players, walk_kmh=4, safety_sec=60):
+    """Estimate a safe route inside the current playable geometry, in local metres.
+    Never assume a railway can be crossed. None means no known safe route.
+    A detour allowance accounts for paths not represented in the polygons.
+    """
+    from shapely.geometry import Polygon, Point, LineString
+    from shapely.ops import unary_union, nearest_points
+    import heapq
+    lat, lng = centroid(points)
+    kx = max(1e-6, _kx(lat))
+    def xy(p):
+        return ((p['lng']-lng)*kx, (p['lat']-lat)*M_LAT)
+    old = Polygon([xy(p) for p in points])
+    new = Polygon([xy(p) for p in target])
+    obstacles = []
+    for f in forbidden or []:
+        if f['type'] == 'circle':
+            obstacles.append(Point(xy(f)).buffer(float(f['radius'])+2))
+        elif f['type'] == 'line':
+            obstacles.append(LineString([xy(p) for p in f['points']]).buffer(float(f['width'])/2+2))
+    safe = old.difference(unary_union(obstacles))
+    components = [safe] if safe.geom_type == 'Polygon' else list(safe.geoms)
+    longest = 0
+    for player in players:
+        start = Point(xy(player))
+        # Player already outside: keep the current field if no safe way can be established.
+        component = next((g for g in components if g.geom_type == 'Polygon' and g.covers(start)), None)
+        if component is None:
+            return None
+        goal_area = component.intersection(new.buffer(-2))
+        if goal_area.is_empty:
+            return None
+        if goal_area.covers(start):
+            continue
+        goal = nearest_points(start, goal_area)[1]
+        if component.covers(LineString([start, goal])):
+            length = start.distance(goal)
+        else:
+            # Visibility graph of the accessible polygon, not an unrestricted straight line.
+            vertices = [start.coords[0], goal.coords[0]]
+            for ring in [component.exterior, *component.interiors]:
+                vertices.extend(list(ring.coords)[:-1])
+            if len(vertices) > 180:
+                return None
+            distances = {0: 0.0}
+            queue = [(0.0, 0)]
+            length = None
+            while queue:
+                dist, i = heapq.heappop(queue)
+                if dist != distances[i]:
+                    continue
+                if i == 1:
+                    length = dist
+                    break
+                for j, v in enumerate(vertices):
+                    if i == j:
+                        continue
+                    d = dist + math.dist(vertices[i], v)
+                    if d >= distances.get(j, float('inf')):
+                        continue
+                    if vertices[i] == v or component.covers(LineString([vertices[i], v])):
+                        distances[j] = d
+                        heapq.heappush(queue, (d, j))
+            if length is None:
+                return None
+        longest = max(longest, length)
+    return math.ceil(longest * 1.35 / (walk_kmh / 3.6) + safety_sec)
+
+
+def step(state, elapsed, cfg, points, rng=None, forbidden=None, players=None):
     """Advance the shrink schedule.
     state: {'phase': int, 'pending': None | {'phase', 'points', 'center', 'at'}}   (stored by the caller)
     cfg:   headstart_sec, first_sec, interval_sec, warning_sec, factor  (+ optional min_radius_m, duration_sec, final_hold_sec)
@@ -108,6 +260,9 @@ def step(state, elapsed, cfg, points, rng=None):
     events = []
     nxt = state['phase'] + 1
     t_shrink = cfg['headstart_sec'] + cfg['first_sec'] + (nxt - 1) * cfg['interval_sec']
+    dynamic = 'transition_min_sec' in cfg
+    if dynamic and state.get('last_shrink_at') is not None:
+        t_shrink = state['last_shrink_at'] + cfg['interval_sec']
     lead = cfg['warning_sec']
     if nxt == 1:
         lead = min(lead, cfg['first_sec'] // 2)       # the first announcement may not come before the headstart ends
@@ -115,10 +270,34 @@ def step(state, elapsed, cfg, points, rng=None):
     min_r = cfg.get('min_radius_m', MIN_RADIUS_M)
     hold = cfg.get('final_hold_sec', FINAL_HOLD_SEC)
 
+    previous_tick = state.get('last_tick')
+    if dynamic:
+        state['last_tick'] = elapsed
+        # A server/container outage must not silently consume the remaining warning.
+        # Reannounce the exact same candidate with a fresh safe walking allowance.
+        if pending and (previous_tick is None or elapsed - previous_tick > 25) and elapsed >= pending['at'] - 25:
+            walking = travel_seconds(points, pending['points'], forbidden, players or [],
+                                     cfg.get('walk_kmh', 4), cfg.get('safety_sec', 60))
+            if walking is None:
+                state['pending'] = None
+                state['retry_at'] = elapsed+30
+                events.append(('cancel', {'phase': pending['phase']}))
+                return state, events
+            deadline = max(elapsed + cfg['transition_min_sec'], elapsed + walking)
+            if cfg.get('duration_sec') and deadline > cfg['duration_sec']-hold:
+                state['pending'] = None
+                state['final'] = True
+                events.append(('final', {'phase':state['phase']}))
+                return state, events
+            pending = state['pending'] = {**pending,'at':deadline,'announced_at':elapsed,
+                                           'revision':int(pending.get('revision',0))+1,'push_thresholds':[]}
+            events.append(('warn', {'phase':pending['phase'],'points':pending['points'],'center':pending['center'],
+                                    'in_sec':int(deadline-elapsed),'revision':pending['revision']}))
+            return state,events
     if pending is None:
         if state.get('final'):
             return state, events
-        if elapsed >= t_shrink - lead:
+        if elapsed >= max(t_shrink - lead, state.get('retry_at', 0)):
             cur = mean_radius_m(points)
             too_late = bool(cfg.get('duration_sec')) and t_shrink > cfg['duration_sec'] - hold
             if cur <= min_r * 1.02 or too_late:
@@ -126,11 +305,35 @@ def step(state, elapsed, cfg, points, rng=None):
                 events.append(('final', {'phase': state['phase']}))
                 return state, events
             factor = max(cfg['factor'], min_r / cur)      # never below the minimum: the last step is smaller
-            new_pts, center = shrink_polygon(points, factor, rng)
-            pending = state['pending'] = {'phase': nxt, 'points': new_pts, 'center': center, 'at': t_shrink}
+            new_pts, center = shrink_polygon(points, factor, rng, forbidden=forbidden)
+            if new_pts == points or mean_radius_m(new_pts) < min_r * .95:
+                state['final'] = True
+                events.append(('final', {'phase': state['phase']}))
+                return state, events
+            if dynamic:
+                try:
+                    walking = travel_seconds(points, new_pts, forbidden, players or [],
+                                             cfg.get('walk_kmh', 4), cfg.get('safety_sec', 60))
+                except (ValueError, KeyError, TypeError):
+                    walking = None
+                if walking is None:
+                    # Do not make a player cross an excluded corridor. Retry later without shrinking.
+                    state['retry_at'] = elapsed + 30
+                    return state, events
+                t_shrink = max(t_shrink, elapsed + cfg['transition_min_sec'], elapsed + walking)
+                if cfg.get('duration_sec') and t_shrink > cfg['duration_sec'] - hold:
+                    state['final'] = True
+                    events.append(('final', {'phase': state['phase']}))
+                    return state, events
+            state.pop('retry_at', None)
+            pending = state['pending'] = {'phase': nxt, 'points': new_pts, 'center': center, 'at': t_shrink,
+                                           'announced_at': elapsed, 'revision':0}
             events.append(('warn', {'phase': nxt, 'in_sec': max(0, int(t_shrink - elapsed)), 'points': new_pts,
                                     'center': center}))
     if pending is not None and elapsed >= pending['at']:
+        state['last_shrink_at'] = elapsed
+        state['last_transition'] = {'phase': pending['phase'], 'announced_at': pending.get('announced_at', pending['at']-lead),
+                                    'at': elapsed, 'previous_points': points}
         state['phase'] = pending['phase']
         state['pending'] = None
         events.append(('shrink', {'phase': pending['phase'], 'points': pending['points'], 'center': pending['center']}))

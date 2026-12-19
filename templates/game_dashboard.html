@@ -2,6 +2,19 @@
 {% block title %}{{ game.name }}{% endblock %}
 {% block extra_head %}
 <style>
+.vx-item-art{width:26px;height:26px;object-fit:contain;vertical-align:middle}
+.vx-item-art.power-art{width:38px;height:38px}
+.vx-map-art{width:38px;height:38px;object-fit:contain;position:relative;left:-4px;top:-4px}
+.vx-end-art{width:100px;height:100px;object-fit:contain}
+html[data-skin="christmas"] #cdOverlay,html[data-skin="christmas"] #outScreen,html[data-skin="christmas"] #endScreen{
+  background-image:linear-gradient(180deg,rgba(3,14,12,.76),rgba(3,14,12,.87)),url('/static/img/vx-christmas-bg.webp')!important;background-size:cover!important;background-position:center!important}
+html[data-skin="christmas"] #lrBox{filter:drop-shadow(0 0 14px #c79b42)}
+@media(prefers-reduced-motion:reduce){.zone-edge,.zone-next,.radar,.lr-box{animation:none!important}}
+body.vx-low-power #map{filter:brightness(.58) saturate(.55)}
+body.vx-low-power *{animation:none!important;transition:none!important}
+body.vx-low-power #dangerPulse.on{animation:none!important;box-shadow:inset 0 0 32px #e43b3b!important;opacity:.65}
+@media (max-width:380px){ #vxControls{bottom:100px}#vxLife{font-size:12px;padding:5px 8px}}
+
 /* â”€â”€ Layout â”€â”€ */
 .gw{position:fixed;left:0;right:0;top:0;height:var(--app-h,100dvh);display:flex;flex-direction:column;background:#000}
 #map{flex:1;min-height:0;z-index:1;background:#1a1a24}
@@ -23,7 +36,10 @@
 @media(max-width:380px){ .t-timers .t-pill{font-size:18px;padding:4px 7px} }
 
 /* â”€â”€ Map overlays (absolute inside map-wrap) â”€â”€ */
-.map-wrap{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
+.map-wrap{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+#map.vx-tilt{transform:perspective(1200px) rotateX(12deg) scale(1.09);transform-origin:center center}
+#btnTilt{position:relative;width:44px;height:44px;font-size:12px;background:rgba(20,20,26,.94);color:#fff;border:1px solid var(--border)}
+#btnTilt[aria-pressed=true]{border-color:#fbbf24;color:#fbbf24}
 
 /* Headstart */
 #hsOverlay{position:absolute;inset:0;z-index:400;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px}
@@ -285,11 +301,11 @@ path.zone-cloud{}
 .ms-card .ms-p{font-weight:800;color:var(--warn);white-space:nowrap}
 #frozenAlert{position:absolute;inset:0;z-index:455;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px;pointer-events:none;background:rgba(14,116,144,.93)}
 #frozenAlert.show{display:flex}
-#itemBar{position:absolute;right:8px;top:215px;z-index:300;display:flex;flex-direction:column;gap:8px}
+#itemBar{position:absolute;left:72px;bottom:40px;z-index:300;display:flex;flex-direction:row;gap:7px}
 #itemBar .mab{position:relative;width:46px;height:46px;font-size:19px;background:#7c3aed;color:#fff}
 #itemBar .mab.medkit{background:#16a34a}
 #itemBar .mab-label{position:absolute;right:-3px;bottom:-3px;background:rgba(10,10,15,.9);border:1px solid var(--border);border-radius:8px;padding:1px 4px;font-size:9px;line-height:1;color:#fff;font-weight:800}
-#btnFit{bottom:112px;right:8px;width:44px;height:44px;font-size:17px;background:rgba(20,20,26,.9);color:#fff;border:1px solid var(--border)}
+#btnFit{position:relative;width:44px;height:44px;font-size:17px;background:rgba(20,20,26,.9);color:#fff;border:1px solid var(--border)}
 #btnCatch{bottom:38px;right:8px;background:var(--hunter);color:#fff;display:none}
 #btnCatch.wait{background:#444;color:#aaa}
 #btnCatch.grab{background:#0891b2;animation:gPulse 1s infinite}
@@ -351,6 +367,19 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
 
     <div id="dangerPulse"></div>
     <div id="topStack"></div>
+    <div id="vxLife" role="status" style="position:absolute;right:70px;top:8px;z-index:430;background:rgba(3,14,12,.94);border:1px solid #fff3;border-radius:12px;padding:7px 11px;font-size:13px;font-weight:700"><i class="fas fa-heart" style="color:#ff7373"></i> <span id="lifeCount">{{ lives }}/{{ max_lives }}</span></div>
+    <div id="vxControls" style="position:absolute;right:8px;bottom:110px;z-index:430;display:grid;gap:7px;justify-items:end">
+      {% if snowball_enabled and me.role == 'runner' %}
+      <button id="snowballBtn" onclick="throwSnowball()" class="btn btn-primary" style="min-height:48px" disabled>{% if page_skin=='christmas' %}<img class="vx-item-art" src="/static/img/vx-christmas-snowball.webp" alt="">{% else %}<i class="fas fa-snowflake"></i>{% endif %} <span id="snowballLabel">Kompas zoekt</span></button>
+      {% endif %}
+      <div style="display:flex;gap:6px"><button class="mab" id="btnFit" onclick="fitBoth()" title="Kaart resetten" aria-label="Kaart resetten"><i class="fas fa-crosshairs"></i></button>
+    <button class="mab" id="btnTilt" onclick="toggleMapTilt()" title="Satellietfoto kantelen (geen 3D-terrein)" aria-label="Satellietfoto kantelen" aria-pressed="false">2.5D</button></div>
+      <div style="display:flex;gap:6px;align-items:center"><button id="ambientBtn" class="btn btn-ghost btn-sm" onclick="toggleAmbient()" title="Alleen sfeer aan/uit; alarmen blijven aan" aria-label="Sfeergeluid aan of uit"><i class="fas fa-bell"></i> Sfeer aan</button>
+      <button id="batteryModeBtn" class="btn btn-ghost btn-sm" style="background:#071410;min-height:39px" onclick="toggleBatteryMode()"><i class="fas fa-moon"></i> Rustig</button>
+      </div><span id="wakeBadge" style="font-size:11px;background:#071410;border-radius:8px;padding:5px;color:#f8eab9">Schermstatus...</span>
+    </div>
+    <div id="gpsRecovery" role="alert" style="display:none;position:absolute;bottom:150px;left:10px;right:10px;z-index:490;background:#312315;color:#fff4d4;border:1px solid #d5a846;padding:12px;border-radius:12px;font-size:13px">GPS heeft aandacht nodig.</div>
+
     <div id="zoneBanner"></div>
     <div id="missionBar"></div>
     {% if me.role == 'runner' %}
@@ -364,7 +393,6 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
     <div id="itemBar"></div>
     {% if me.role == 'runner' %}<div id="trackBadge"><i class="fas fa-crosshairs"></i> Tracker op jou! Hunters zien je live nog <span id="trackLeft">90</span>s</div>{% endif %}
     {% if me.role == 'hunter' %}
-    <button class="mab" id="btnFit" onclick="fitBoth()" title="{{ 'Jij en de dichtstbijzijnde runner in beeld' if me.role=='hunter' else 'Kaart op jou centreren' }}"><i class="fas fa-expand"></i></button>
     <button class="mab" id="btnCatch" onclick="catchAction()" title="Vangen"><i class="fas fa-circle-notch" id="catchIcon"></i><span class="mab-label" id="catchLabel" style="display:none"></span></button>
     {% endif %}
     <div id="soundHint" onclick="VXSound.unlock()"><i class="fas fa-volume-high"></i> Tik ergens om het geluid aan te zetten</div>
@@ -432,7 +460,7 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
 
     {% if my_class %}
     <button class="mab wait" id="btnPowerMap" onclick="useClassPower()" title="Power: {{ my_class.power }}">
-      <i class="fas fa-bolt"></i>
+      {% if game_icons.get('class_' ~ my_class.id) %}<img class="vx-item-art power-art" src="{{game_icons.get('class_' ~ my_class.id)}}" alt="">{% else %}<i class="fas fa-bolt"></i>{% endif %}
       <span class="mab-label" id="powerMapLabel"></span>
     </button>
     {% endif %}
@@ -461,7 +489,7 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
   <button class="btn btn-primary btn-lg lr-ok" id="lrOk" style="display:none"><i class="fas fa-check"></i> Top!</button>
 </div>
 <div id="outScreen">
-  <div style="font-size:64px;margin-bottom:8px"><i class="fas fa-skull"></i></div>
+  <div style="font-size:64px;margin-bottom:8px">{% if page_skin=='christmas' %}<img class="vx-end-art" src="/static/img/vx-christmas-snowball.webp" alt="">{% else %}<i class="fas fa-skull"></i>{% endif %}</div>
   <div class="end-title">Je bent af</div>
   <div id="outWhy" style="margin:6px 0 18px;font-size:15px;opacity:.9"></div>
   <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
@@ -528,7 +556,7 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
   <div class="panel-head"><i class="fas fa-images" style="color:var(--accent)"></i> Foto Feed</div>
   <div class="panel-body">
     <div style="display:flex;gap:10px;padding:14px 14px 0">
-      <button class="btn btn-primary" style="flex:1" onclick="document.getElementById('photoCamIn').click()">
+      <button class="btn btn-primary" style="flex:1" onclick="openGrantedCamera()">
         <i class="fas fa-camera"></i> Foto Maken
       </button>
       <button class="btn btn-ghost" style="flex:1" onclick="document.getElementById('photoGalIn').click()">
@@ -663,6 +691,7 @@ let PLAYFIELD = {% if playfield %}{{ playfield|tojson }}{% else %}null{% endif %
 const MY_CLASS = {% if my_class %}{{ my_class|tojson }}{% else %}null{% endif %};
 const SOUND_THEME = {{ sound_theme|tojson }};
 const GAME_STATUS = '{{ game.status }}';
+const ZONE_ENABLED={{ shrinking_zone|default(false)|tojson }};
 // Theme is embedded in the page (no extra request, works with a bad connection).
 VXSound.init({theme: SOUND_THEME});
 let sawHeadstart = !{{ 'true' if game.is_headstart_over else 'false' }}, goPlayed = false, wasOutside = false, introHandled = false;
@@ -683,7 +712,7 @@ const VIBRATE = {
   location_reveal: [250, 100, 250], go: [300, 100, 300, 100, 600], emergency: [800, 200, 800, 200, 800],
   speed_warning: [200, 100, 200], pause: [150], resume: [150], badge: [80, 40, 80], player_left: [100],
   chat: [70, 40, 70], photo: [60, 30, 60], countdown_tick: [40], end: [500, 150, 500], end_win: [200, 80, 200, 80, 400], end_lose: [700, 200, 300],
-  ambient: [30],
+  ambient: [30], snowball_hit:[80,40,120], snowball_miss:[40], life_hit:[350,80,350], gps_lost:[250,100,250],
 };
 document.addEventListener('vx:play', e => {
   const pat = VIBRATE[e.detail];
@@ -693,7 +722,7 @@ document.addEventListener('vx:play', e => {
 document.addEventListener('vx:play', e => {
   const ev = e.detail, el = document.getElementById('dangerPulse');
   if (!el) return;
-  const cls = {hunter_near:'near', hunter_close:'close', zone_out:'zone', caught:'close', hazard:'close'}[ev];
+  const cls = {life_hit:'close', gps_lost:'zone', snowball_hit:'near', hunter_near:'near', hunter_close:'close', zone_out:'zone', caught:'close', hazard:'close'}[ev];
   if (!cls) return;
   el.className = ''; void el.offsetWidth; el.className = 'on ' + cls;
   clearTimeout(el._t); el._t = setTimeout(() => { el.className = ''; }, cls === 'close' ? 5200 : 3200);
@@ -731,7 +760,7 @@ let notifTimer = null;
 let endScreenShown = false;
 let nearestNextAt = 0, nearestLast = null;
 let offlineRemaining = 0;
-let hunterTargetUntil = 0, hunterTargetName = '';
+let hunterTargetUntil = 0, hunterTargetName = '', mapTargetId=null, mapTilted=false;
 let hunterTargetDuration = 0;
 let classCooldown = 0;
 let countdownTimer = null;
@@ -827,35 +856,116 @@ function syncDeadlinesFromState(d) {
 // browser, so we keep the screen awake for the duration of the game instead.
 // (True background GPS with the screen off isn't possible for a web app -
 // only a native app can do that - so this is the closest reliable fix.)
-let wakeLock = null, wakeLockToastShown = false;
-async function requestWakeLock() {
-  if (!('wakeLock' in navigator)) return;
-  try {
-    wakeLock = await navigator.wakeLock.request('screen');
-    if (!wakeLockToastShown) {
-      wakeLockToastShown = true;
-      showToast('Beeldscherm blijft aan zodat GPS blijft werken tijdens het spel', 'info', 6000);
-    }
-    wakeLock.addEventListener('release', () => { wakeLock = null; });
-  } catch (err) {
-    // Permission denied or unsupported in this context - nothing we can do
+let tracker=null,lastServerGps=0,lastSentGps=0,gpsSending=false,gpsInFlight=null,gpsLatest=null,gpsBadSince=0,gpsWarnAt=0,pollBusy=false,shotUntil=0,shotBusy=false,batteryMode=false;
+let currentLives={{ lives|tojson }}, currentMaxLives={{ max_lives|tojson }};
+function updateLives(left,max){
+  if(Number.isFinite(left)&&Number.isFinite(max)){
+    currentLives=left;currentMaxLives=max;document.getElementById('lifeCount').textContent=left+'/'+max;
   }
 }
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') return;
-  requestWakeLock();
-  restartTracking();
-});
-// Back on the screen (screen lock, other app, back/forward): GPS watcher, live connection and state again.
-function restartTracking() {
-  if (navigator.geolocation && typeof onGPS === 'function') {
-    try { if (gpsWatcher !== null) navigator.geolocation.clearWatch(gpsWatcher); } catch (e) {}
-    gpsWatcher = navigator.geolocation.watchPosition(onGPS, onGPSErr, {enableHighAccuracy: true, timeout: 20000, maximumAge: 2000});
-    navigator.geolocation.getCurrentPosition(onGPS, () => {}, {enableHighAccuracy: true, timeout: 15000, maximumAge: 0});
-  }
-  if (typeof connectWS === 'function') connectWS();
-  if (typeof pollState === 'function') setTimeout(pollState, 300);
+function updateAmbientButton(){
+  const b=document.getElementById('ambientBtn');if(!b)return;
+  b.innerHTML='<i class="fas fa-bell'+(VXSound.isAmbientMuted()?'-slash':'')+'"></i> Sfeer '+(VXSound.isAmbientMuted()?'uit':'aan');
+  b.setAttribute('aria-pressed',String(!VXSound.isAmbientMuted()));
 }
+function toggleAmbient(){
+  VXSound.setAmbientMuted(!VXSound.isAmbientMuted());updateAmbientButton();
+  if(!batteryMode&&!VXSound.isAmbientMuted()&&GAME_STATUS==='active'&&!endScreenShown&&!outShown)VXSound.startAmbient();
+}
+document.addEventListener('vx:ambient-mute',updateAmbientButton);
+updateAmbientButton();
+function toggleBatteryMode(){
+  batteryMode=!batteryMode;document.body.classList.toggle('vx-low-power',batteryMode);
+  if(batteryMode)VXSound.stopAmbient();else if(GAME_STATUS==='active'&&!endScreenShown&&!outShown)VXSound.startAmbient();
+  document.getElementById('batteryModeBtn').innerHTML='<i class="fas fa-moon"></i> '+(batteryMode?'Normaal':'Rustig');
+}
+function gpsStatus(kind,detail){
+  const badge=document.getElementById('gpsBadge'), notice=document.getElementById('gpsRecovery');
+  if(kind==='active'){if(lastServerGps&&Date.now()-lastServerGps<20000){notice.style.display='none';gpsBadSince=0;}return;}
+  if(!gpsBadSince)gpsBadSince=Date.now();
+  badge.textContent=kind==='permission'?'GPS-toegang ontbreekt':'GPS zoekt...';
+  notice.textContent=kind==='permission'?'Locatie staat niet permanent op Toestaan. Pas dit aan in de browserinstellingen en keer terug. Er wordt hier geen toestemmingsvraag geopend.':'GPS onderbroken. Houd VenTrax zichtbaar en wacht op herstel.';
+  notice.style.display='';
+  if(Date.now()-gpsWarnAt>45000){gpsWarnAt=Date.now();VXSound.play('gps_lost');}
+}
+function startGPS(){
+  if(GAME_STATUS==='finished'||endScreenShown||outShown)return;
+  if(!tracker)tracker=VXTracking.createTracker({onFix:onGPS,onStatus:gpsStatus,onWake:state=>{
+    const el=document.getElementById('wakeBadge');
+    el.textContent=state==='active'?'Scherm blijft aan':state==='unsupported'?'Scherm zelf aanhouden':'Schermvergrendeling mogelijk';
+  }});
+  tracker.start();
+}
+function stopTracking(){tracker?.stop();gpsLatest=null;}
+function gpsPayload(pos){
+  const c=pos.coords;
+  return {lat:c.latitude,lon:c.longitude,accuracy:c.accuracy,speed:c.speed??null,fix_at:pos.timestamp,
+          visible:document.visibilityState==='visible'};
+}
+function reportPresence(visible){
+  try{navigator.sendBeacon('/api/game/'+CODE+'/presence',new Blob([JSON.stringify({visible})],{type:'application/json'}));}catch(e){}
+}
+function flushBeforeHide(){
+  reportPresence(false);
+  if(endScreenShown||outShown||GAME_STATUS==='finished')return;
+  const pos=gpsLatest||tracker?.lastFix();
+  if(pos&&Date.now()-pos.timestamp<=25000&&pos.timestamp>lastServerGps){
+    try{navigator.sendBeacon('/api/game/'+CODE+'/location',new Blob([JSON.stringify(gpsPayload(pos))],{type:'application/json'}));}catch(e){}
+  }
+}
+async function gpsForAction(){
+  if(endScreenShown||outShown)return false;
+  const recent=tracker?.lastFix();
+  const pos=recent&&Date.now()-recent.timestamp<2500 ? recent : await tracker?.refresh();
+  if(gpsInFlight)await gpsInFlight;
+  const fix=pos||tracker?.lastFix();
+  if(fix&&Date.now()-fix.timestamp<=18000&&fix.timestamp>lastServerGps)await onGPS(fix,true);
+  if(endScreenShown||outShown)return false;
+  const ok=lastServerGps&&Date.now()-lastServerGps<=20000;
+  if(!ok){gpsStatus('stale');showToast('Wacht op een actuele GPS-positie en probeer opnieuw.','warn',4500);}
+  return !!ok;
+}
+function restartTracking(){
+  if(endScreenShown||outShown)return;
+  reportPresence(true);lastSentGps=0;gpsLatest=null;startGPS();tracker?.resume();connectWS();pollState();
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){zoneOutSoundAt=0;restartTracking();}else flushBeforeHide();});
+window.addEventListener('pageshow',restartTracking);
+window.addEventListener('online',restartTracking);
+window.addEventListener('pagehide',()=>{flushBeforeHide();stopTracking();});
+window.addEventListener('focus',restartTracking);
+setInterval(()=>{
+  if(endScreenShown||outShown||GAME_STATUS==='finished')return;
+  if(gpsLatest&&!gpsSending&&Date.now()-lastSentGps>=3000&&Date.now()-gpsLatest.timestamp<=25000)onGPS(gpsLatest);
+  if(lastServerGps&&Date.now()-lastServerGps>30000){gpsStatus('stale');}
+  updateSnowballBtn();
+},1000);
+function updateSnowballBtn(){
+  const b=document.getElementById('snowballBtn');if(!b)return;
+  const pending=Math.max(0,Math.ceil((shotUntil-Date.now())/1000)), h=VXTracking.compassHeading();
+  const gpsOk=lastServerGps&&Date.now()-lastServerGps<20000;
+  b.disabled=shotBusy||pending>0||h===null||!gpsOk||!headstartOver||isOffline||isPaused||outShown||endScreenShown;
+  document.getElementById('snowballLabel').textContent=pending?pending+'s':h===null?'Kompas niet actief':!gpsOk?'GPS zoekt':!headstartOver?'Wacht op start':'Richt & gooi';
+}
+async function throwSnowball(){
+  const h=VXTracking.compassHeading(),b=document.getElementById('snowballBtn');
+  if(h===null||!b||b.disabled)return;
+  shotBusy=true;updateSnowballBtn();
+  try{
+    if(!await gpsForAction())return;
+    const freshHeading=VXTracking.compassHeading();if(freshHeading===null){showToast('Richt opnieuw. Kompas zoekt.','warn');return;}
+    const r=await fetch('/api/game/'+CODE+'/snowball',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({heading:freshHeading})});
+    const d=await r.json();if(d.cooldown)shotUntil=Date.now()+d.cooldown*1000;
+    showToast(d.error||d.message,d.hit?'success':d.error?'warn':'info',5000);
+    if(d.success)VXSound.play(d.hit?'snowball_hit':'snowball_miss');
+    pollState();
+  }catch(e){showToast('Verbinding weg. Probeer straks opnieuw.','warn');}
+  finally{shotBusy=false;updateSnowballBtn();}
+}
+if(navigator.getBattery)navigator.getBattery().then(b=>{
+  const warn=()=>{if(b.level<.2&&!b.charging)showToast('Batterij bijna leeg. Sluit een powerbank aan of zet rustige modus aan.','warn',6000);};
+  b.addEventListener('levelchange',warn);warn();
+}).catch(()=>{});
 // Turning the phone (or the iOS bars appearing/disappearing) changes the screen size: size the game to what is really visible,
 // make the map redraw, and fit the hunter's view again.
 let sizeTimer = null;
@@ -890,6 +1000,10 @@ window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); }
 
 // â”€â”€ Map init â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 function initMap() {
+  if(typeof L==='undefined'){
+    document.getElementById('map').innerHTML='<div style="padding:80px 20px;text-align:center;color:#fff">Satellietkaart tijdelijk niet beschikbaar. GPS en zonewaarschuwingen blijven actief.</div>';
+    startGPS();return;
+  }
   map = L.map('map', {zoomControl: false, attributionControl: false}).setView([52.15, 5.38], 15);
   L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 19}).addTo(map);
   L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {maxZoom: 19, opacity: 0.6}).addTo(map);
@@ -903,7 +1017,10 @@ function initMap() {
     if (e.originalEvent) { mapManuallyMoved = true; lastUserMoveAt = Date.now(); }
   });
   // Long-press to re-center
-  map.on('contextmenu', () => { mapManuallyMoved = false; showToast('Kaart wordt opnieuw ingezoomd', 'info', 2000); });
+  map.on('contextmenu', fitBoth);
+  map.getContainer().addEventListener('pointerdown', () => {if(mapTilted)setMapTilt(false);}, {capture:true});
+  map.getContainer().addEventListener('touchstart',e=>{if(e.touches.length>1){setMapTilt(false);mapManuallyMoved=true;}},{capture:true,passive:true});
+  map.getContainer().addEventListener('wheel', () => {if(mapTilted)setMapTilt(false);mapManuallyMoved=true;}, {capture:true,passive:true});
   startGPS();
 }
 
@@ -965,11 +1082,13 @@ function cloudFilter(layer,id){
   }catch(e){}
 }
 function drawPlayfieldOnMap(){
-  if(!PLAYFIELD || !PLAYFIELD.points || PLAYFIELD.points.length < 3 || typeof L === 'undefined') return;
+  if(!map || !PLAYFIELD || !PLAYFIELD.points || PLAYFIELD.points.length < 3 || typeof L === 'undefined') return;
   clearPf(pfDrawn); forbiddenLines.length=0;
   const add=l=>{ l.addTo(map); pfDrawn.push(l); return l; };
-  const pts=roundPts(PLAYFIELD.points.map(p=>[p.lat,p.lng]));      // rounded corners, not pointy
+  const boundary=PLAYFIELD.points.map(p=>[p.lat,p.lng]);
+  const pts=ZONE_ENABLED?boundary:roundPts(boundary);      // rounded corners, not pointy
   const st=playfieldStyle(PLAYFIELD.color);
+  if (ZONE_ENABLED || zonePending) {st.stroke='#22c55e';st.fill='#166534';}
   const inner=add(L.polygon(pts,{color:st.stroke,fillColor:st.fill,fillOpacity:.06,weight:3,opacity:.85,dashArray:'2 9',lineCap:'round',className:'zone-edge'}));
   const world=[[[-90,-360],[-90,360],[90,360],[90,-360]]];
   // soft glowing front line + see-through toxic cloud (you can still read the map to walk back)
@@ -1010,10 +1129,10 @@ function distM(lat1,lon1,lat2,lon2){
   const a=Math.sin(dp/2)**2+Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2; return 2*R*Math.asin(Math.sqrt(a));
 }
 function showZonePreview(info, inSec){
-  zonePending={points:info.points,center:info.center,at:Date.now()+inSec*1000,phase:info.phase};
+  zonePending={points:info.points,center:info.center,at:Date.now()+inSec*1000,phase:info.phase,revision:info.revision||0};
   if(typeof L==='undefined'||!map) return;
   clearPf(zonePreview);
-  zonePreview.push(L.polygon(info.points.map(p=>[p.lat,p.lng]),{color:'#ffffff',weight:3,fillOpacity:0,dashArray:'3 8',interactive:false,className:'zone-next'}).addTo(map));
+  zonePreview.push(L.polygon(info.points.map(p=>[p.lat,p.lng]),{color:'#fb923c',weight:4,fillColor:'#fb923c',fillOpacity:.08,dashArray:'6 8',interactive:false,className:'zone-next'}).addTo(map));
   zonePreview.push(L.marker([info.center.lat,info.center.lng],{interactive:false,icon:L.divIcon({className:'',iconSize:[30,30],iconAnchor:[15,15],
     html:'<div class="zone-center"><i class="fas fa-bullseye"></i></div>'})}).addTo(map));
 }
@@ -1021,14 +1140,17 @@ function updateZoneBanner(){
   const el=document.getElementById('zoneBanner'); if(!el) return;
   if(!zonePending){ el.classList.remove('show'); return; }
   const left=Math.max(0,Math.ceil((zonePending.at-Date.now())/1000));
-  let where='';
-  if(lastLat!==null){
-    const d=distM(lastLat,lastLon,zonePending.center.lat,zonePending.center.lng);
-    where=` · nieuw centrum ${fmtDist(d)} naar het ${bearingText(lastLat,lastLon,zonePending.center.lat,zonePending.center.lng)}`;
+  let where='Groen = nu veilig · oranje = straks veilig';
+  const thresholds=[120,60,30];
+  if(document.visibilityState==='visible' && left>0){
+    const due=thresholds.filter(t=>left<=t&&!zoneCountdownSpoken.has(t));
+    if(due.length){due.forEach(t=>zoneCountdownSpoken.add(t)); const t=Math.min(...due);
+      VXSound.play('zone_shrink'); speakZone(t===120?'Nog twee minuten tot de nieuwe zone.':t===60?'Nog een minuut tot de nieuwe zone.':'Nog dertig seconden tot de nieuwe zone.');
+    }
   }
-  el.innerHTML=`<div><i class="fas fa-triangle-exclamation"></i> Zone krimpt over</div><div class="zb-t">${fmtMM(left)}</div>${where?`<div class="zb-s">${where.replace(/^ · /,'')}</div>`:''}`;
+  el.innerHTML=`<div>Nieuwe zone over</div><div class="zb-t">${left?fmtMM(left):'Even synchroniseren'}</div><div class="zb-s">${where}. Blijf uit rode gebieden.</div>`;
   el.classList.add('show');
-  if(left<=0 && Date.now()-zonePending.at>8000){ zonePending=null; clearPf(zonePreview); el.classList.remove('show'); }
+  if(left<=0 && Date.now()-zonePending.at>2000) pollState();
 }
 setInterval(updateZoneBanner,1000);
 let pfZoneLayers = null, glideTimer = null;
@@ -1063,23 +1185,34 @@ function glideZone(oldPts, newPts, done) {
 function applyZone(points, inSec, info){
   const old = PLAYFIELD && PLAYFIELD.points && PLAYFIELD.points.length >= 3 ? PLAYFIELD.points.map(p => [p.lat, p.lng]) : null;
   PLAYFIELD=Object.assign({color:'storm',forbidden:[]},PLAYFIELD||{},{points});
-  if (old && pfZoneLayers) glideZone(old, points.map(p => [p.lat, p.lng]), drawPlayfieldOnMap);   // the line slides to the new zone
+  if (!ZONE_ENABLED && old && pfZoneLayers) glideZone(old, points.map(p => [p.lat, p.lng]), drawPlayfieldOnMap);   // the line slides to the new zone
   else drawPlayfieldOnMap();
 }
 // The same zone news can come from the live connection or from the 10-second check: announce it once.
-let zonePhaseSeen = null, zoneWarnSeen = null, zoneFinalSeen = false;
+let zonePhaseSeen = null, zoneWarnSeen = null, zoneWarnRevision=0, zoneFinalSeen = false, zoneCountdownSpoken=new Set();
+const zoneSeenKey='vx-zone-phase-'+CODE+'-'+MY_ID;
+function rememberZonePhase(phase){try{sessionStorage.setItem(zoneSeenKey,String(phase));}catch(e){}}
+function speakZone(message){
+  if(VXSound.isMuted()||document.visibilityState!=='visible'||!window.speechSynthesis||!window.SpeechSynthesisUtterance)return;
+  try { const speech=new SpeechSynthesisUtterance(message); speech.lang='nl-NL'; speech.rate=1.04;
+    const voice=speechSynthesis.getVoices().find(v=>v.lang.toLowerCase().startsWith('nl')); if(voice)speech.voice=voice;
+    speechSynthesis.cancel(); speechSynthesis.speak(speech);
+  } catch(e){}
+}
 function announceZoneWarning(info, inSec){
-  zoneWarnSeen = info.phase;
+  zoneWarnSeen = info.phase; zoneWarnRevision=info.revision||0; zoneCountdownSpoken=new Set([120,60,30].filter(t=>t>=inSec));
+  speakZone('De zone wordt kleiner. Loop naar de oranje zone via een veilige route.');
   showZonePreview(info, inSec); updateZoneBanner();
   VXSound.play('zone_shrink');
   showToast(`De zone wordt over ${fmtMM(inSec)} kleiner. Loop naar het nieuwe centrum!`, 'warn', 9000);
   showNotif('<i class="fas fa-bullseye"></i> De zone wordt kleiner! Kijk op de kaart voor het nieuwe centrum.', 9000);
 }
 function announceZoneShrunk(phase, points){
-  zonePhaseSeen = Math.max(zonePhaseSeen || 0, phase || 0);
+  zonePhaseSeen = Math.max(zonePhaseSeen || 0, phase || 0);rememberZonePhase(zonePhaseSeen);
   zonePending=null; clearPf(zonePreview); updateZoneBanner();
   if (points) applyZone(points);
   VXSound.play('zone_shrink');
+  speakZone('De nieuwe zone is nu actief. Blijf binnen de groene grens.');
   showToast('De zone is kleiner geworden! Blijf binnen de lijn.', 'error', 8000);
   showNotif('<i class="fas fa-circle-dot"></i> De zone is nu kleiner!', 7000);
 }
@@ -1088,13 +1221,17 @@ function zoneFromState(d){
   if (!d.zone) return;
   const phase = d.zone.phase || 0, pend = d.zone.pending, inSec = Math.max(0, d.zone.next_in || 0);
   if (zonePhaseSeen === null) {                         // first check after (re)loading: show it, no alarm
+    let previous=0;try{previous=Number(sessionStorage.getItem(zoneSeenKey)||0);}catch(e){}
     zonePhaseSeen = phase; zoneWarnSeen = pend ? pend.phase : phase; zoneFinalSeen = !!d.zone.final;
-    if (pend) showZonePreview(pend, inSec);
+    if(phase>previous)announceZoneShrunk(phase,null);else rememberZonePhase(phase);
+    if (pend) announceZoneWarning(pend, inSec);
     return;
   }
   if (phase > zonePhaseSeen) announceZoneShrunk(phase, null);
-  if (pend && pend.phase !== zoneWarnSeen && pend.phase > zonePhaseSeen) announceZoneWarning(pend, inSec);
+  if (pend && (pend.phase !== zoneWarnSeen || (pend.revision||0)!==zoneWarnRevision) && pend.phase > zonePhaseSeen) announceZoneWarning(pend, inSec);
   else if (pend && !zonePending) showZonePreview(pend, inSec);
+  else if (pend && zonePending) zonePending.at=Date.now()+inSec*1000;
+  else if (!pend && zonePending) {zonePending=null;zoneWarnSeen=null;clearPf(zonePreview);updateZoneBanner();}
   if (d.zone.final && !zoneFinalSeen) { zoneFinalSeen = true; VXSound.play('zone_shrink'); showToast('Dit is de laatste zone. Hij wordt niet kleiner.', 'info', 7000); }
 }
 
@@ -1125,7 +1262,10 @@ function showLootReveal(rewards) {
     if (r.rare) { VXSound.play('badge'); confettiBurst(el); if (navigator.vibrate) navigator.vibrate([60, 40, 60, 40, 160]); }
     setTimeout(() => reveal(i + 1), 900);
   };
-  setTimeout(() => { document.getElementById('lrBox').style.display = 'none'; reveal(0); }, 650);
+  setTimeout(() => { const box=document.getElementById('lrBox');
+    if(GAME_ICONS.gift_open){box.innerHTML=`<img src="${GAME_ICONS.gift_open}" alt="Open kerstcadeau">`;setTimeout(()=>{box.style.display='none';reveal(0);},350);}
+    else {box.style.display='none';reveal(0);}
+  }, 650);
   document.getElementById('lrBox').style.display = '';
   lootTimer = setTimeout(closeLootReveal, 9000 + rewards.length * 1500);
 }
@@ -1166,11 +1306,12 @@ function mkLootboxIcon(team) {
   const col = team === 'hunter' ? '#3b82f6' : team === 'runner' ? '#10b981' : '#f59e0b';
   return L.divIcon({
     className: '', iconSize: [30, 30], iconAnchor: [15, 15],
-    html: `<div style="width:30px;height:30px;border-radius:8px;background:${col};border:2px solid #fff;box-shadow:0 0 14px ${col}99;display:flex;align-items:center;justify-content:center;color:#fff;font-size:15px"><i class="fas fa-box-open"></i></div>`
+    html: GAME_ICONS.loot_box ? `<img class="vx-map-art" src="${GAME_ICONS.loot_box}" style="filter:drop-shadow(0 0 4px ${col})" alt="Lootbox">` : `<div style="width:30px;height:30px;border-radius:8px;background:${col};border:2px solid #fff;box-shadow:0 0 14px ${col}99;display:flex;align-items:center;justify-content:center;color:#fff;font-size:15px"><i class="fas fa-box-open"></i></div>`
   });
 }
 
 function updateLootboxes(boxes) {
+  if(!map||typeof L==='undefined')return;
   const seen = new Set();
   boxes.forEach(b => {
     if (!b.lat || !b.lng) return;
@@ -1193,7 +1334,8 @@ function updateLootboxes(boxes) {
   });
 }
 
-function claimLootbox(id) {
+async function claimLootbox(id) {
+  if(!await gpsForAction())return;
   fetch('/api/game/' + CODE + '/lootbox/' + id + '/claim', {method:'POST'})
     .then(r => r.json()).then(d => {
       if (d.error) { showToast(d.error, 'error'); return; }
@@ -1218,7 +1360,7 @@ function updateMissions(list) {
     seen.add(String(m.id));
     if (!missionMarkers[m.id] && typeof L !== 'undefined' && map) {
       const circle = L.circle([m.lat, m.lng], {radius: m.radius, color: '#a78bfa', fillColor: '#7c3aed', fillOpacity: .22, weight: 2, dashArray: '6 5', interactive: false}).addTo(map);
-      const pin = L.marker([m.lat, m.lng], {interactive: false, icon: L.divIcon({className: '', iconSize: [34, 34], iconAnchor: [17, 17], html: '<div class="mission-pin"><i class="fas fa-flag"></i></div>'})}).addTo(map);
+      const pin = L.marker([m.lat, m.lng], {interactive: false, icon: L.divIcon({className: '', iconSize: [34, 34], iconAnchor: [17, 17], html: GAME_ICONS.mission ? `<img class="vx-map-art" src="${GAME_ICONS.mission}" alt="Missie">` : '<div class="mission-pin"><i class="fas fa-flag"></i></div>'})}).addTo(map);
       missionMarkers[m.id] = [circle, pin];
     }
   });
@@ -1309,10 +1451,11 @@ function closeMissionSheet() {
   document.getElementById('missionSheet').classList.remove('open');
   if (missionOffer) dismissedOffer = missionOffer.point;
 }
-function chooseMission(tier) {
+async function chooseMission(tier) {
   if (!missionOffer) return;
   const point = missionOffer.point;
   document.getElementById('missionSheet').classList.remove('open');
+  if(!await gpsForAction())return;
   fetch('/api/game/' + CODE + '/mission/choose', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({point, tier})})
     .then(r => r.json()).then(d => {
       if (d.error) { showToast(d.error, 'error'); return; }
@@ -1339,11 +1482,12 @@ function renderItems(list) {
   const key = JSON.stringify(myItems);
   if (bar.dataset.key === key) return;
   bar.dataset.key = key;
-  bar.innerHTML = myItems.map(it => `<button class="mab ${it.id}" title="${escHtml(it.name)}: ${escHtml(it.desc)}" onclick="useItem('${it.id}')"><i class="fas ${it.icon}"></i><span class="mab-label">${it.count > 1 ? it.count + 'x' : escHtml(it.name)}</span></button>`).join('');
+  bar.innerHTML = myItems.map(it => `<button class="mab ${it.id}" title="${escHtml(it.name)}: ${escHtml(it.desc)}" onclick="useItem('${it.id}')">${GAME_ICONS['loot_'+it.id] ? `<img class="vx-item-art power-art" src="${GAME_ICONS['loot_'+it.id]}" alt="">` : `<i class="fas ${it.icon}"></i>`}<span class="mab-label">${it.count > 1 ? it.count + 'x' : escHtml(it.name)}</span></button>`).join('');
 }
-function useItem(id) {
+async function useItem(id) {
   const it = myItems.find(x => x.id === id); if (!it) return;
   if (!confirm(`${it.name} gebruiken?\n${it.desc}`)) return;
+  if(!await gpsForAction())return;
   fetch('/api/game/' + CODE + '/item', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({item: id})})
     .then(r => r.json()).then(d => {
       if (d.error) { showToast(d.error, 'warn', 6000); return; }
@@ -1363,7 +1507,7 @@ function renderShelters(list) {
     if (shelterLayers[s.id]) return;
     shelterLayers[s.id] = [
       L.circle([s.lat, s.lng], {radius: s.radius, color: '#14b8a6', fillColor: '#0f766e', fillOpacity: .25, weight: 2, interactive: false}).addTo(map),
-      L.marker([s.lat, s.lng], {icon: L.divIcon({className: '', iconSize: [30, 30], iconAnchor: [15, 15], html: '<div class="shelter-pin"><i class="fas fa-house-chimney"></i></div>'})})
+      L.marker([s.lat, s.lng], {icon: L.divIcon({className: '', iconSize: [30, 30], iconAnchor: [15, 15], html: GAME_ICONS.shelter ? `<img class="vx-map-art" src="${GAME_ICONS.shelter}" alt="Schuilkelder">` : '<div class="shelter-pin"><i class="fas fa-house-chimney"></i></div>'})})
         .addTo(map).bindTooltip('Schuilkelder: hier komt je locatie 90 seconden later bij de hunters', {direction: 'top'})
     ];
   });
@@ -1438,13 +1582,14 @@ function updateCatchButton() {
   b.title = gameCatchMode === 'lasso' ? 'Lasso gooien naar de dichtste runner (binnen 20 m)' : 'Bevries de dichtste runner (binnen 25 m)';
 }
 setInterval(updateCatchButton, 1000);
-function catchAction() {
+async function catchAction() {
   if (gameCatchMode === 'tag') return;
   // freezegun: the server grabs a frozen runner within 8 m, otherwise it freezes the nearest runner
   const action = gameCatchMode;
   const mayGrab = gameCatchMode === 'freeze' && anyFrozen;
   if (progressPct < CATCH_MIN_PROGRESS_PCT) { showToast(`Vangen kan vanaf ${CATCH_MIN_PROGRESS_PCT}% van de speeltijd`, 'warn'); return; }
   if (!mayGrab && catchCooldownUntil > Date.now()) { showToast('Nog even laden...', 'warn'); return; }
+  if(!await gpsForAction())return;
   fetch('/api/game/' + CODE + '/catch_action', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action})})
     .then(r => r.json()).then(d => {
       if (d.cooldown) catchCooldownUntil = Date.now() + d.cooldown * 1000;
@@ -1457,38 +1602,18 @@ function catchAction() {
     }).catch(() => showToast('Vangen mislukt', 'error'));
 }
 
-function startGPS() {
-  if (!navigator.geolocation) { document.getElementById('gpsBadge').textContent = 'GPS niet ondersteund'; return; }
-  requestWakeLock();
-  gpsWatcher = navigator.geolocation.watchPosition(onGPS, onGPSErr, {
-    enableHighAccuracy: true, timeout: 20000, maximumAge: 2000
-  });
-  setInterval(() => {
-    if (!navigator.geolocation) return;
-    const quiet = Date.now() - lastGpsAt;
-    if (quiet < 9000) return;
-    // One quick fix with the GPS chip, and if that does not answer a rough fix from the network.
-    navigator.geolocation.getCurrentPosition(onGPS, () => {
-      navigator.geolocation.getCurrentPosition(onGPS, () => {}, {enableHighAccuracy: false, timeout: 8000, maximumAge: 60000});
-    }, {enableHighAccuracy: true, timeout: 8000, maximumAge: 0});
-    if (quiet > 20000 && Date.now() - lastGpsRestart > 20000) { lastGpsRestart = Date.now(); restartGpsWatch(); }   // the watcher itself may have died
-    if (quiet > 45000) document.getElementById('gpsBadge').innerHTML = '<i class="fas fa-triangle-exclamation" style="color:var(--danger)"></i> GPS zoekt...';
-  }, 6000);
-}
-let lastGpsRestart = 0;
-function restartGpsWatch() {
-  if (!navigator.geolocation) return;
-  try { if (gpsWatcher !== null) navigator.geolocation.clearWatch(gpsWatcher); } catch (e) {}
-  gpsWatcher = navigator.geolocation.watchPosition(onGPS, onGPSErr, {enableHighAccuracy: true, timeout: 20000, maximumAge: 2000});
-}
-window.addEventListener('online', () => { restartGpsWatch(); if (typeof pollState === 'function') pollState(); });
-
-function onGPS(pos) {
+function onGPS(pos,force=false) {
+  if(endScreenShown||outShown||GAME_STATUS==='finished'||Date.now()-pos.timestamp>25000)return;
+  if(pos.timestamp<=lastServerGps){if(gpsLatest?.timestamp<=lastServerGps)gpsLatest=null;return;}
+  if(!gpsLatest||gpsLatest.timestamp<=pos.timestamp)gpsLatest=pos;
+  if(gpsSending||(!force&&Date.now()-lastSentGps<3000))return gpsInFlight;
+  gpsSending=true;lastSentGps=Date.now();gpsLatest=null;
   const {latitude: lat, longitude: lon, accuracy: acc, speed} = pos.coords;
   lastGpsAt = Date.now();
   lastLat = lat; lastLon = lon;
   document.getElementById('gpsBadge').innerHTML = `<i class="fas fa-satellite-dish" style="color:var(--runner)"></i> +/-${Math.round(acc)}m`;
 
+  try { if(map&&typeof L!=='undefined'){
   const col = MY_ROLE === 'hunter' ? '#3b82f6' : '#10b981';
   if (!myMarker) {
     myMarker = L.marker([lat,lon], {icon: mkRoleIcon(MY_ROLE, 'Jij', true, null)}).addTo(map);
@@ -1505,18 +1630,19 @@ function onGPS(pos) {
       fitMeAndNearest(false);
     } else if (!mapManuallyMoved) {
       map.setView([lat,lon], map.getZoom(), {animate: true});
-    } else if (!map.getBounds().contains([lat,lon]) && Date.now() - lastUserMoveAt > 30000) {
-      mapManuallyMoved = false;
-      map.setView([lat,lon], Math.max(map.getZoom(), 16), {animate: true});
     }
   }
 
+  }}catch(e){console.warn('Kaartweergave tijdelijk onderbroken',e);}
+
   // Check speed for warning/sound. Accuracy is included to filter GPS drift.
   checkSpeed(speed, acc);
-  fetch('/api/game/' + CODE + '/location', {
+  checkLocalZone(lat,lon,acc);
+  gpsInFlight=fetch('/api/game/' + CODE + '/location', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({lat, lon, accuracy: acc, speed: speed || null})
+    body: JSON.stringify(gpsPayload(pos)), keepalive:true, signal:AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined
   }).then(r => r.json()).then(d => {
+    if(d.success){lastServerGps=Math.max(lastServerGps,pos.timestamp);document.getElementById('gpsRecovery').style.display='none';gpsBadSince=0;}
     if (d.eliminated && d.status !== 'finished') showOutScreen(d.zone_pressure && d.zone_pressure.pct >= 100 ? (d.zone_pressure.forbidden ? 'Je stond te lang in een verboden gebied.' : 'Je was te lang buiten het speelveld.') : 'Je bent gepakt.');
     if (d.status === 'finished') { showEndScreen(d); return; }
     if (d.points !== undefined) {
@@ -1533,15 +1659,9 @@ function onGPS(pos) {
     }
     if (MY_ROLE === 'runner' && headstartOver && !isPaused) { VXSound.nearby(d.nearest_hunter); setRadarHot(d.nearest_hunter); }
     (d.hazard_messages || []).forEach(m => showToast(m, 'warn', 8000));
-  }).catch(() => {});
-}
-function onGPSErr(err) {
-  const denied = err && err.code === 1;
-  document.getElementById('gpsBadge').innerHTML = denied
-    ? '<i class="fas fa-triangle-exclamation" style="color:var(--danger)"></i> Locatie geweigerd'
-    : '<i class="fas fa-satellite-dish" style="color:var(--warn)"></i> GPS zoekt...';
-  if (denied) { showToast('Locatie staat uit voor deze site. Zet hem aan in je browserinstellingen.', 'error', 9000); return; }
-  if (Date.now() - lastGpsRestart > 4000) { lastGpsRestart = Date.now(); setTimeout(restartGpsWatch, 1500); }     // a timeout kills the watcher on some phones
+  }).catch(()=>{gpsStatus('stale');if(!gpsLatest||gpsLatest.timestamp<pos.timestamp)gpsLatest=pos;})
+    .finally(()=>{gpsSending=false;gpsInFlight=null;});
+  return gpsInFlight;
 }
 
 // ---- Runner: when do the hunters get my location, and which spot do they see? ----
@@ -1593,6 +1713,29 @@ function tickLocCd() {
   el.classList.toggle('warn', !flash && left > 20 && left <= 60);
 }
 
+// A fresh local GPS fix can warn even when mobile data is temporarily down.
+function checkLocalZone(lat,lon,accuracy){
+  if(!PLAYFIELD?.points?.length||accuracy>50)return;
+  const pts=PLAYFIELD.points,margin=5+Math.min(25,accuracy||0);
+  let inside=false;
+  for(let i=0,j=pts.length-1;i<pts.length;j=i++){
+    const a=pts[i],b=pts[j];
+    if((a.lng>lon)!==(b.lng>lon)&&lat<(b.lat-a.lat)*(lon-a.lng)/(b.lng-a.lng)+a.lat)inside=!inside;
+  }
+  const k=Math.cos(lat*Math.PI/180)*111320;
+  const near=(a,b)=>{
+    const x=(a.lng-lon)*k,y=(a.lat-lat)*111320,dx=(b.lng-a.lng)*k,dy=(b.lat-a.lat)*111320;
+    const t=Math.max(0,Math.min(1,-(x*dx+y*dy)/(dx*dx+dy*dy||1)));
+    return Math.hypot(x+t*dx,y+t*dy);
+  };
+  const border=Math.min(...pts.map((p,i)=>near(p,pts[(i+1)%pts.length])));
+  const forbidden=(PLAYFIELD.forbidden||[]).some(f=>f.type==='circle'?
+    f.radius-distM(lat,lon,f.lat,f.lng)>margin:
+    f.type==='line'&&f.points.slice(1).some((p,i)=>f.width/2-near(f.points[i],p)>margin));
+  // Positive-only local alert; the server decides when it is safe again and controls damage.
+  if(forbidden||(!inside&&border>margin))handleZoneStatus(true,forbidden,true);
+}
+
 function updateZoneBar(z) {
   const bar = document.getElementById('zoneBar');
   if (!bar) return;
@@ -1605,10 +1748,12 @@ function updateZoneBar(z) {
   document.getElementById('zoneBarPct').textContent = Math.round(lifePct) + '%';
   const remaining = Math.max(0, Math.ceil((z.limit_sec || 30) - (z.seconds || 0)));
   const title = document.querySelector('#zoneBar .zb-title span');
+  if(z.uncertain){ title.textContent='GPS onnauwkeurig';document.getElementById('zoneBarText').textContent='Controleer de kaart en wacht op een betere GPS-positie. Levensbalk tijdelijk bevroren.';return;}
   if (z.outside) {
     title.textContent = z.forbidden ? 'Verboden gebied' : 'Buiten speelveld';
     document.getElementById('zoneBarText').textContent = z.forbidden
       ? `Ga direct weg! Nog ${remaining}s tot je af bent.`
+      : z.grace_remaining>0 ? `Ga naar de groene zone! Extra looptijd: ${z.grace_remaining}s. Daarna loopt je levensbalk leeg.`
       : `${Math.round(z.outside_m || 0)}m buiten de grens. Nog ${remaining}s tot je af bent.`;
   } else {
     title.textContent = 'Leven herstelt';
@@ -1616,23 +1761,24 @@ function updateZoneBar(z) {
   }
 }
 // Out of the field: alarm at once, again every 12 s while outside, and a "back inside" sound.
-let wasOutsideZone = false, zoneOutSoundAt = 0;
+let wasOutsideZone = false, wasForbiddenZone=false, zoneOutSoundAt = 0;
 function handleZoneStatus(outside, forbidden, fromPoll) {
   const now = Date.now();
   if (outside) {
     const msg = forbidden ? 'Je bent in een verboden gebied. Ga direct weg!' : 'Je bent buiten het speelveld. Ga direct terug!';
-    if (!wasOutsideZone) {
+    if (!wasOutsideZone || forbidden!==wasForbiddenZone) {
+      wasForbiddenZone=forbidden;
       wasOutsideZone = true; zoneOutSoundAt = now;
-      VXSound.play('zone_out');
+      VXSound.play('zone_out'); speakZone(msg);
       showNotif('<i class="fas fa-triangle-exclamation"></i> ' + msg, 8000);
       if (fromPoll) showToast(msg, 'error', 10000);
-    } else if (now - zoneOutSoundAt > 12000) {
+    } else if (now - zoneOutSoundAt >= 10000) {
       zoneOutSoundAt = now;
-      VXSound.play('zone_out');
+      VXSound.play('zone_out'); speakZone(msg);
     }
   } else if (wasOutsideZone) {
     wasOutsideZone = false;
-    VXSound.play('zone_back');
+    VXSound.play('zone_back'); speakZone('Je bent weer binnen het speelveld.');
     showToast('Je bent weer binnen het speelveld.', 'success', 4000);
   }
 }
@@ -1640,7 +1786,7 @@ let outShown = false;
 function lastOutWhy() { return 'Je bent af.'; }
 function showOutScreen(why) {
   if (outShown) return;
-  outShown = true;
+  outShown = true;updateLives(0,currentMaxLives);stopTracking();
   VXSound.play('caught');
   const el = document.getElementById('outScreen');
   document.getElementById('outWhy').textContent = why || '';
@@ -1649,11 +1795,13 @@ function showOutScreen(why) {
 
 // â”€â”€ State polling â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 function pollState() {
-  fetch('/api/game/' + CODE + '/state')
+  if(pollBusy)return;pollBusy=true;
+  fetch('/api/game/' + CODE + '/state',{signal:AbortSignal.timeout?AbortSignal.timeout(10000):undefined})
     .then(r => r.json())
     .then(d => {
       if (!d || d.error) return;
-
+      if(Number.isFinite(d.my_lives)&&d.my_lives<currentLives&&!outShown){VXSound.play('life_hit');showToast('Je hebt een leven verloren! '+d.my_lives+'/'+d.max_lives,'warn',7000);}
+      updateLives(d.my_lives,d.max_lives);shotUntil=Math.max(shotUntil,Date.now()+(d.snowball_cooldown||0)*1000);updateSnowballBtn();
       if ((d.is_finished || d.status === 'finished') && d.status !== 'lobby') {
         if (!document.getElementById('endScreen').classList.contains('show')) {
           showEndScreen(d);
@@ -1685,6 +1833,11 @@ function pollState() {
       offUsesLeft = d.offline_uses_left;
       targetCooldown = d.hunter_target_cooldown || 0;
       classCooldown = Number(d.class_cooldown || 0);
+      if(MY_ROLE==='hunter'){
+        const target=d.hunter_active_target?.runner_id ?? null;
+        if(target!==mapTargetId){mapTargetId=target;mapManuallyMoved=false;}
+        if(!target){hunterTargetUntil=0;hunterTargetEndsAt=0;}
+      }
       if (MY_ROLE === 'hunter' && d.hunter_active_target) {
         hunterTargetUntil = hunterTargetEndsAt > 0
           ? Math.max(0, Math.ceil((hunterTargetEndsAt - Date.now()) / 1000))
@@ -1738,7 +1891,7 @@ function pollState() {
       renderHunterTargetInfo();
 
       updateInfoPlayers(d.players);
-    }).catch(() => {});
+    }).catch(() => {}).finally(()=>{pollBusy=false;});
 }
 
 // Hunter: a sound when the runners' spots on the map are renewed (not for live tracking)
@@ -1753,65 +1906,76 @@ function checkNewRunnerSpots(players) {
   runnerSlots = now;
 }
 // â”€â”€ Markers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+function locationAge(record){
+  const t=record?.observed_at ? parseServerTime(record.observed_at) : NaN;
+  if(!Number.isFinite(t)||t<=0)return 'Onbekende leeftijd';
+  const sec=Math.max(0,Math.floor((Date.now()-t)/1000));
+  return sec<60 ? sec+' s geleden' : Math.floor(sec/60)+' min geleden';
+}
 function updateMarkers(players) {
-  const visibleRunners = [];
-  players.forEach(p => {
-    if (p.id === MY_ID) return;
-    if (MY_ROLE === 'hunter' && p.role === 'runner') {
-      if (p.lat && headstartOver && !p.is_caught && !p.is_offline && !p.is_paused) {
-        if (!runnerMarkers[p.id]) {
-          runnerMarkers[p.id] = L.marker([p.lat, p.lon], {icon: mkRoleIcon('runner', p.codename, false, p.persona && p.persona.image)})
-            .addTo(map).on('click', () => { runnerStore[p.id] = p; openActionModal(p.id); });
-        } else {
-          runnerMarkers[p.id].setLatLng([p.lat, p.lon]);
-        }
-        visibleRunners.push([p.lat, p.lon]);
-        if (p.alt) {
-          if (!decoyMarkers[p.id]) decoyMarkers[p.id] = L.marker([p.alt.lat, p.alt.lon], {icon: mkIcon('#10b981', p.codename, false, p.persona && p.persona.image)})
-            .addTo(map).on('click', () => { runnerStore[p.id] = p; openActionModal(p.id); });
-          else decoyMarkers[p.id].setLatLng([p.alt.lat, p.alt.lon]);
-        }
-      } else if (runnerMarkers[p.id]) {
-        if (p.is_caught) {
-          runnerMarkers[p.id].setIcon(mkRoleIcon('caught', p.codename + ' x', false, null));
-        } else if (!p.lat || p.is_offline || !headstartOver) {
-          map.removeLayer(runnerMarkers[p.id]); delete runnerMarkers[p.id];
-        }
-      }
+  if(!map || MY_ROLE!=='hunter')return;
+  const visibleRunners=[], keep=new Set(), keepDecoy=new Set();
+  for(const p of players||[]){
+    if(p.role!=='runner'||p.id===MY_ID||p.is_caught||!headstartOver||(mapTargetId!==null&&p.id!==mapTargetId))continue;
+    const record=p.last_visible || (Number.isFinite(p.lat)&&Number.isFinite(p.lon)?{lat:p.lat,lon:p.lon,observed_at:p.location_observed_at,alt:p.alt}:null);
+    if(!record||!Number.isFinite(record.lat)||!Number.isFinite(record.lon))continue;
+    const age=locationAge(record), stale=p.is_offline||p.is_paused||!p.location_live||p.gps_age>30;
+    runnerStore[p.id]=p;
+    const markerName=escHtml(p.codename)+' · '+age;
+    const icon=mkRoleIcon('runner',markerName,false,p.persona&&p.persona.image);
+    if(!runnerMarkers[p.id]){
+      runnerMarkers[p.id]=L.marker([record.lat,record.lon],{icon,opacity:stale ? .72 : 1})
+        .addTo(map).on('click',()=>openActionModal(p.id));
+    }else{
+      runnerMarkers[p.id].setLatLng([record.lat,record.lon]).setIcon(icon).setOpacity(stale ? .72 : 1);
     }
-  });
-  Object.keys(decoyMarkers).forEach(id => {
-    const p = players.find(x => String(x.id) === String(id));
-    if (!p || !p.alt || p.is_caught) { map.removeLayer(decoyMarkers[id]); delete decoyMarkers[id]; }
-  });
-  seenRunners = visibleRunners;
-  if (MY_ROLE === 'hunter') fitMeAndNearest(false);
+    keep.add(String(p.id));visibleRunners.push([record.lat,record.lon]);
+    if(record.alt){
+      keepDecoy.add(String(p.id));visibleRunners.push([record.alt.lat,record.alt.lon]);
+      if(!decoyMarkers[p.id])decoyMarkers[p.id]=L.marker([record.alt.lat,record.alt.lon],
+        {icon:mkIcon('#10b981',markerName,false,p.persona&&p.persona.image),opacity:stale ? .72 : 1})
+        .addTo(map).on('click',()=>openActionModal(p.id));
+      else decoyMarkers[p.id].setLatLng([record.alt.lat,record.alt.lon]).setOpacity(stale ? .72 : 1);
+    }
+  }
+  for(const id of Object.keys(runnerMarkers))if(!keep.has(id)){map.removeLayer(runnerMarkers[id]);delete runnerMarkers[id];}
+  for(const id of Object.keys(decoyMarkers))if(!keepDecoy.has(id)){map.removeLayer(decoyMarkers[id]);delete decoyMarkers[id];}
+  seenRunners=visibleRunners;fitMeAndNearest(false);
 }
-// Hunter: always keep yourself AND the nearest runner on one screen (until you move the map yourself).
-let seenRunners = [];
+let seenRunners=[];
+function setMapTilt(on){
+  mapTilted=!!on;
+  document.getElementById('map').classList.toggle('vx-tilt',mapTilted);
+  document.getElementById('btnTilt').setAttribute('aria-pressed',String(mapTilted));
+}
+function toggleMapTilt(){
+  if(!map)return;
+  setMapTilt(!mapTilted);mapManuallyMoved=false;
+  if(MY_ROLE==='hunter')fitMeAndNearest(true);
+  else if(myMarker)map.setView(myMarker.getLatLng(),17,{animate:false});
+}
 function fitBoth() {
+  if(!map)return;
+  setMapTilt(false);mapManuallyMoved=false;
   if (MY_ROLE === 'hunter') fitMeAndNearest(true);
-  else if (myMarker) { mapManuallyMoved = false; map.setView(myMarker.getLatLng(), Math.max(map.getZoom(), 17), {animate: true}); }
+  else if (myMarker) map.setView(myMarker.getLatLng(),17,{animate:false});
+  else if(PLAYFIELD?.points?.length)map.fitBounds(PLAYFIELD.points.map(p=>[p.lat,p.lng]),{padding:[35,35]});
 }
-function nearestSeenRunner() {
-  if (!myMarker || !seenRunners.length) return null;
-  const me = myMarker.getLatLng();
-  let best = null, bd = Infinity;
-  seenRunners.forEach(r => { const d = me.distanceTo(L.latLng(r[0], r[1])); if (d < bd) { bd = d; best = r; } });
-  return best;
-}
+function nearestSeenRunner(){return seenRunners.length?seenRunners[0]:null;}
 function fitMeAndNearest(force) {
-  if (typeof map === 'undefined' || !map || !myMarker) return;
-  if (force) mapManuallyMoved = false;
-  if (mapManuallyMoved) return;
-  const near = nearestSeenRunner();
-  if (!near) { if (force) map.setView(myMarker.getLatLng(), Math.max(map.getZoom(), 17), {animate: true}); return; }
-  const b = L.latLngBounds([myMarker.getLatLng(), L.latLng(near[0], near[1])]);
-  const view = map.getBounds().pad(-0.12);                           // both inside with some margin?
-  const bothIn = view.contains(b.getSouthWest()) && view.contains(b.getNorthEast());
-  const target = map.getBoundsZoom(b.pad(0.35), false, L.point(30, 110));
-  const wellFitted = bothIn && map.getZoom() - target <= 1;          // not zoomed out way too far
-  if (force || !wellFitted) map.fitBounds(b, {paddingTopLeft: [40, 110], paddingBottomRight: [40, 90], maxZoom: 19, animate: !document.documentElement.classList.contains('calm')});
+  if (!map || !myMarker) return;
+  if(force)mapManuallyMoved=false;
+  if(mapManuallyMoved)return;
+  if(!seenRunners.length){if(force)map.setView(myMarker.getLatLng(),17,{animate:false});return;}
+  const b=L.latLngBounds([myMarker.getLatLng(),...seenRunners.map(r=>L.latLng(r[0],r[1]))]);
+  const pad=map.getSize().x<420?25:40;
+  const panel=document.getElementById('runnerPanel');
+  const left=panel&&panel.offsetWidth&&map.getSize().x>300?panel.offsetWidth+15:pad;
+  const top=zonePending?140:85, bottom=mapTilted?110:85;
+  const view=map.getBounds().pad(-.10);
+  const target=Math.min(19,map.getBoundsZoom(b,false,L.point(pad+left,top+bottom)));
+  if(force||!view.contains(b)||Math.abs(map.getZoom()-target)>1)
+    map.fitBounds(b,{paddingTopLeft:[left,top],paddingBottomRight:[pad,bottom],maxZoom:19,animate:false});
 }
 
 // â”€â”€ Runner panel (hunter) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -1840,9 +2004,9 @@ function buildRunnerPanel(players) {
     const offlineStr = r.is_offline ? `<span class="rc-off"><i class="fas fa-eye-slash"></i> Offline <b class="offline-countdown" data-until="${offlineUntil}">${fmtMM(offlineSec)}</b></span>` : '';
     runnerStore[r.id] = r;  // store by id for safe onclick
     return `<div class="rcard ${cls}" onclick="openActionModal(${r.id})"> 
-      <div class="rc-name">${statusIcon} ${r.codename || r.username}</div>
+      <div class="rc-name">${statusIcon} ${escHtml(r.codename || r.username)}</div>
       <div class="rc-info">
-        ${r.real_revealed ? `<span style="color:var(--text2)">(${r.username})</span><br>` : ''}
+        ${r.real_revealed ? `<span style="color:var(--text2)">(${escHtml(r.username)})</span><br>` : ''}
         ${r.is_caught ? '<span style="color:var(--danger)">Gepakt</span><br>' : ''}
         ${offlineStr}
         ${r.is_paused ? '<span style="color:var(--hunter)">Gepauzeerd</span><br>' : ''}
@@ -1850,7 +2014,7 @@ function buildRunnerPanel(players) {
         ${r.tracked_left > 0 ? `<span style="color:#fca5a5"><i class="fas fa-crosshairs"></i> Tracker live ${r.tracked_left}s</span><br>` : ''}
         ${r.location_delayed ? '<span style="color:#5eead4"><i class="fas fa-house-chimney"></i> Locatie komt later</span><br>' : ''}
         <span style="color:var(--warn)">${fmtPts(r.points||0)}pt</span>
-        ${r.last_seen ? ` · ${new Date(r.last_seen).toLocaleTimeString('nl',{hour:'2-digit',minute:'2-digit'})}` : ''}
+        ${r.last_visible ? `<br>Locatie: ${locationAge(r.last_visible)}` : '<br>Nog geen vrijgegeven locatie'}
       </div>
     </div>`;
   }).join('');
@@ -1923,12 +2087,13 @@ function submitNameGuess(targetId, guessedName, overlay) {
   });
 }
 
-function doTarget() {
+async function doTarget() {
   const runnerId = actionRunnerId;
   const runnerName = actionRunnerName;
   closeActionModal();
   if (!runnerId) return;
   if (targetCooldown > 0) { showToast(`Cooldown actief: nog ${fmtMM(targetCooldown)}`, 'warn'); return; }
+  if(!await gpsForAction())return;
   fetch('/api/game/' + CODE + '/target', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({runner_id: runnerId})
@@ -1943,6 +2108,7 @@ function doTarget() {
         hunterTargetUntil = Math.max(0, Math.ceil((hunterTargetEndsAt - Date.now()) / 1000));
         hunterTargetDuration = d.target.duration || hunterTargetUntil || 300;
         hunterTargetName = d.target.runner_codename || runnerName || 'runner';
+        mapTargetId=runnerId;mapManuallyMoved=false;updateMarkers(lastStatePlayers);
         targetCooldown = Number(d.target_cooldown || 0);
         renderHunterTargetInfo();
       }
@@ -1958,7 +2124,7 @@ function doGuessName() {
   closeActionModal();
   if (!targetId) return;
   // Build picker: show all real usernames of opposite role
-  fetch('/api/game/' + CODE + '/state')
+  fetch('/api/game/' + CODE + '/state',{signal:AbortSignal.timeout?AbortSignal.timeout(10000):undefined})
     .then(r => r.json())
     .then(d => {
       const opponents = d.players.filter(p =>
@@ -1973,18 +2139,19 @@ function doGuessName() {
 }
 
 // â”€â”€ Catch runner â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-function doCatch() {
+async function doCatch() {
   if (document.getElementById('am-catch').disabled) return;
   const runnerId = actionRunnerId;
   const name = actionRunnerName;
   closeActionModal();
   if (!runnerId) return;
+  if(!await gpsForAction())return;
   fetch('/api/game/' + CODE + '/catch', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({runner_id: runnerId})
   }).then(r => r.json()).then(d => {
     if (d.error) showToast(d.error, 'error');
-    else showToast(`${name} gepakt! ${d.remaining} runners over.`, 'success', 6000);
+    else showToast(d.caught?`${name} gepakt! ${d.remaining} runners over.`:`${name} geraakt! Nog ${d.lives} levens.`, 'success', 6000);
   });
 }
 
@@ -2092,9 +2259,10 @@ function updateOfflineBtn(d) {
   }
 }
 
-function toggleOffline() {
+async function toggleOffline() {
   if (isOffline) { showToast(`Offline actief. Nog ${fmtMM(offlineRemaining)}.`, 'warn'); return; }
   if ((targetEndsAt && Date.now() < targetEndsAt) || targetExpiry > 0) { showToast('Je bent getarget. Offline niet mogelijk.', 'warn'); return; }
+  if(!await gpsForAction())return;
   fetch('/api/game/' + CODE + '/offline', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({offline: true})
@@ -2188,11 +2356,12 @@ function updatePowerButton() {
   }
 }
 
-function useClassPower() {
+async function useClassPower() {
   if (!MY_CLASS) { showToast('Geen class actief', 'error'); return; }
   if (pauseActive) { showToast('Tijdens pauze zijn powers uitgeschakeld.', 'warn'); return; }
   if (!headstartOver) { showToast('Power kan pas na de voorsprong gebruikt worden', 'warn'); return; }
   if (classCooldown > 0) { showToast(`Power cooldown: nog ${fmtMM(classCooldown)}`, 'warn'); return; }
+  if(!await gpsForAction())return;
   fetch('/api/game/' + CODE + '/class_power', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({})})
     .then(r => r.json()).then(d => {
       if (d.error) {
@@ -2236,11 +2405,13 @@ function updateInfoPlayers(players) {
     const col  = p.role === 'hunter' ? 'var(--hunter)' : 'var(--runner)';
     const status = p.is_caught ? 'OUT' : p.is_offline ? 'OFF' : p.is_paused ? 'PAUSE' : '';
     return `<div class="player-row">
-      <div class="pr-av" style="background:${col}">${(p.username||'?')[0].toUpperCase()}</div>
+      <div class="pr-av" style="background:${col}">${escHtml((p.username||'?')[0].toUpperCase())}</div>
       <div style="flex:1">
-        <div style="font-size:13px;font-weight:600">${status} ${name}</div>
+        <div style="font-size:13px;font-weight:600">${status} ${escHtml(name)}</div>
         <div style="font-size:11px;color:var(--text2)">${p.is_caught?'Gepakt':p.is_offline?'Offline':p.is_paused?'Gepauzeerd':''}</div>
       </div>
+      <span style="font-size:11px;text-align:right"><i class="fas fa-heart" style="color:#ff8181"></i> ${p.lives ?? 0}/${p.max_lives ?? 1}
+      ${ {{ (game.creator_id==me.user_id)|tojson }} && !p.is_caught ? '<br><span style="color:'+(p.gps_age==null||p.gps_age>45?'var(--danger)':p.gps_age>20?'var(--warn)':'var(--runner)')+'">'+(p.gps_age==null?'GPS onbekend':'GPS '+p.gps_age+'s')+'</span>' : ''}</span>
       <span class="badge badge-${p.role}" style="font-size:10px">${fmtPts(p.points||0)}pt</span>
     </div>`;
   }).join('');
@@ -2358,7 +2529,14 @@ function clearPhoto() {
 }
 
 // â”€â”€ Audio recording â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+async function openGrantedCamera(){
+  if(await VXTracking.permission('camera')!=='granted'){showToast('Camera niet vooraf toegestaan. Gebruik Uploaden voor een bestaande foto.','info');return;}
+  document.getElementById('photoCamIn').click();
+}
 async function toggleAudioRecording() {
+  if(!(audioRecorder&&audioRecorder.state==='recording') && await VXTracking.permission('microphone')!=='granted'){
+    showToast('Microfoon is niet vooraf toegestaan; opnemen is uitgeschakeld.','info');return;
+  }
   if (audioRecorder && audioRecorder.state === 'recording') { audioRecorder.stop(); return; }
   if (!navigator.mediaDevices || !window.MediaRecorder) {
     showToast('Geluid opnemen wordt niet ondersteund op dit toestel', 'error'); return;
@@ -2599,7 +2777,7 @@ function burstConfetti() {
 }
 function showEndScreen(data) {
   if (endScreenShown) return;
-  endScreenShown = true;
+  endScreenShown = true;stopTracking();VXSound.stopAmbient();
   // Fetch badges earned
   fetch('/api/game/' + CODE + '/end_summary')
     .then(r => r.json())
@@ -2610,7 +2788,7 @@ function showEndScreen(data) {
       const won = !noPoints && (winnerRole ? winnerRole === MY_ROLE : (MY_ROLE === 'hunter' || !summary.is_caught));
       el.classList.remove('win','lose','neutral');
       el.classList.add(noPoints ? 'neutral' : (won ? 'win' : 'lose'));
-      document.getElementById('endEmoji').innerHTML = noPoints ? '<i class="fas fa-circle-info"></i>' : (won ? '<i class="fas fa-trophy"></i>' : '<i class="fas fa-face-frown"></i>');
+      document.getElementById('endEmoji').innerHTML = SOUND_THEME.skin==='christmas' ? `<img class="vx-end-art" src="/static/img/vx-christmas-${won?'gift-open':'mission'}.webp" alt="">` : noPoints ? '<i class="fas fa-circle-info"></i>' : (won ? '<i class="fas fa-trophy"></i>' : '<i class="fas fa-face-frown"></i>');
       document.getElementById('endTitle').textContent = noPoints ? 'Spel afgesloten' : (won ? 'Gewonnen!' : 'Helaas verloren');
       document.getElementById('endSubtitle').textContent = summary.end_message || data.message || (won
         ? 'Jullie missie is gelukt. Goed gespeeld!'
@@ -2798,7 +2976,8 @@ function connectWS() {
           });
           showToast('JIJ BENT GETARGET! Offline geblokkeerd.', 'error', 8000);
           setTimeout(pollState, 300);
-        } else if (MY_ROLE === 'hunter') {
+        } else if (MY_ROLE === 'hunter' && d.hunter_id===MY_ID) {
+          mapTargetId=d.runner_id;mapManuallyMoved=false;updateMarkers(lastStatePlayers);
           hunterTargetEndsAt = d.expires_at ? parseServerTime(d.expires_at) : Date.now() + ((d.duration || d.expires_in || 300) * 1000);
           hunterTargetUntil = Math.max(0, Math.ceil((hunterTargetEndsAt - Date.now()) / 1000));
           hunterTargetDuration = d.duration || hunterTargetUntil || 300;
@@ -2836,6 +3015,9 @@ function connectWS() {
         showNotif(`NOODKNOP: ${d.codename} heeft hulp nodig!`, 10000);
         if(d.lat && map) L.marker([d.lat,d.lon],{icon:mkIcon('#ff4500','NOOD',true)}).addTo(map);
         break;
+      case 'life_hit':
+        if(d.user_id===MY_ID){const newHit=d.lives<currentLives;updateLives(d.lives,d.max_lives);if(newHit){VXSound.play('life_hit');showToast('Je hebt een leven verloren! '+d.lives+'/'+d.max_lives,'warn',7000);}if(d.lives===0)showOutScreen('Je hebt geen levens meer.');}
+        pollState();break;
       case 'game_ended':
         showEndScreen(d);
         break;
@@ -2850,13 +3032,17 @@ function connectWS() {
         setTimeout(pollState, 300);
         break;
       case 'zone_warning':
-        if (d.phase !== zoneWarnSeen) announceZoneWarning(d, d.in_sec);
+        if (d.phase !== zoneWarnSeen||(d.revision||0)!==zoneWarnRevision) announceZoneWarning(d, d.in_sec);
         break;
       case 'zone_shrunk':
         if (zonePhaseSeen === null || d.phase > zonePhaseSeen) announceZoneShrunk(d.phase, d.points);
         else applyZone(d.points);
         break;
+      case 'zone_cancelled':
+        zonePending=null;zoneWarnSeen=null;clearPf(zonePreview);updateZoneBanner();
+        showToast('Verkleining uitgesteld. Blijf in de huidige groene zone.','info',7000);break;
       case 'zone_final':
+        zonePending=null;clearPf(zonePreview);updateZoneBanner();
         if (!zoneFinalSeen) { zoneFinalSeen = true; VXSound.play('zone_shrink'); showToast('Dit is de laatste zone. Hij wordt niet kleiner.', 'info', 7000); }
         break;
       case 'bot_notice':
@@ -2982,7 +3168,7 @@ setInterval(()=>{
   if (hunterTargetUntil > 0) {
     renderHunterTargetInfo();
   } else if (hunterTargetEndsAt > 0) {
-    hunterTargetEndsAt = 0;
+    hunterTargetEndsAt = 0;mapTargetId=null;mapManuallyMoved=false;updateMarkers(lastStatePlayers);pollState();
     VXSound.play('target_end');
     renderHunterTargetInfo();
   }

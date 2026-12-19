@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Meedoen – {{ site_name }}{% endblock %}
+{% block content %}
+<div class="container-sm" style="padding-top:48px">
+  <div class="card" style="max-width:480px;margin:auto">
+    <h1 style="font-family:var(--hfont);font-size:28px;margin-bottom:8px">{{ game.name }}</h1>
+    <p style="color:var(--text2);margin-bottom:20px">Spelcode {{ game.code }} · Gemaakt door {{ game.creator.username }}</p>
+    {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+    {% if allowed %}
+    <form method="post">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="form-label" for="guestName">Naam of teamnaam</label>
+      <input class="form-control" id="guestName" name="name" maxlength="35" minlength="2" required autocomplete="nickname" placeholder="Bijv. Team Rendier">
+      <p style="font-size:13px;color:var(--text2);margin:10px 0 16px">Geen account of e-mailadres nodig. Je naam en locatie worden tijdens dit spel gebruikt; andere spelers zien spelinformatie volgens hun rol.</p>
+      <label class="form-label" for="guestRole">Ik speel als</label>
+      <select class="form-control" name="role" id="guestRole"><option value="runner">Runner</option><option value="hunter">Hunter</option></select>
+      <button class="btn btn-primary btn-full btn-lg" style="margin-top:20px" type="submit"><i class="fas fa-door-open"></i> Meedoen als gast</button>
+    </form>
+    {% else %}
+    <div class="alert alert-info">Deze lobby staat geen nieuwe gasten toe. Log in met je bestaande account of vraag de spelmaker om hulp.</div>
+    {% endif %}
+    <a class="btn btn-ghost btn-full" style="margin-top:12px" href="{{ url_for('login', next=url_for('join',code=game.code)) }}">Inloggen met eigen account</a>
+    <a class="btn btn-ghost btn-full" style="margin-top:6px" href="{{ url_for('join') }}">Andere code gebruiken</a>
+  </div>
+</div>
+{% endblock %}

@@ -4,7 +4,7 @@
  * - Caches theme sounds + static assets so game sounds also play on a bad connection.
  * Pages and API calls are never cached: the game always talks to the live server.
  */
-const VERSION = 'vx-v3';
+const VERSION = 'vx-christmas-2026-v4';
 const ASSETS = VERSION + '-assets';
 const SOUNDS = VERSION + '-sounds';
 
@@ -24,13 +24,13 @@ self.addEventListener('fetch', e => {
   if (url.origin !== location.origin) return;
 
   // Uploaded theme sounds have unique file names -> cache forever.
-  if (url.pathname.startsWith('/audio/themes/')) {
+  if (url.pathname.startsWith('/audio/themes/') || url.pathname.startsWith('/static/sfx/christmas/')) {
     e.respondWith(cacheFirst(req, SOUNDS));
     return;
   }
   // Shipped static files: serve from cache but refresh in the background.
-  if (url.pathname.startsWith('/static/js/') || url.pathname.startsWith('/static/css/') || url.pathname.startsWith('/static/img/')) {
-    e.respondWith(staleWhileRevalidate(req, ASSETS));
+  if (url.pathname.startsWith('/static/js/') || url.pathname.startsWith('/static/css/') || url.pathname.startsWith('/static/img/') || url.pathname.startsWith('/backgrounds/vx-christmas-')) {
+    e.respondWith(networkFirst(req, ASSETS));
   }
 });
 
@@ -43,9 +43,31 @@ async function cacheFirst(req, name) {
   if (res.ok && res.status === 200) cache.put(req, res.clone());
   return res;
 }
-async function staleWhileRevalidate(req, name) {
+async function networkFirst(req, name) {
   const cache = await caches.open(name);
   const hit = await cache.match(req);
   const net = fetch(req).then(res => { if (res.ok && res.status === 200) cache.put(req, res.clone()); return res; }).catch(() => null);
-  return hit || (await net) || new Response('', {status: 504});
+  return (await net) || hit || new Response('', {status: 504});
 }
+
+// Web Push: no GPS in a service worker. Explicit, visible zone reminders only.
+self.addEventListener('push',e=>{
+  let d;try{d=e.data.json();}catch(err){return;}
+  if(!d||!/^[_A-Z0-9-]{4,16}$/.test(d.code||''))return;
+  e.waitUntil(self.registration.showNotification('VenTrax GPS',{
+    body:String(d.body||'Open VenTrax om het spel te controleren.').slice(0,200),
+    icon:'/static/img/icon-192.png',tag:'vx-'+d.code+'-'+String(d.tag||'zone'),
+    data:{url:'/game/'+d.code},renotify:true,vibrate:[400,150,400]
+  }));
+});
+self.addEventListener('notificationclick',e=>{
+  e.notification.close();
+  const url=new URL(e.notification.data?.url||'/',self.location.origin);
+  if(url.origin!==self.location.origin)return;
+  e.waitUntil((async()=>{
+    for(const c of await self.clients.matchAll({type:'window',includeUncontrolled:true})){
+      if(c.url===url.href){await c.focus();return;}
+    }
+    await self.clients.openWindow(url.href);
+  })());
+});

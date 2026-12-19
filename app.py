@@ -2,7 +2,7 @@
 VenTrax - Real-time GPS hunting game
 WebSockets: native gevent-websocket (fixes the threading/greenlet conflict)
 """
-import os, json, random, string, math, time, threading, io, base64, html, mimetypes, ipaddress
+import os, json, random, string, math, time, threading, io, base64, html, mimetypes, ipaddress, secrets, re
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 
@@ -20,6 +20,7 @@ from PIL import Image, ImageDraw
 import qrcode
 from qrcode.image.styledpil import StyledPilImage
 import requests as http_requests
+import vxpush
 
 # gevent-websocket (NOT flask-sock â€” that causes greenlet threading conflicts)
 from geventwebsocket import WebSocketError
@@ -260,6 +261,10 @@ def ws_game(code):
     ws = request.environ.get('wsgi.websocket')
     if ws is None:
         return 'WebSocket required', 400
+    game = Game.query.filter_by(code=code).first()
+    if not current_user.is_authenticated or not game or not GamePlayer.query.filter_by(game_id=game.id, user_id=current_user.id).first():
+        ws.close()
+        return '', 403
     hub.join(code, ws)
     try:
         while True:
@@ -351,6 +356,8 @@ class User(UserMixin, db.Model):
     total_games     = db.Column(db.Integer, default=0)
     total_distance  = db.Column(db.Float,   default=0.0)
     runners_caught  = db.Column(db.Integer, default=0)  # for leaderboard
+    is_guest        = db.Column(db.Boolean, default=False)
+    guest_game_id   = db.Column(db.Integer, nullable=True)
     is_bot          = db.Column(db.Boolean, default=False)   # computer-controlled player (cannot log in)
 
     games    = db.relationship('GamePlayer', back_populates='user', foreign_keys='GamePlayer.user_id', lazy='dynamic')
@@ -483,6 +490,10 @@ class GamePlayer(db.Model):
     last_accuracy    = db.Column(db.Float,    nullable=True)
     last_speed_ms    = db.Column(db.Float,    nullable=True)  # m/s from GPS
     last_seen        = db.Column(db.DateTime, nullable=True)
+    max_lives        = db.Column(db.Integer, nullable=True)  # NULL = role default, until start
+    lives_left       = db.Column(db.Integer, nullable=True)
+    last_hit_at      = db.Column(db.DateTime, nullable=True)
+    last_shot_at     = db.Column(db.DateTime, nullable=True)
     last_gps_at      = db.Column(db.DateTime, nullable=True)   # time of the last real location update
     joined_at        = db.Column(db.DateTime, default=datetime.utcnow)
     persona_id       = db.Column(db.Integer, nullable=True)     # chosen ThemePersona (looks only, no effect on play)
@@ -672,6 +683,10 @@ class Badge(db.Model):
 # plays when a theme has no uploaded clip for the event, so a brand new theme
 # already works. Order here is the order shown in the admin portal.
 SOUND_EVENTS = [
+    ('snowball_hit', 'Acties', 'Sneeuwbal raak', 'Virtuele sneeuwbal heeft een hunter geraakt.', False),
+    ('snowball_miss', 'Acties', 'Sneeuwbal mis', 'Virtuele sneeuwbal heeft niemand geraakt.', False),
+    ('life_hit', 'Gevaar', 'Leven verloren', 'Waarschuwing wanneer een speler een leven verliest.', False),
+    ('gps_lost', 'Gevaar', 'GPS onderbroken', 'Locatie of verbinding is onderbroken.', False),
     # key, group, label, description, loop
     ('intro',        'Spelverloop', 'Start van het spel',            'Muziek bij het aftellen en de eerste minuten (bv. je 28-seconden muziekje).', False),
     ('countdown_tick','Spelverloop','Aftellen 3-2-1',               'Korte tik bij elke seconde van het aftellen.', False),
@@ -712,7 +727,7 @@ SOUND_EVENTS = [
     ('player_left',  'Overig',      'Speler weg',                    'Iemand heeft het spel verlaten.', False),
 ]
 SOUND_EVENT_KEYS = [e[0] for e in SOUND_EVENTS]
-SOUND_SKINS = [('classic', 'Standaard (neutraal)'), ('halloween', 'Halloween (eng)')]
+SOUND_SKINS = [('classic', 'Standaard (neutraal)'), ('halloween', 'Halloween (eng)'), ('christmas', 'Kerst (feestelijk)')]
 ALLOWED_SOUND_EXT = {'mp3', 'ogg', 'wav', 'm4a', 'aac', 'webm'}
 SOUND_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static', 'audio', 'themes')
 
@@ -850,7 +865,7 @@ def upload_too_large(file, max_bytes=6 * 1024 * 1024):
 
 def gen_code():
     while True:
-        c = ''.join(random.choices(CODE_CHARS, k=6))
+        c = ''.join(secrets.choice(CODE_CHARS) for _ in range(6))
         if not Game.query.filter_by(code=c).first():
             return c
 
@@ -1141,7 +1156,7 @@ def _pause_state_key(game_id):
     return f'pause_state:{game_id}'
 
 _GAME_STATE_PREFIXES = ('playfield', 'game_extras', 'game_lootboxes', 'game_classes', 'game_effects', 'runner_location_snapshots',
-                        'game_end_result', 'zone_state', 'pause_state', 'missions', 'zone_shrink')
+                        'game_end_result', 'zone_state', 'pause_state', 'missions', 'zone_shrink', 'hunter_visible', 'push_subscriptions')
 
 def game_state_keys(game_id):
     return [f'{p}:{game_id}' for p in _GAME_STATE_PREFIXES]
@@ -1312,6 +1327,10 @@ def save_game_extras(game, form):
         'glitch': form.get('feat_glitch') == 'on',
         'echo': form.get('extra_echo') == 'on',
         'shelters': form_int('shelters', 2, 1, 3) if form.get('extra_shelter') == 'on' else 0,
+        'guest_join': form.get('guest_join') == 'on',
+        'snowball_enabled': form.get('snowball_enabled') == 'on',
+        'hunter_lives': form_int('hunter_lives', 1, 1, 10),
+        'runner_lives': form_int('runner_lives', 1, 1, 10),
         'catch_mode': form.get('catch_mode') if form.get('catch_mode') in CATCH_MODES else 'tag',
         'classes_enabled': form.get('classes_enabled') == 'on',
         'sound_theme': form.get('sound_theme') or '',
@@ -1333,6 +1352,7 @@ def save_game_extras(game, form):
         'zone_interval_min': form_int('zone_interval_min', 8, 2, 60),
         'zone_shrink_pct': form_int('zone_shrink_pct', 30, 10, 60),
         'zone_min_m': form_int('zone_min_m', 350, 50, 1000),
+        'zone_transition_min': form_int('zone_transition_min', 3, 3, 15),
     }
     SiteSetting.set(_extras_key(game.id), json.dumps(extras))
     return extras
@@ -1572,7 +1592,7 @@ def get_runner_snapshot(game, player):
     if player.last_lat is None or player.last_lon is None:
         return None
     if game.live_tracking:
-        return {'lat': player.last_lat, 'lon': player.last_lon, 'live': True, 'slot': None}
+        return {'lat': player.last_lat, 'lon': player.last_lon, 'live': True, 'slot': None, 'observed_at': utc_iso(player.last_gps_at or player.last_seen)}
     interval = int(game.hunter_interval_sec or 0)
     if interval <= 0:
         interval = 600
@@ -1594,7 +1614,7 @@ def get_runner_snapshot(game, player):
                 if current.get('lat') is None:
                     return None
                 return {'lat': current['lat'], 'lon': current['lon'], 'live': False, 'slot': current.get('slot'),
-                        'delayed_until': float(pend['at'])}
+                        'delayed_until': float(pend['at']), 'observed_at': current.get('observed_at') or current.get('captured_at')}
             delayed_slot = slot
         elif current.get('slot') != slot:
             at = _shelter_delay(game, player, slot, interval, current)
@@ -1605,17 +1625,18 @@ def get_runner_snapshot(game, player):
                 if current.get('lat') is None:
                     return None
                 return {'lat': current['lat'], 'lon': current['lon'], 'live': False, 'slot': current.get('slot'),
-                        'delayed_until': at}
+                        'delayed_until': at, 'observed_at': current.get('observed_at') or current.get('captured_at')}
         current = {
             'slot': slot,
             'lat': player.last_lat,
             'lon': player.last_lon,
-            'captured_at': datetime.utcnow().isoformat(),
+            'captured_at': utc_iso(datetime.utcnow()),
+            'observed_at': utc_iso(player.last_gps_at or player.last_seen),
             'delayed_slot': delayed_slot,
         }
         snapshots[key] = current
         SiteSetting.set(_runner_snapshot_key(game.id), json.dumps(snapshots))
-    return {'lat': current['lat'], 'lon': current['lon'], 'live': False, 'slot': slot}
+    return {'lat': current['lat'], 'lon': current['lon'], 'live': False, 'slot': slot, 'observed_at': current.get('observed_at') or current.get('captured_at')}
 
 def runner_location_view(game, me):
     """Runner: when do the hunters get my location next, and what spot do they see right now?"""
@@ -1670,7 +1691,7 @@ def zone_margin_m(accuracy):
     except (TypeError, ValueError):
         return 5
 
-def update_zone_pressure(game, player, outside_distance_m, forbidden=False, accuracy=0):
+def update_zone_pressure(game, player, outside_distance_m, forbidden=False, accuracy=0, recovering=False, old_position=None, gps_gap=0):
     """Life bar of a player: it drains while outside the field (or in a forbidden area) and slowly
     refills inside. `seconds` is the used part of the bar (0 = full life, limit_sec = empty = out)."""
     limit_sec = ZONE_LIFE_DRAIN_SEC
@@ -1688,8 +1709,36 @@ def update_zone_pressure(game, player, outside_distance_m, forbidden=False, accu
     last_ts = float(item.get('last_ts') or now_ts)
     delta = max(0, min(15, now_ts - last_ts))
     was_outside = bool(item.get('outside'))
-    outside = outside_distance_m > margin_m
-    if outside:
+    outside = outside_distance_m > margin_m or bool(forbidden and outside_distance_m > 5)
+    transition = zone_state(game).get('last_transition') or {}
+    phase = int(transition.get('phase') or 0)
+    # Once per phase, only upon a real GPS gap and a previously safe location.
+    if recovering:
+        delta = 0
+        old = transition.get('previous_points') or []
+        if (phase and phase > int(item.get('grace_phase') or 0) and old_position and old
+                and float(accuracy or 0)<=50
+                and outside and not forbidden and zonelib.point_in_polygon(*old_position, old)
+                and player.last_lat is not None and player.last_lon is not None
+                and zonelib.point_in_polygon(player.last_lat,player.last_lon,old)
+                and game.effective_elapsed - gps_gap <= transition['at']
+                and not in_forbidden_area(game, *old_position)
+                and 0 <= game.effective_elapsed - transition['at'] <= 180):
+            item['grace_phase'] = phase
+            item['grace_until'] = game.effective_elapsed + min(180, max(60, math.ceil(outside_distance_m / (4/3.6) * 1.35 + 60)))
+    previous_field=transition.get('previous_points') or []
+    outside_previous=bool(previous_field and player.last_lat is not None and player.last_lon is not None
+                          and not zonelib.point_in_polygon(player.last_lat,player.last_lon,previous_field))
+    if forbidden or (float(accuracy or 0)<=50 and (not outside or outside_previous)):
+        item.pop('grace_until', None)
+    grace = max(0, int((item.get('grace_until') or 0) - game.effective_elapsed))
+    if float(accuracy or 0)>50:
+        # Poor GPS is a warning, not proof someone left the field.
+        delta=0
+        outside=outside or was_outside
+    if outside and grace:
+        pass
+    elif outside:
         seconds = min(limit_sec, seconds + delta)
     else:
         seconds = max(0.0, seconds - delta * limit_sec / ZONE_LIFE_RECOVER_SEC)
@@ -1704,6 +1753,7 @@ def update_zone_pressure(game, player, outside_distance_m, forbidden=False, accu
         'forbidden': bool(forbidden) and outside,
         'limit_sec': limit_sec,
         'margin_m': margin_m,
+        'uncertain': float(accuracy or 0)>50,
     })
     state[key] = item
     SiteSetting.set(_zone_state_key(game.id), json.dumps(state))
@@ -1724,6 +1774,8 @@ def get_zone_pressure(game, user_id):
         'outside_m': float(item.get('outside_m') or 0),
         'outside': bool(item.get('outside')),
         'forbidden': bool(item.get('forbidden')),
+        'grace_remaining': max(0, int((item.get('grace_until') or 0) - game.effective_elapsed)),
+        'uncertain': bool(item.get('uncertain')),
         'pct': round(min(100, (seconds / max(1, limit_sec)) * 100), 1),
     }
 
@@ -1925,6 +1977,10 @@ def game_icons():
         u = site_image(k)
         if u:
             out[k[4:]] = u                                  # 'marker_hunter', 'loot_emp', 'class_codekraker'
+    theme = getattr(__import__('flask').g,'theme_override',None)
+    if theme and theme.skin=='christmas':
+        for key in ('gift-open','mission','shelter','snowball','shield','lightning','tracker','compass'):
+            out[key.replace('-','_')]=f'/static/img/vx-christmas-{key}.webp'
     return out
 
 # -- Items (EMP, Medkit), Lokaas, schuilkelders and the ways of catching ----------------------------
@@ -2117,8 +2173,170 @@ def catch_mode(game):
     m = get_game_extras(game).get('catch_mode') or 'tag'
     return m if m in CATCH_MODES else 'tag'
 
+
+# Discrete lives are separate from the existing regenerating out-of-zone bar.
+def role_lives(game, role):
+    return max(1, min(10, int(get_game_extras(game).get(role + '_lives', 1))))
+
+def player_max_lives(player):
+    return player.max_lives if player.max_lives is not None else role_lives(player.game, player.role)
+
+def lives_remaining(player):
+    return 0 if player.is_caught else (player.lives_left if player.lives_left is not None else player_max_lives(player))
+
+def gps_age(player):
+    if not player.last_gps_at:
+        return None
+    return max(0, int((datetime.utcnow() - player.last_gps_at).total_seconds()))
+
+def fix_datetime(data):
+    # Client timestamp has already passed validated_fix. Repeated delivery of a
+    # cached position must not extend the age of the server-side GPS fix.
+    if data.get('fix_at') is not None:
+        return datetime.fromtimestamp(float(data['fix_at']) / 1000, tz=timezone.utc).replace(tzinfo=None)
+    return datetime.utcnow()
+
+def validated_fix(data):
+    try:
+        lat, lon = float(data['lat']), float(data['lon'])
+        acc = float(data.get('accuracy', 0))
+        speed = float(data['speed']) if data.get('speed') is not None else None
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180 and 0 <= acc <= 10000):
+            return None
+        if speed is not None and (not math.isfinite(speed) or not 0 <= speed <= 100):
+            speed = None
+        # The browser sends the acquisition time; a stored/stale fix isn't a fresh GPS update.
+        if data.get('fix_at') is not None:
+            age = time.time() - float(data['fix_at']) / 1000
+            if not math.isfinite(age) or age > 30 or age < -15:
+                return None
+        return lat, lon, acc, speed
+    except (TypeError, ValueError, KeyError, OverflowError):
+        return None
+
+SHOT_RANGE_M = 50
+SHOT_ANGLE_DEG = 30
+SHOT_COOLDOWN_SEC = 12
+HIT_PROTECTION_SEC = 10
+SHOT_GPS_FRESH_SEC = 20
+from gevent.lock import RLock
+_life_lock = RLock()
+
+def shot_cooldown(player):
+    if not player.last_shot_at: return 0
+    return max(0, math.ceil(SHOT_COOLDOWN_SEC - (datetime.utcnow() - player.last_shot_at).total_seconds()))
+
+def hit_protected(player):
+    return bool(player.last_hit_at and (datetime.utcnow() - player.last_hit_at).total_seconds() < HIT_PROTECTION_SEC)
+
+def subtract_life(player):
+    player.max_lives = player_max_lives(player)
+    player.lives_left = max(0, lives_remaining(player) - 1)
+    player.last_hit_at = datetime.utcnow()
+    return player.lives_left
+
+def aim_bearing(lat1, lon1, lat2, lon2):
+    a, b = math.radians(lat1), math.radians(lat2)
+    d = math.radians(lon2 - lon1)
+    return math.degrees(math.atan2(math.sin(d) * math.cos(b),
+                       math.cos(a) * math.sin(b) - math.sin(a) * math.cos(b) * math.cos(d))) % 360
+
+def angle_delta(a, b):
+    return abs((a - b + 180) % 360 - 180)
+
+def fresh_for_shot(p):
+    age = gps_age(p)
+    return (age is not None and age <= SHOT_GPS_FRESH_SEC and p.last_lat is not None and
+            p.last_lon is not None and p.last_accuracy is not None and 0 <= p.last_accuracy <= 35)
+
+@app.route('/api/game/<code>/lives', methods=['POST'])
+@login_required
+def configure_lives(code):
+    game = Game.query.filter_by(code=code).first_or_404()
+    if game.creator_id != current_user.id:
+        return jsonify(error='Alleen de spelmaker'), 403
+    if game.status != 'lobby' or game.countdown_until:
+        return jsonify(error='Spel al gestart'), 400
+    data = request.get_json(silent=True) or {}
+    try:
+        uid, count = int(data['user_id']), int(data['max_lives'])
+        if not 1 <= count <= 10: raise ValueError()
+    except (ValueError, KeyError, TypeError):
+        return jsonify(error='Kies 1 t/m 10 levens'), 400
+    p = GamePlayer.query.filter_by(game_id=game.id, user_id=uid).first_or_404()
+    p.max_lives = count
+    db.session.commit()
+    return jsonify(success=True, max_lives=count)
+
+@app.route('/api/game/<code>/snowball', methods=['POST'])
+@login_required
+def api_snowball(code):
+    # A purely virtual outdoor game action. No camera, no weapon, no target coordinates sent to the client.
+    with _life_lock:
+        game = Game.query.filter_by(code=code).first_or_404()
+        me = GamePlayer.query.filter_by(game_id=game.id, user_id=current_user.id).first()
+        if not me or me.role != 'runner':
+            return jsonify(error='Alleen runners kunnen sneeuwballen gooien'), 403
+        if game.status != 'active' or game.is_finished or not game.is_headstart_over or me.is_caught:
+            return jsonify(error='Nu niet beschikbaar'), 400
+        if not get_game_extras(game).get('snowball_enabled'):
+            return jsonify(error='Sneeuwballen staan uit'), 400
+        if get_game_pause_state(game).get('active') or me.is_paused or me.is_offline:
+            return jsonify(error='Niet tijdens pauze of offline'), 400
+        if shot_cooldown(me):
+            return jsonify(error='Even wachten', cooldown=shot_cooldown(me)), 429
+        if not fresh_for_shot(me):
+            return jsonify(error='Wacht op nauwkeurige, actuele GPS'), 400
+        try:
+            heading = float((request.get_json(silent=True) or {})['heading'])
+            if not math.isfinite(heading) or not 0 <= heading < 360: raise ValueError()
+        except (ValueError, TypeError, KeyError):
+            return jsonify(error='Kompas niet beschikbaar'), 400
+        if playfield_status(game, me.last_lat, me.last_lon) in ('outside', 'forbidden'):
+            return jsonify(error='Blijf in het veilige speelveld'), 400
+        me.last_shot_at = datetime.utcnow()
+        candidates = []
+        for p in game.players.filter_by(role='hunter', is_caught=False):
+            if p.is_offline or p.is_paused or not fresh_for_shot(p) or hit_protected(p):
+                continue
+            if playfield_status(game, p.last_lat, p.last_lon) in ('outside', 'forbidden'):
+                continue
+            dist = haversine(me.last_lat, me.last_lon, p.last_lat, p.last_lon)
+            bearing = aim_bearing(me.last_lat, me.last_lon, p.last_lat, p.last_lon)
+            if dist <= SHOT_RANGE_M and (dist <= 2 or angle_delta(heading, bearing) <= SHOT_ANGLE_DEG):
+                candidates.append((dist, p.id, p))
+        if not candidates:
+            db.session.commit()
+            return jsonify(success=True, hit=False, cooldown=SHOT_COOLDOWN_SEC, message='Mis! Probeer opnieuw na de cooldown.')
+        _, _, target = min(candidates, key=lambda x: (x[0], x[1]))
+        left = subtract_life(target)
+        if left == 0:
+            target.is_caught = True
+            target.caught_at = datetime.utcnow()
+            target.caught_by = me.user_id
+        db.session.commit()
+        hub.broadcast(code, 'life_hit', {'user_id': target.user_id, 'lives': left,
+                      'max_lives': player_max_lives(target), 'by': me.user_id})
+        if left == 0 and not game.players.filter_by(role='hunter', is_caught=False).count():
+            finish_game(game, 'all_hunters_out')
+        return jsonify(success=True, hit=True, cooldown=SHOT_COOLDOWN_SEC,
+                       message='Raak! Een hunter verliest een leven.', lives=left)
+
+
 def do_catch(game, me, runner, hunter_user, how='tag'):
     """Mark a runner as caught by hunter `me` (points, badges, broadcast, end of the game)."""
+    if runner.is_caught or hit_protected(runner):
+        return game.players.filter_by(role='runner', is_caught=False).count()
+    left = subtract_life(runner)
+    if left:
+        # Non-final hit: remove one life, clear freezes and grant a brief escape window.
+        effects = get_game_effects(game)
+        (effects.get('frozen') or {}).pop(str(runner.user_id), None)
+        save_game_effects(game, effects)
+        db.session.commit()
+        hub.broadcast(game.code, 'life_hit', {'user_id': runner.user_id, 'lives': left,
+                      'max_lives': player_max_lives(runner), 'by': hunter_user.id})
+        return game.players.filter_by(role='runner', is_caught=False).count()
     runner.is_caught = True; runner.caught_by = hunter_user.id
     runner.caught_at = datetime.utcnow()
     runner.real_name_revealed = True
@@ -2153,7 +2371,7 @@ def _catch_candidates(game, me):
     fresh = datetime.utcnow() - timedelta(seconds=CATCH_GPS_FRESH_SEC)
     out = []
     for p in game.players:
-        if p.role != 'runner' or p.is_caught or p.last_lat is None or not p.last_gps_at or p.last_gps_at < fresh:
+        if p.role != 'runner' or p.is_caught or hit_protected(p) or p.last_lat is None or not p.last_gps_at or p.last_gps_at < fresh:
             continue
         out.append((haversine(me.last_lat, me.last_lon, p.last_lat, p.last_lon), p))
     return sorted(out, key=lambda x: x[0])
@@ -2176,7 +2394,10 @@ def api_catch_action(code):
     if me.is_caught: return jsonify(error='Je bent af'), 400
     if game.progress_pct < CATCH_MIN_PROGRESS_PCT:
         return jsonify(error=f'Vangen kan pas vanaf {CATCH_MIN_PROGRESS_PCT}% van de speeltijd.'), 400
-    if me.last_lat is None: return jsonify(error='GPS nog niet klaar'), 400
+    if me.last_lat is None or gps_age(me) is None or gps_age(me)>CATCH_GPS_FRESH_SEC:
+        return jsonify(error='Wacht op actuele GPS'),400
+    if playfield_status(game,me.last_lat,me.last_lon) in ('outside','forbidden'):
+        return jsonify(error='Blijf in het veilige speelveld'),400
     mode = catch_mode(game)
     action = (request.get_json(silent=True) or {}).get('action')
     effects = get_game_effects(game)
@@ -2194,8 +2415,8 @@ def api_catch_action(code):
         if d > FREEZE_GRAB_M:
             return jsonify(error=f'Nog {round(d)} m. Kom binnen {FREEZE_GRAB_M} m van de bevroren runner.'), 400
         remaining = do_catch(game, me, runner, current_user, how='freeze')
-        return jsonify(success=True, caught=True, remaining=remaining,
-                       message=f'{runner.codename or "Runner"} gepakt! Nog {remaining} runners over.')
+        return jsonify(success=True, caught=runner.is_caught, remaining=remaining,
+                       message=(f'{runner.codename or "Runner"} gepakt! Nog {remaining} runners over.' if runner.is_caught else 'Raak! Eén leven minder.'))
 
     if action != mode or mode == 'tag':
         return jsonify(error='Die manier van vangen staat niet aan in dit spel'), 400
@@ -2215,8 +2436,8 @@ def api_catch_action(code):
         save_game_effects(game, effects)
         if random.random() < chance:
             remaining = do_catch(game, me, runner, current_user, how='lasso')
-            return jsonify(success=True, caught=True, remaining=remaining, cooldown=LASSO_COOLDOWN_SEC,
-                           message=f'Raak! {runner.codename or "Runner"} zit aan je lasso. Nog {remaining} runners over.')
+            return jsonify(success=True, caught=runner.is_caught, remaining=remaining, cooldown=LASSO_COOLDOWN_SEC,
+                           message=(f'Raak! {runner.codename or "Runner"} zit aan je lasso. Nog {remaining} runners over.' if runner.is_caught else 'Raak! Eén leven minder.'))
         return jsonify(success=True, caught=False, cooldown=LASSO_COOLDOWN_SEC,
                        message=f'Mis! De runner stond op {round(d)} m. Je lasso is over {LASSO_COOLDOWN_SEC}s weer klaar.')
 
@@ -2258,7 +2479,7 @@ def check_freeze(game, me, lat, lon, acc):
         hunter_user = db.session.get(User, fr['by'])
         if hunter and hunter_user:
             do_catch(game, hunter, me, hunter_user, how='freeze_move')
-            return {'caught': True, 'moved': round(moved)}
+            return {'caught': bool(me.is_caught), 'moved': round(moved)}
     return {'left': max(0, int(math.ceil(float(fr['until']) - now))), 'moved': round(moved)}
 
 @app.route('/api/game/<code>/class_power', methods=['POST'])
@@ -2659,7 +2880,11 @@ def theme_ui(theme):
 def _existing_bg(name):
     """Background chosen in the admin portal, but only if the file really exists
     (older databases were seeded with a default that was never shipped)."""
-    if not name or not os.path.isfile(os.path.join(app.config['BG_FOLDER'], os.path.basename(name))):
+    if not name or os.path.basename(name) != name:
+        return ''
+    if not os.path.isfile(os.path.join(app.config['BG_FOLDER'], name)) and not (
+        name.startswith('vx-christmas-') and os.path.isfile(os.path.join(app.root_path, 'static', 'img', name))
+    ):
         return ''
     return name
 
@@ -3232,7 +3457,7 @@ def send_game_summary_email(game):
 # â”€â”€ Auth routes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 @app.route('/')
 def index():
-    humans = User.query.filter(User.is_bot.isnot(True))
+    humans = User.query.filter(User.is_bot.isnot(True), User.is_guest.isnot(True))
     top_hunters = humans.order_by(User.hunter_wins.desc()).limit(5).all()
     top_runners = humans.order_by(User.runner_wins.desc()).limit(5).all()
     top_points  = humans.order_by(User.total_points.desc()).limit(5).all()
@@ -3241,7 +3466,7 @@ def index():
                    .order_by(NewsArticle.created_at.desc()).limit(3).all())
     games_catalog = GameCatalog.query.order_by(GameCatalog.sort_order).all()
     total_games  = Game.query.filter_by(status='finished').count()
-    total_users  = User.query.filter(User.is_bot.isnot(True)).count()
+    total_users  = humans.count()
     return render_template('index.html', top_hunters=top_hunters,
                            top_runners=top_runners, top_points=top_points,
                            needs_setup=needs_setup, recent_news=recent_news,
@@ -3275,7 +3500,7 @@ def login():
     if current_user.is_authenticated: return redirect(url_for('dashboard'))
     if request.method == 'POST':
         u = User.query.filter_by(username=request.form.get('username', '').strip()).first()
-        if u and not u.is_bot and u.check_password(request.form.get('password', '')):
+        if u and not u.is_bot and not u.is_guest and u.check_password(request.form.get('password', '')):
             ip = get_client_ip()
             # Log the login
             log_activity('login', f'IP:{ip}', user_id=u.id)
@@ -3574,7 +3799,9 @@ def new_game():
         generate_qr(game.code, app.config['BASE_URL'])
         return redirect(url_for('lobby', code=game.code))
     default_game_name = f'{site_context()["site_name"]} {datetime.now().strftime("%d-%m-%Y %H:%M")}'
-    return render_template('new_game.html', default_game_name=default_game_name,
+    christmas=SoundTheme.query.filter_by(slug='kerst').first()
+    christmas_preview={'id':christmas.id,'images':{k:site_image(k,christmas.id) for k in sorted(IMAGE_KEYS) if k.startswith(('img_role_','img_style_','img_extra_','diff_'))}} if christmas else {}
+    return render_template('new_game.html', default_game_name=default_game_name, christmas_preview=christmas_preview,
                            saved_playfield=get_profile_playfield(current_user.id) or get_latest_global_playfield(),
                            saved_playfields=get_global_playfields(),
                            profile_playfields=get_profile_playfields_for_user(current_user.id),
@@ -3645,9 +3872,103 @@ def api_get_shared_playfield(code):
         return jsonify(error='Deze speelveld-code bestaat niet (meer)'), 404
     return jsonify(success=True, name=shared.get('name'), owner=shared.get('owner'), data=shared['data'])
 
+_guest_attempts = {}
+GUEST_MAX_PER_GAME = 80
+
+def guest_allowed(game):
+    return bool(game and game.status == 'lobby' and not game.countdown_until
+                and get_game_extras(game).get('guest_join'))
+
+def guest_form(game, error=None, status=200):
+    if 'guest_csrf' not in session:
+        session['guest_csrf'] = secrets.token_urlsafe(24)
+    return render_template('guest_join.html', game=game, error=error,
+                           csrf=session['guest_csrf'], allowed=guest_allowed(game)), status
+
+@app.route('/join/<code>/guest', methods=['GET', 'POST'])
+def join_guest(code):
+    code = code.upper()
+    game = Game.query.filter_by(code=code).first_or_404()
+    if current_user.is_authenticated:
+        return redirect(url_for('join', code=code))
+    if request.method == 'GET':
+        return guest_form(game)
+    if not guest_allowed(game):
+        return guest_form(game, 'Dit spel accepteert geen nieuwe gasten meer.', 403)
+    token = request.form.get('csrf', '')
+    if not token or not secrets.compare_digest(token, session.get('guest_csrf', '')):
+        return guest_form(game, 'Sessie verlopen. Probeer opnieuw.', 400)
+    # Bound memory and attempts; allow a group using the same WiFi to join.
+    now = time.time()
+    for k in list(_guest_attempts):
+        if now - _guest_attempts[k][0] >= 600:
+            del _guest_attempts[k]
+    ip = get_client_ip()
+    window, attempts = _guest_attempts.get(ip, (now, 0))
+    if attempts >= 100 or (len(_guest_attempts) >= 5000 and ip not in _guest_attempts):
+        return guest_form(game, 'Te veel pogingen. Probeer later opnieuw.', 429)
+    _guest_attempts[ip] = (window, attempts + 1)
+    name = ' '.join(request.form.get('name', '').split())
+    # No markup / control characters in guest names (also used in live game markup).
+    if not 2 <= len(name) <= 35 or not all(c.isalnum() or c in " -_" for c in name):
+        return guest_form(game, 'Gebruik 2-35 letters, cijfers, spaties of een streepje.', 400)
+    role = request.form.get('role')
+    if role not in ('hunter', 'runner'):
+        return guest_form(game, 'Kies Hunter of Runner.', 400)
+    if game.players.count() >= GUEST_MAX_PER_GAME:
+        return guest_form(game, 'Deze lobby is vol.', 409)
+    username = name
+    # Guest names never overwrite or authenticate existing accounts.
+    while User.query.filter_by(username=username).first():
+        username = f'{name} - {secrets.token_hex(2)}'
+    user = User(username=username, password_hash='!guest-no-password!', is_guest=True,
+                guest_game_id=game.id, is_admin=False, is_owner=False, email_verified=False)
+    db.session.add(user); db.session.flush()
+    codename = assign_codename(role, game.id)
+    db.session.add(GamePlayer(game_id=game.id, user_id=user.id, role=role,
+                              codename=codename, offline_uses_left=game.offline_uses))
+    db.session.commit()
+    session.pop('guest_csrf', None)
+    login_user(user, remember=False)
+    hub.broadcast(code, 'player_joined', {'user_id': user.id, 'username': username,
+                                         'codename': codename, 'role': role})
+    return redirect(url_for('lobby', code=code))
+
+@app.before_request
+def limit_guest_session():
+    # A guest is an internal game identity, not a fully registered VenTrax account.
+    ep = request.endpoint or ''
+    if ep == 'static' or not current_user.is_authenticated or not current_user.is_guest:
+        return
+    if ep in ('static', 'bg_file', 'uploaded_file', 'audio_file', 'sound_theme_file',
+              'qr_image', 'web_manifest', 'service_worker', 'api_sound_theme_default', 'gps_help', 'logout'):
+        return
+    g = db.session.get(Game, current_user.guest_game_id)
+    gp = GamePlayer.query.filter_by(game_id=g.id, user_id=current_user.id).first() if g else None
+    if not gp:
+        logout_user()
+        return redirect(url_for('join'))
+    if ep in ('dashboard', 'join', 'index', 'login'):
+        if g.status == 'finished':
+            logout_user()
+            return redirect(url_for('join'))
+        return redirect(game_url_for_player(gp))
+    code = (request.view_args or {}).get('code')
+    if code == g.code and (request.path.startswith(('/api/game/', '/game/', '/lobby/', '/ws/'))
+                           or ep == 'api_sound_theme_game'):
+        return
+    return jsonify(error='Gasttoegang is alleen geldig voor je eigen spel.'), 403
+
 @app.route('/join', methods=['GET', 'POST'])
-@login_required
 def join():
+    if not current_user.is_authenticated:
+        code = (request.form.get('code') or request.args.get('code') or '').strip().upper()
+        if code:
+            game = Game.query.filter_by(code=code).first()
+            if game:
+                return redirect(url_for('join_guest', code=code))
+            flash('Spel niet gevonden.', 'warning')
+        return render_template('join.html', prefill=code)
     blocked = require_verified_for_play()
     if blocked: return blocked
     existing = open_game_for_user(current_user.id)
@@ -3696,6 +4017,7 @@ def join_team(code):
             flash(f'Je zit al in een spel. Je wordt doorgestuurd naar {existing.game.name}.', 'warning')
             return redirect(game_url_for_player(existing))
         role = request.form.get('role', 'runner')
+        if role not in ('hunter', 'runner'): return jsonify(error='Ongeldige rol'), 400
         codename = assign_codename(role, game.id)
         db.session.add(GamePlayer(
             game_id=game.id, user_id=current_user.id, role=role,
@@ -3719,6 +4041,8 @@ def join_team(code):
 def api_lobby_state(code):
     """Returns current lobby player list â€” used as WS fallback."""
     game = Game.query.filter_by(code=code).first_or_404()
+    if not GamePlayer.query.filter_by(game_id=game.id, user_id=current_user.id).first():
+        return jsonify(error='Niet in spel'), 403
     countdown_remaining = 0
     countdown_until = None
     if game.countdown_until and datetime.utcnow() < game.countdown_until:
@@ -3732,6 +4056,8 @@ def api_lobby_state(code):
             'codename':  p.codename,
             'role':      p.role,
             'gps':       p.gps_enabled,
+            'gps_age': gps_age(p),
+            'max_lives': player_max_lives(p),
             'camera':    p.camera_enabled,
             'is_ready':  p.is_ready,
             'is_creator': p.user_id == game.creator_id,
@@ -3753,7 +4079,7 @@ def lobby(code):
     game = Game.query.filter_by(code=code).first_or_404()
     me   = GamePlayer.query.filter_by(game_id=game.id, user_id=current_user.id).first()
     if not me: return redirect(url_for('join_team', code=code))
-    if game.status == 'active' and me.gps_enabled:
+    if game.status != 'lobby':
         return redirect(url_for('game_dashboard', code=code))
     players = GamePlayer.query.filter_by(game_id=game.id).all()
     qr_file = f"qr_{code}.png"
@@ -3763,7 +4089,7 @@ def lobby(code):
     join_url = f"{app.config['BASE_URL']}/join?code={code}"
     return render_template('lobby.html', class_loadouts=CLASS_LOADOUTS, game=game, me=me, players=players,
                            qr_file=qr_file, join_url=join_url,
-                           game_extras=get_game_extras(game), **game_sound_ctx(game))
+                           game_extras=get_game_extras(game), push_key=vxpush.settings()[0] if vxpush.enabled() else "", **game_sound_ctx(game))
 
 def game_settings_dict(game):
     return {
@@ -3858,14 +4184,18 @@ def game_dashboard(code):
     ensure_game_finished_if_needed(game)
     me   = GamePlayer.query.filter_by(game_id=game.id, user_id=current_user.id).first()
     if not me: return redirect(url_for('join'))
-    if game.status == 'lobby' or not me.gps_enabled:
+    if game.status == 'lobby':
         return redirect(url_for('lobby', code=code))
     missions = PHOTO_MISSIONS if game.feat_photo_missions else []
+    sound_ctx=game_sound_ctx(game)
     return render_template('game_dashboard.html', game=game, me=me, missions=missions, game_icons=game_icons(),
                            playfield=get_playfield(game),
                            my_class=get_player_class(game, current_user.id),
                            CATCH_MIN_PROGRESS_PCT=CATCH_MIN_PROGRESS_PCT,
-                           **game_sound_ctx(game))
+                           snowball_enabled=bool(get_game_extras(game).get('snowball_enabled')),
+                           shrinking_zone=bool(get_game_extras(game).get('shrinking_zone')),
+                           max_lives=player_max_lives(me), lives=lives_remaining(me),
+                           **sound_ctx)
 
 # â”€â”€ API: Lobby â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 @app.route('/api/game/<code>/gps_status', methods=['POST'])
@@ -3874,18 +4204,24 @@ def api_gps_status(code):
     game = Game.query.filter_by(code=code).first_or_404()
     me   = GamePlayer.query.filter_by(game_id=game.id, user_id=current_user.id).first()
     if not me: return jsonify(error='Niet in spel'), 403
-    d = request.get_json()
-    me.gps_enabled    = d.get('gps', False)
-    me.camera_enabled = d.get('camera', False)
+    d = request.get_json(silent=True) or {}
+    if game.status == 'finished':
+        return jsonify(error='Spel afgelopen'), 410
+    if game.status == 'active':
+        return jsonify(success=True)  # never reset ongoing GPS or readiness by a delayed lobby request
+    if 'gps' in d:
+        me.gps_enabled = d.get('gps') is True
+    if 'camera' in d:
+        me.camera_enabled = d.get('camera') is True
     if me.gps_enabled:
         if d.get('lat') is not None and d.get('lon') is not None:
-            me.last_lat = d.get('lat')
-            me.last_lon = d.get('lon')
-            me.last_accuracy = d.get('accuracy')
-            me.last_seen = datetime.utcnow()
+            fix = validated_fix(d)
+            if fix is None: return jsonify(error='Ongeldige locatie'), 400
+            me.last_lat, me.last_lon, me.last_accuracy, _ = fix
+            me.last_seen = datetime.utcnow(); me.last_gps_at = fix_datetime(d)
     else:
         me.is_ready = False
-        if game.status == 'lobby':
+        if game.status == 'lobby' and not d.get('temporary'):
             db.session.delete(me)
             db.session.commit()
             hub.broadcast(code, 'player_left', {'user_id': current_user.id, 'username': current_user.username, 'gps_denied': True})
@@ -3906,7 +4242,8 @@ def api_ready(code):
     me   = GamePlayer.query.filter_by(game_id=game.id, user_id=current_user.id).first()
     if not me: return jsonify(error='Niet in spel'), 403
     ready = request.get_json().get('ready', False)
-    if ready and not me.gps_enabled: return jsonify(error='Zet eerst GPS aan'), 400
+    if ready and (not me.gps_enabled or gps_age(me) is None or gps_age(me) > 45):
+        return jsonify(error='Wacht eerst op een actuele GPS-locatie'), 400
     me.is_ready = ready; db.session.commit()
     hub.broadcast(code, 'player_ready', {'user_id': current_user.id, 'is_ready': ready,
                                           'codename': me.codename})
@@ -3940,7 +4277,7 @@ def api_switch_role(code):
 def api_start_game(code):
     game = Game.query.filter_by(code=code).first_or_404()
     if game.creator_id != current_user.id: return jsonify(error='Alleen maker'), 403
-    if game.status != 'lobby':             return jsonify(error='Al gestart'),   400
+    if game.status != 'lobby' or game.countdown_until: return jsonify(error='Al gestart'), 400
     f = request.get_json(silent=True) or {}
     force_start = bool(f.get('force_start'))
     players  = game.players.all()
@@ -3951,7 +4288,8 @@ def api_start_game(code):
     not_ready = [p for p in players if not p.is_ready]
     if not_ready:
         return jsonify(error='Niet klaar: ' + ', '.join(p.user.username for p in not_ready)), 400
-    no_gps = [p for p in players if not p.gps_enabled or p.last_lat is None or p.last_lon is None]
+    no_gps = [p for p in players if not p.gps_enabled or p.last_lat is None or p.last_lon is None
+              or (not p.user.is_bot and (gps_age(p) is None or gps_age(p) > 45))]
     if no_gps:
         return jsonify(error='GPS ontbreekt bij: ' + ', '.join(p.user.username for p in no_gps)), 400
     missing_camera = [p.user.username for p in players if not p.camera_enabled]
@@ -3987,6 +4325,8 @@ def api_start_game(code):
                 g2.started_at = datetime.utcnow()
                 for p in g2.players.all():
                     p.user.total_games += 1
+                    p.max_lives = player_max_lives(p)
+                    p.lives_left = p.max_lives
                     p.last_seen = g2.started_at        # everybody counts as present at the start
                 SiteSetting.set(_zone_state_key(g2.id), '{}')    # everybody starts with a full life bar
                 db.session.commit()
@@ -4061,9 +4401,6 @@ def api_state(code):
     if me.role == 'hunter':
         ht = (Target.query.filter_by(game_id=game.id, hunter_id=current_user.id, is_active=True)
               .order_by(Target.activated_at.desc()).first())
-        if not ht:
-            ht = (Target.query.filter_by(game_id=game.id, is_active=True)
-                  .order_by(Target.activated_at.desc()).first())
         if ht and ht.expires_at and now < ht.expires_at:
             runner_gp = GamePlayer.query.filter_by(game_id=game.id, user_id=ht.runner_id).first()
             hunter_active_target = {
@@ -4087,22 +4424,25 @@ def api_state(code):
                 hub.broadcast(code, 'runner_online', {
                     'user_id': op.user_id,
                     'codename': op.codename,
-                    'lat': op.last_lat,
-                    'lon': op.last_lon,
                     'forced': True,
                 })
                 if op.last_lat is not None and op.last_lon is not None:
                     hub.broadcast(code, 'runner_location', {
                         'user_id': op.user_id,
-                        'lat': op.last_lat,
-                        'lon': op.last_lon,
-                        'acc': op.last_accuracy,
                         'forced_online': True,
                     })
 
     effects = get_game_effects(game)
     players = []
     pause_active = bool(pause_state.get('active'))
+    visible_key = f'hunter_visible:{game.id}'
+    try:
+        released = json.loads(SiteSetting.get(visible_key, '{}') or '{}') if me.role == 'hunter' else {}
+    except (ValueError, TypeError):
+        released = {}
+    if not isinstance(released, dict):
+        released = {}
+    previous_released = dict(released)
     for p in game.players:
         pd = {
             'id': p.user_id,
@@ -4112,6 +4452,8 @@ def api_state(code):
             'role': p.role,
             'is_ready': p.is_ready,
             'gps': p.gps_enabled,
+            'gps_age': gps_age(p),
+            'lives': lives_remaining(p), 'max_lives': player_max_lives(p),
             'points': round(p.points, 2),
             'distance': round(p.distance),
             'is_offline': p.is_offline,
@@ -4133,6 +4475,7 @@ def api_state(code):
                 pd['lat'] = snap['lat']; pd['lon'] = snap['lon']
                 pd['location_live'] = bool(snap.get('live'))
                 pd['location_slot'] = snap.get('slot')
+                pd['location_observed_at'] = snap.get('observed_at')
                 if snap.get('delayed_until'):
                     pd['location_delayed'] = True                    # sits in a schuilkelder: the update comes later
             glitch_until = float(effects.get('glitches', {}).get(str(p.user_id), 0) or 0)
@@ -4144,6 +4487,7 @@ def api_state(code):
                 pd['lat'], pd['lon'] = p.last_lat, p.last_lon
                 pd['location_live'] = True
                 pd['tracked_left'] = tracked
+                pd['location_observed_at'] = utc_iso(p.last_gps_at or p.last_seen)
                 pd.pop('glitched', None); pd.pop('location_delayed', None)
             decoy = (effects.get('decoys') or {}).get(str(p.user_id))
             if decoy and not tracked and float(decoy.get('until') or 0) > _now_ts() and 'lat' in pd:
@@ -4161,14 +4505,24 @@ def api_state(code):
             pd['distance_to'] = round(haversine(me.last_lat, me.last_lon,
                                                  p.last_lat, p.last_lon))
 
-        # Hacker: give fake coordinates if active
-        if (me.role == 'hunter' and p.role == 'runner'
-                and p.hacker_active and p.hacker_until
-                and datetime.utcnow() < p.hacker_until and p.last_lat):
-            pd['lat'] = p.last_lat + random.uniform(-0.005, 0.005)
-            pd['lon'] = p.last_lon + random.uniform(-0.005, 0.005)
-
+        # Always store only the position(s) already authorised for hunters, including
+        # active game effects. Never materialise a new position during offline/pause.
+        if me.role == 'hunter' and p.role == 'runner' and game.is_headstart_over:
+            key = str(p.user_id)
+            if 'lat' in pd and 'lon' in pd:
+                if p.hacker_active and p.hacker_until and now < p.hacker_until:
+                    pd['lat'], pd['lon'] = _destination_point(pd['lat'], pd['lon'], 250, (p.user_id*83)%360)
+                    pd.pop('alt', None)
+                observed = pd.get('location_observed_at') or utc_iso(p.last_gps_at or p.last_seen or now)
+                record = {'lat': pd['lat'], 'lon': pd['lon'], 'observed_at': observed}
+                if pd.get('alt'):
+                    record['alt'] = pd['alt']
+                released[key] = record
+            if key in released and not p.is_caught:
+                pd['last_visible'] = released[key]
         players.append(pd)
+    if me.role == 'hunter' and released != previous_released:
+        SiteSetting.set(visible_key, json.dumps(released))
 
     nearest_hunter = None
     if me.role == 'runner' and me.last_lat:
@@ -4195,6 +4549,9 @@ def api_state(code):
         my_role=me.role, my_codename=me.codename,
         my_points=round(me.points, 2), my_distance=round(me.distance),
         my_gps=me.gps_enabled, is_finished=game.is_finished,
+        my_lives=lives_remaining(me), max_lives=player_max_lives(me),
+        snowball_enabled=bool(get_game_extras(game).get('snowball_enabled')),
+        snowball_cooldown=shot_cooldown(me),
         winner_role=end_result.get('winner_role'), end_reason=end_result.get('reason'),
         end_message=end_result.get('message'), no_points=bool(end_result.get('no_points')),
         playfield_status=playfield_status(game, me.last_lat, me.last_lon) if me.last_lat is not None and me.last_lon is not None else 'unknown',
@@ -4286,6 +4643,9 @@ def finish_game(game, reason='manual', broadcast=True):
         winner_role = 'runner'
         message = 'Er zijn geen actieve hunters meer. Runners hebben gewonnen.'
     game.status = 'finished'
+    SiteSetting.query.filter_by(key=f'push_subscriptions:{game.id}').delete(synchronize_session=False)
+    for key in list(_PUSH_PRESENCE):
+        if key[0]==game.id: _PUSH_PRESENCE.pop(key,None)
     game.ended_at = datetime.utcnow()
     if winner_role in ('hunter', 'runner') and not no_points:
         for p in game.players:
@@ -4350,6 +4710,67 @@ def sweep_finished_active_games():
         if g.ended_at and (now - g.ended_at).total_seconds() > 15 * 60:
             db.session.delete(g)
     db.session.commit()
+    # Guest identities whose games no longer exist become non-identifying; keep FK history.
+    for u in User.query.filter_by(is_guest=True).filter(User.guest_game_id.isnot(None)).all():
+        if db.session.get(Game, u.guest_game_id) is None:
+            u.username = f'Gast-{u.id}-{secrets.token_hex(4)}'
+            u.guest_game_id = None
+    db.session.commit()
+
+# Push subscriptions are per game and account, never exposed in state or logs.
+_PUSH_PRESENCE = {}
+def push_subscriptions(game):
+    try:
+        data=json.loads(SiteSetting.get(f'push_subscriptions:{game.id}', '{}') or '{}')
+        return data if isinstance(data,dict) else {}
+    except (ValueError,TypeError):
+        return {}
+
+@app.route('/api/game/<code>/push', methods=['POST'])
+@login_required
+def api_push_subscription(code):
+    game=Game.query.filter_by(code=code).first_or_404()
+    if not GamePlayer.query.filter_by(game_id=game.id,user_id=current_user.id).first():
+        return jsonify(error='Niet in spel'),403
+    if game.status!='lobby' or not vxpush.enabled():
+        return jsonify(error='Alleen beschikbaar in de lobby met Web Push ingesteld'),400
+    data=request.get_json(silent=True) or {}
+    if not vxpush.valid_subscription(data):
+        return jsonify(error='Ongeldig push-abonnement'),400
+    subscriptions=push_subscriptions(game)
+    subscriptions[str(current_user.id)]={'endpoint':data['endpoint'],'keys':data['keys']}
+    SiteSetting.set(f'push_subscriptions:{game.id}',json.dumps(subscriptions))
+    return jsonify(success=True)
+
+@app.route('/api/game/<code>/presence', methods=['POST'])
+@login_required
+def api_game_presence(code):
+    game=Game.query.filter_by(code=code).first_or_404()
+    if game.status!='active' or not GamePlayer.query.filter_by(game_id=game.id,user_id=current_user.id).first():
+        return jsonify(error='Niet in spel'),403
+    data=request.get_json(silent=True) or {}
+    if type(data.get('visible')) is not bool:
+        return jsonify(error='Ongeldige status'),400
+    _PUSH_PRESENCE[(game.id,current_user.id)]=(data['visible'],time.time())
+    return jsonify(success=True)
+
+def notify_zone_push(game, tag, body, only_user=None):
+    if not vxpush.enabled():
+        return
+    subscriptions=push_subscriptions(game)
+    for player in game.players:
+        if player.is_caught or (only_user is not None and player.user_id!=only_user):
+            continue
+        sub=subscriptions.get(str(player.user_id))
+        if not sub:
+            continue
+        visible,when=_PUSH_PRESENCE.get((game.id,player.user_id),(True,0))
+        age=gps_age(player)
+        if visible and age is not None and age<30:
+            continue
+        if not visible and time.time()-when>game.duration_minutes*60+600:
+            continue
+        vxpush.enqueue(sub, 'VenTrax GPS', body, game.code, tag)
 
 @app.route('/api/game/<code>/location', methods=['POST'])
 @login_required
@@ -4360,12 +4781,22 @@ def api_location(code):
     if ensure_game_finished_if_needed(game):
         return jsonify(error='Spel afgelopen', status='finished'), 410
     if game.status != 'active': return jsonify(error='Spel niet actief'), 400
-    d = request.get_json()
-    lat = d.get('lat'); lon = d.get('lon'); acc = d.get('accuracy', 0)
-    speed_ms = d.get('speed')  # speed in m/s from Geolocation API
-    if lat is None or lon is None: return jsonify(error='Ongeldige locatie'), 400
-
-    if me.last_lat and me.last_lon:
+    d = request.get_json(silent=True) or {}
+    fix = validated_fix(d)
+    if fix is None: return jsonify(error='Ongeldige locatie'), 400
+    lat, lon, acc, speed_ms = fix
+    acquired = fix_datetime(d)
+    if type(d.get('visible')) is bool:
+        _PUSH_PRESENCE[(game.id,me.user_id)]=(d['visible'],time.time())
+    if me.last_gps_at and acquired <= me.last_gps_at:
+        return jsonify(success=True, duplicate=True, points=round(me.points, 2), distance=round(me.distance),
+                       zone_pressure=get_zone_pressure(game, me.user_id), eliminated=bool(me.is_caught))
+    gps_gap = (acquired-me.last_gps_at).total_seconds() if me.last_gps_at else 0
+    recovering = gps_gap > 35
+    old_position = (me.last_lat, me.last_lon) if me.last_lat is not None and me.last_lon is not None else None
+    if me.is_caught:
+        return jsonify(success=True, eliminated=True, points=round(me.points, 2), distance=round(me.distance))
+    if me.last_lat is not None and me.last_lon is not None and not me.is_paused and acc <= 50:
         dist = haversine(me.last_lat, me.last_lon, lat, lon)
         if 0 < dist < 500:  # sanity: max 500m per update
             pts = calc_points(dist, speed_ms, game.multiplier_for(me.role))
@@ -4382,20 +4813,21 @@ def api_location(code):
     me.last_lat = lat; me.last_lon = lon
     me.last_accuracy = acc; me.last_speed_ms = speed_ms
     me.last_seen = datetime.utcnow(); me.gps_enabled = True
-    me.last_gps_at = me.last_seen
+    me.last_gps_at = acquired
     _maybe_log_location_ping(game, current_user.id, lat, lon)
     hazard_messages = check_hazard_triggers(game, me, code)
     outside_m = playfield_outside_distance_m(game, lat, lon)
     forbidden = in_forbidden_area(game, lat, lon)
-    zone_pressure = update_zone_pressure(game, me, outside_m, forbidden, acc)
+    zone_pressure = update_zone_pressure(game, me, outside_m, forbidden, acc, recovering=recovering, old_position=old_position, gps_gap=gps_gap)
     eliminated = False
-    if outside_m > zone_margin_m(acc):
+    if zone_pressure.get('outside'):
         # One warning when you step outside (the life bar shows the rest), not one on every GPS update.
         if zone_pressure.get('just_left'):
+            notify_zone_push(game, 'zone-out', 'Je laatst gemelde locatie is buiten de veilige zone. Open het spel en keer veilig terug!', only_user=me.user_id)
             hazard_messages.append('Je bent in een verboden gebied. Ga direct weg!' if forbidden
                                    else 'Je bent buiten het speelveld. Ga direct terug!')
             log_activity('playfield_violation', f'{me.codename or current_user.username} buiten speelveld in {game.code}')
-        if zone_pressure.get('seconds', 0) >= zone_pressure.get('limit_sec', 30) and not me.is_caught:
+        if zone_pressure.get('seconds', 0) >= zone_pressure.get('limit_sec', 30) and not me.is_caught and acc<=50:
             me.is_caught = True
             eliminated = True
             hub.broadcast(code, 'player_zone_out', {
@@ -4427,10 +4859,10 @@ def api_location(code):
 
     if me.role == 'runner' and not me.is_caught and not me.is_offline and not me.is_paused:
         hub.broadcast(code, 'runner_location',
-                      {'user_id': current_user.id, 'lat': lat, 'lon': lon, 'acc': acc})
+                      {'user_id': current_user.id})
     elif me.role == 'hunter' and not me.is_caught:
         hub.broadcast(code, 'hunter_location',
-                      {'user_id': current_user.id, 'lat': lat, 'lon': lon})
+                      {'user_id': current_user.id})
     nearest_hunter = None
     if me.role == 'runner' and not me.is_caught:
         dists = [haversine(lat, lon, p.last_lat, p.last_lon)
@@ -4637,14 +5069,20 @@ def api_catch_runner(code):
                                         role='runner').first()
     if not runner: return jsonify(error='Runner niet gevonden'), 404
     if runner.is_caught: return jsonify(error='Al gepakt'), 400
+    if me.is_caught or me.is_paused or get_game_pause_state(game).get('active'): return jsonify(error='Nu niet beschikbaar'), 400
+    if hit_protected(runner): return jsonify(error='Runner heeft even bescherming'), 400
     if me.last_lat is None or me.last_lon is None or runner.last_lat is None or runner.last_lon is None:
         return jsonify(error='Locatie onbekend, probeer opnieuw'), 400
+    if any(gps_age(p) is None or gps_age(p)>CATCH_GPS_FRESH_SEC for p in (me,runner)):
+        return jsonify(error='Wacht op actuele GPS van beide spelers'),400
+    if any(playfield_status(game,p.last_lat,p.last_lon) in ('outside','forbidden') for p in (me,runner)):
+        return jsonify(error='Blijf in het veilige speelveld'),400
     dist = haversine(me.last_lat, me.last_lon, runner.last_lat, runner.last_lon)
     if dist > CATCH_MAX_DISTANCE_M:
         return jsonify(error=f'Te ver weg ({round(dist)}m) - kom binnen {CATCH_MAX_DISTANCE_M}m van de runner.'), 400
 
     remaining = do_catch(game, me, runner, current_user, how='tag')
-    return jsonify(success=True, remaining=remaining)
+    return jsonify(success=True, caught=runner.is_caught, lives=lives_remaining(runner), remaining=remaining)
 
 @app.route('/api/game/<code>/emergency', methods=['POST'])
 @login_required
@@ -4937,11 +5375,13 @@ def api_leave_game(code):
     me   = GamePlayer.query.filter_by(game_id=game.id, user_id=current_user.id).first()
     if not me: return jsonify(error='Niet in spel'), 403
     if game.status == 'finished':
+        if current_user.is_guest: logout_user()
         return jsonify(success=True, redirect=url_for('dashboard'), status='finished')
     if game.status == 'lobby':
         # In lobby: just remove the player
         db.session.delete(me); db.session.commit()
         hub.broadcast(code, 'player_left', {'user_id': current_user.id, 'username': current_user.username})
+        if current_user.is_guest: logout_user()
         return jsonify(success=True, redirect=url_for('dashboard'))
     # During game: mark as left, check if game can continue
     me.is_caught = True  # treat as out
@@ -4958,6 +5398,8 @@ def api_leave_game(code):
         if promoted:
             old_codename = promoted.codename or promoted.user.username
             promoted.role = 'hunter'
+            promoted.max_lives = role_lives(game, 'hunter')
+            promoted.lives_left = min(promoted.max_lives, max(1, lives_remaining(promoted)))
             promoted.codename = assign_codename('hunter', game.id)
             promoted.is_offline = False
             promoted.offline_since = None
@@ -4986,6 +5428,7 @@ def api_leave_game(code):
         # Game can no longer continue
         finish_game(game, 'player_left')
         end_result = get_game_end_result(game)
+        if current_user.is_guest: logout_user()
         return jsonify(
             success=True,
             game_ended=True,
@@ -5005,6 +5448,7 @@ def api_leave_game(code):
             'remaining_hunters': active_hunters,
             'remaining_runners': active_runners,
         })
+    if current_user.is_guest: logout_user()
     return jsonify(success=True, redirect=url_for('dashboard'))
 
 # â”€â”€ Reports â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -5496,7 +5940,17 @@ def sound_theme_payload(theme):
                 'id': c.id, 'url': f'/audio/themes/{c.filename}',
                 'volume': max(0, min(100, c.volume if c.volume is not None else 100)),
             })
+    if theme.skin == 'christmas':
+        # Built-ins are shipped outside Docker's mounted upload/audio volume.
+        # Uploaded admin clips continue to take precedence.
+        for event in SOUND_EVENT_KEYS:
+            if event in events or event == 'site_music' or (event == 'ambient' and not theme.synth):
+                continue
+            path=os.path.join(app.root_path,'static','sfx','christmas',event+'.mp3')
+            if os.path.isfile(path):
+                events[event]=[{'id':0,'url':f'/static/sfx/christmas/{event}.mp3','volume':100}]
     version = f"{theme.id}-{theme.volume}-{theme.near_m}-{theme.close_m}-" + '.'.join(str(c.id) for c in theme.clips)
+    if theme.skin=='christmas': version+='-winter-fx1'
     return {
         'id': theme.id, 'slug': theme.slug, 'name': theme.name, 'skin': theme.skin or 'classic',
         'synth': bool(theme.synth), 'volume': max(0, min(100, theme.volume if theme.volume is not None else 80)),
@@ -6791,6 +7245,8 @@ def zone_config(game):
         'headstart_sec': game.headstart_minutes * 60,
         'first_sec': int(ex.get('zone_first_min', 10)) * 60,
         'interval_sec': int(ex.get('zone_interval_min', 8)) * 60,
+        'transition_min_sec': max(3, int(ex.get('zone_transition_min', 3))) * 60,
+        'walk_kmh': 4, 'safety_sec': 60,
         'warning_sec': int(ex.get('zone_interval_min', 8)) * 30,     # announced halfway: time to walk to the new centre
         'factor': math.sqrt(1.0 - int(ex.get('zone_shrink_pct', 30)) / 100.0),      # 30% = the AREA gets 30% smaller
         'min_radius_m': float(ex.get('zone_min_m', 350)),
@@ -6814,9 +7270,13 @@ def zone_info(game):
     nxt = st.get('phase', 0) + 1
     t_next = cfg['headstart_sec'] + cfg['first_sec'] + (nxt - 1) * cfg['interval_sec']
     pending = st.get('pending')
+    if st.get('last_shrink_at') is not None:
+        t_next = st['last_shrink_at'] + cfg['interval_sec']
+    if pending:
+        t_next = pending['at']
     return {'phase': st.get('phase', 0), 'final': bool(st.get('final')),
             'next_in': None if st.get('final') else max(0, int(t_next - game.effective_elapsed)),
-            'pending': ({'phase': pending['phase'], 'points': pending['points'], 'center': pending['center']}
+            'pending': ({'phase': pending['phase'], 'points': pending['points'], 'center': pending['center'], 'revision':pending.get('revision',0)}
                         if pending else None)}
 
 def ensure_zone_playfield(game):
@@ -6856,17 +7316,41 @@ def _zone_loop(code):
                 pf = ensure_zone_playfield(game)
                 if not pf:
                     continue
-                state, events = zonelib.step(zone_state(game), game.effective_elapsed, cfg, pf['points'])
-                SiteSetting.set(_zone_shrink_key(game.id), json.dumps(state))
+                spots = [{'lat': p.last_lat, 'lng': p.last_lon} for p in game.players
+                         if not p.is_caught and p.last_lat is not None and p.last_lon is not None]
+                state, events = zonelib.step(zone_state(game), game.effective_elapsed, cfg, pf['points'],
+                                             forbidden=pf.get('forbidden'), players=spots)
+                # Warn hidden/stale clients at most once per threshold; no coordinates in push.
+                pending=state.get('pending')
+                if pending:
+                    left=pending['at']-game.effective_elapsed
+                    sent=pending.setdefault('push_thresholds',[])
+                    due=[t for t in (120,60,30) if 0<left<=t and t not in sent]
+                    if due:
+                        sent.extend(due)
+                        notify_zone_push(game, f'zone-{pending["phase"]}', f'Nieuwe zone over ongeveer {max(1,math.ceil(left))} seconden. Open het spel en ga via veilige paden naar de oranje zone.')
+                # Both changes in one transaction (SiteSetting.set commits immediately).
+                def stage_setting(key, value):
+                    row = db.session.get(SiteSetting, key)
+                    if row: row.value = value
+                    else: db.session.add(SiteSetting(key=key, value=value))
+                stage_setting(_zone_shrink_key(game.id), json.dumps(state))
+                for kind, info in events:
+                    if kind == 'shrink':
+                        pf = {**pf, 'points': info['points']}
+                        stage_setting(_playfield_key(game.id), json.dumps(pf))
+                db.session.commit()
                 for kind, info in events:
                     if kind == 'warn':
                         hub.broadcast(code, 'zone_warning', info)
+                        notify_zone_push(game, f'zone-{info["phase"]}', 'Er komt een kleinere zone. Open het spel om de kaart en looptijd te bekijken.')
                     elif kind == 'shrink':
-                        pf = {**pf, 'points': info['points']}
-                        SiteSetting.set(_playfield_key(game.id), json.dumps(pf))
                         log_activity('zone_shrunk', f"phase {info['phase']}", game_id=game.id)
                         db.session.commit()
                         hub.broadcast(code, 'zone_shrunk', info)
+                        notify_zone_push(game, f'zone-{info["phase"]}', 'De nieuwe zone is actief. Open het spel en controleer of je veilig binnen de groene grens bent.')
+                    elif kind == 'cancel':
+                        hub.broadcast(code,'zone_cancelled',info)
                     elif kind == 'final':
                         hub.broadcast(code, 'zone_final', info)
     except Exception:
@@ -6960,6 +7444,13 @@ def api_remove_bot(code):
 
 def bot_catch(game, hunter, runner):
     """A bot hunter tags a runner (same distance and timing rules as a human hunter, no user statistics)."""
+    if runner.is_caught or hit_protected(runner): return
+    left = subtract_life(runner)
+    if left:
+        db.session.commit()
+        hub.broadcast(game.code, 'life_hit', {'user_id': runner.user_id, 'lives': left,
+                      'max_lives': player_max_lives(runner), 'by': hunter.user_id})
+        return
     runner.is_caught = True
     runner.caught_by = hunter.user_id
     runner.caught_at = datetime.utcnow()
@@ -7131,6 +7622,10 @@ def init_db():
         ensure_column('post', 'audio_filename', 'VARCHAR(256)')
         ensure_column('user', 'requires_email_verification', 'BOOLEAN DEFAULT 0')
         ensure_column('user', 'is_bot', 'BOOLEAN DEFAULT 0')
+        ensure_column('user', 'is_guest', 'BOOLEAN DEFAULT 0')
+        ensure_column('user', 'guest_game_id', 'INTEGER')
+        for col, typ in (('max_lives', 'INTEGER'), ('lives_left', 'INTEGER'), ('last_hit_at', 'DATETIME'), ('last_shot_at', 'DATETIME')):
+            ensure_column('game_player', col, typ)
         ensure_column('game', 'hunter_multiplier', 'FLOAT')
         ensure_column('game', 'runner_multiplier', 'FLOAT')
         ensure_column('game_player', 'persona_id', 'INTEGER')
@@ -7276,6 +7771,69 @@ def init_db():
                         db.session.delete(pr)
             db.session.commit()
             SiteSetting.set('migr_personas_v3', '1')
+        if not SiteSetting.get('migr_christmas_2026'):
+            kerst = SoundTheme.query.filter_by(slug='kerst').first()
+            if kerst is None:
+                kerst = SoundTheme(slug='kerst', name='Kerst', is_default=False, accent='#d1a947',
+                                   bg_color='#071610', font_head='Playfair Display', font_body='DM Sans')
+                db.session.add(kerst); db.session.flush()
+            if kerst.skin == 'classic':
+                kerst.skin = 'christmas'
+            if not kerst.bg_image:
+                kerst.bg_image = 'vx-christmas-bg.webp'
+                kerst.bg_overlay = 66
+            db.session.commit()
+            rows = [
+                ('good','Kerstwachter','guy','Houdt het dorp veilig.','vx-christmas-hunter.webp'),
+                ('good','Sneeuwster','girl','Spoort de verdwenen pakjes op.','vx-christmas-hunter.webp'),
+                ('good','Winterwachter','guy','Volgt de sporen in de sneeuw.','vx-christmas-hunter.webp'),
+                ('bad','Pakjespiet','guy','Een snelle pakjesverzamelaar.','vx-christmas-runner.webp'),
+                ('bad','Kerstelf','girl','Verdwijnt tussen de dennen.','vx-christmas-runner.webp'),
+                ('bad','Rendier','guy','Vindt een slimme weg naar de eindstreep.','vx-christmas-runner.webp'),
+            ]
+            if not ThemePersona.query.filter_by(theme_id=kerst.id).count():
+                for order,(kind,name,gender,blurb,imgfile) in enumerate(rows):
+                    db.session.add(ThemePersona(theme_id=kerst.id, role='hunter' if kind=='good' else 'runner',
+                                    kind=kind, gender=gender, name=name, blurb=blurb, image=imgfile, sort_order=order))
+            db.session.commit()
+            for key, filename in ((f'img_soundtheme_{kerst.id}', 'vx-christmas-bg.webp'),
+                                  ('img_role_hunter', 'vx-christmas-hunter.webp'), ('img_role_runner', 'vx-christmas-runner.webp')):
+                scope = _img_setting(key, None if key.startswith('img_soundtheme_') else kerst.id)
+                if SiteSetting.get(scope) is None:
+                    SiteSetting.set(scope, filename)
+            SiteSetting.set('migr_christmas_2026', '1')
+        if not SiteSetting.get('migr_christmas_cartoon_2026'):
+            kerst=SoundTheme.query.filter_by(slug='kerst').first()
+            if kerst:
+                portraits={'Kerstwachter':'hunter','Sneeuwster':'snowstar','Winterwachter':'winterguard',
+                           'Pakjespiet':'elf','Kerstelf':'runner','Rendier':'reindeer'}
+                for persona in ThemePersona.query.filter_by(theme_id=kerst.id):
+                    if persona.name in portraits and (not persona.image or persona.image.startswith('vx-christmas-')):
+                        persona.image=f'vx-christmas-{portraits[persona.name]}.webp'
+                # Scoped preset illustrations, not global changes to other seasons.
+                names={
+                    'img_marker_hunter':'hunter','img_marker_runner':'runner',
+                    'img_loot_box':'gift','img_loot_points_small':'mission','img_loot_points_medium':'gift-open',
+                    'img_loot_points_big':'gift-open','img_loot_intel':'compass','img_loot_cooldown':'lightning',
+                    'img_loot_shield':'shield','img_loot_emp':'lightning','img_loot_medkit':'medkit',
+                    'img_extra_dropboxes':'gift','img_extra_landmine':'snowball','img_extra_laser':'tracker',
+                    'img_extra_tripwire':'shield','img_extra_hacker':'tracker','img_extra_glitch':'lightning','img_extra_echo':'compass',
+                    'diff_easy_img':'elf','diff_medium_img':'winterguard','diff_hard_img':'hunter','diff_custom_img':'compass',
+                    'img_pf_field':'mission','img_pf_circle':'shield','img_pf_line':'tracker',
+                    'img_pfcolor_radiation':'shield','img_pfcolor_storm':'snowball','img_pfcolor_nuclear':'gift-open','img_pfcolor_heat':'lightning',
+                    'img_style_classic':'bg','img_style_adventure':'elf','img_style_battlefield':'winterguard',
+                    'img_style_stealth':'runner','img_style_survival':'shelter','img_style_custom':'compass',
+                    'img_style_zone':'shield','img_style_missions':'mission',
+                    'img_class_signal_scout':'compass','img_class_codekraker':'tracker','img_class_bomexpert':'snowball',
+                    'img_class_laserwachter':'tracker','img_class_saboteur':'shield','img_class_glitcher':'lightning',
+                    'img_class_spoorzoeker':'compass','img_class_lokvogel':'elf','img_class_trackerschutter':'tracker'
+                }
+                for key,asset in names.items():
+                    scope=_img_setting(key,kerst.id)
+                    if SiteSetting.get(scope) is None:
+                        SiteSetting.set(scope,f'vx-christmas-{asset}.webp')
+                db.session.commit()
+            SiteSetting.set('migr_christmas_cartoon_2026','1')
         # themes made before colours were per theme: give them a look (Halloween keeps its orange)
         for th in SoundTheme.query.all():
             base = HALLOWEEN_UI if th.skin == 'halloween' else {}

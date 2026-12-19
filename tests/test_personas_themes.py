@@ -16,7 +16,7 @@ def test_seasonal_themes_are_seeded_once_and_copyable(appmodule):
         slugs = {t.slug for t in appmodule.SoundTheme.query.all()}
         assert {"pasen", "sinterklaas", "kerst", "oudennieuw", "koningsdag", "zomer", "neon"} <= slugs
         kerst = appmodule.SoundTheme.query.filter_by(slug="kerst").first()
-        assert kerst.accent and kerst.skin == "classic"
+        assert kerst.accent and kerst.skin == "christmas"
         appmodule.db.session.delete(kerst); appmodule.db.session.commit()
         appmodule.init_db()                                   # a deleted theme stays deleted
         assert appmodule.SoundTheme.query.filter_by(slug="kerst").first() is None

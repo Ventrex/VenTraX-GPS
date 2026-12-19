@@ -14,8 +14,8 @@
   var ctx = null, master = null;
   var theme = null, buffers = {}, playing = {}, lastPlayed = {};
   var unlocked = false, pending = [];
-  var muted = false, testHook = null;
-  try { muted = localStorage.getItem('vx_muted') === '1'; } catch (e) {}
+  var muted = false, ambientMuted=false, testHook = null;
+  try { muted = localStorage.getItem('vx_muted') === '1'; ambientMuted=localStorage.getItem('vx_ambient_muted')==='1'; } catch (e) {}
 
   function now() { return Date.now(); }
   function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
@@ -90,6 +90,8 @@
   function preload() {
     if (!theme || !Ctx) return;
     Object.keys(theme.events).forEach(function (ev) {
+      // Critical alerts and first-use sounds are preloaded; other clips load on demand.
+      if(theme.skin==='christmas' && !['zone_out','zone_back','zone_shrink','gps_lost','life_hit','go','intro','countdown_tick','snowball_hit','snowball_miss','lootbox_open','ambient','hunter_near','hunter_close'].includes(ev))return;
       theme.events[ev].forEach(function (c) { loadBuffer(c.url); });
     });
   }
@@ -178,6 +180,10 @@
       player_left: function (t, v) { creak(t, v * 0.6); }
     },
     classic: {
+      snowball_hit: function(t,v){tick(t,784,v*.3);tick(t+.15,1047,v*.4);},
+      snowball_miss: function(t,v){osc('sine',440,180,t,.25,v*.3);},
+      life_hit: function(t,v){tick(t,220,v*.45);tick(t+.16,165,v*.45);},
+      gps_lost: function(t,v){tick(t,880,v*.45);tick(t+.2,440,v*.45);},
       intro: function (t, v) { tick(t, 392, v * 0.3); tick(t + 0.15, 523, v * 0.3); tick(t + 0.3, 659, v * 0.3); },
       countdown_tick: function (t, v) { tick(t, 660, v * 0.3); },
       go: function (t, v) { tick(t, 523, v * 0.4); tick(t + 0.12, 659, v * 0.4); tick(t + 0.24, 784, v * 0.5); },
@@ -215,6 +221,37 @@
       emergency: function (t, v) { for (var i = 0; i < 3; i++) tick(t + i * 0.25, 900, v * 0.4); }
     }
   };
+  // Original short Christmas-inspired motifs (not recordings of commercial music).
+  function chimes(t,v,notes,spacing){notes.forEach(function(f,i){bell(t+i*spacing,f,v*.31);});}
+  function sleigh(t,v){for(var i=0;i<5;i++)noise(t+i*.13,.09,v*.20,'highpass',4500,6500);chimes(t+.08,v,[659,880,1047],.19);}
+  SYNTH.christmas = {
+    intro:function(t,v){chimes(t,v,[523,659,784,880,784,659,587,784,1047],.32);},
+    countdown_tick:function(t,v){bell(t,880,v*.4);},
+    go:function(t,v){sleigh(t,v);chimes(t+.55,v,[523,659,784,1047],.16);},
+    end:function(t,v){chimes(t,v,[784,659,523,392,523],.27);},
+    end_win:function(t,v){sleigh(t,v);chimes(t+.7,v,[659,784,988,1047],.2);},
+    end_lose:function(t,v){chimes(t,v,[523,440,349,262],.35);},
+    ambient:function(t,v){pick([function(){sleigh(t,v*.65);},function(){chimes(t,v*.6,[698,880,1175],.28);},function(){noise(t,1.4,v*.12,'lowpass',700,180);chimes(t+.2,v*.55,[784,659,587],.3);}])();},
+    hunter_near:function(t,v){chimes(t,v,[392,392,523],.26);},
+    hunter_close:function(t,v){chimes(t,v,[523,523,659,523],.13);},
+    zone_out:function(t,v){for(var i=0;i<4;i++){tick(t+i*.22,i%2?392:784,v*.35);}bell(t,196,v*.22);},
+    zone_back:function(t,v){chimes(t,v,[523,784,1047],.14);},
+    zone_shrink:function(t,v){chimes(t,v,[1047,784,523,392],.25);},
+    caught:function(t,v){chimes(t,v,[659,523,330,262],.21);},
+    life_hit:function(t,v){chimes(t,v,[349,262,196],.15);},
+    snowball_hit:function(t,v){sleigh(t,v);chimes(t+.3,v,[784,1047],.12);},
+    snowball_miss:function(t,v){noise(t,.25,v*.24,'highpass',2500,1000);chimes(t,v,[659,440],.15);},
+    gps_lost:function(t,v){tick(t,880,v*.4);tick(t+.25,440,v*.4);bell(t+.5,262,v*.25);},
+    mission_new:function(t,v){chimes(t,v,[440,659,880],.22);},
+    mission_done:function(t,v){chimes(t,v,[523,659,784,1047],.15);},
+    lootbox_open:function(t,v){sleigh(t,v);chimes(t+.3,v,[587,740,880],.18);},
+    location_reveal:function(t,v){chimes(t,v,[880,659,880],.18);},
+    badge:function(t,v){chimes(t,v,[523,659,784,1047],.14);},
+    freeze:function(t,v){chimes(t,v,[1319,1047,880],.12);},
+    target_start:function(t,v){chimes(t,v,[392,523,392,523],.17);},
+    target_end:function(t,v){chimes(t,v,[523,659],.2);},
+    chat:function(t,v){chimes(t,v*.7,[784,988],.12);}
+  };
   function synthFor(ev) {
     var set = SYNTH[(theme && theme.skin) || 'classic'] || SYNTH.classic;
     return set[ev] || (SYNTH.classic[ev]);
@@ -222,6 +259,7 @@
 
   // ---------- public API ----------
   function play(ev, opts) {
+    if(ambientMuted&&(ev==='ambient'||ev==='site_music'))return;
     opts = opts || {};
     var cooldown = opts.cooldown || 0;
     if (cooldown && lastPlayed[ev] && now() - lastPlayed[ev] < cooldown) return;
@@ -233,6 +271,7 @@
     doPlay(ev, opts);
   }
   function doPlay(ev, opts) {
+    if(ambientMuted&&(ev==='ambient'||ev==='site_music'))return;
     var c = ensureCtx(); if (!c || muted) return;
     if (c.state !== 'running') { try { c.resume(); } catch (e) {} }          // phones suspend audio when the screen locks
     var clips = theme.events[ev];
@@ -266,7 +305,7 @@
   }
   function stopAll() { Object.keys(playing).forEach(stop); }
   function isPlaying(ev) { return !!playing[ev]; }
-  function has(ev) { return !!(theme && theme.events[ev] && theme.events[ev].length); }
+  function has(ev) { return !!(theme && ((theme.events[ev] && theme.events[ev].length) || (theme.skin === 'christmas' && SYNTH.christmas[ev]))); }
 
   // Runner: distance (m) to the nearest hunter.
   // Rule: the near/close sound plays ONCE when a hunter comes inside the radius. It plays again only after the
@@ -293,7 +332,7 @@
   var musicWanted = false;
   function synthPad(c) {
     var spooky = theme && theme.skin === 'halloween';
-    var notes = spooky ? [55, 65.4, 82.4, 110.4] : [110, 164.8, 220, 277.2];
+    var notes = spooky ? [55, 65.4, 82.4, 110.4] : (theme && theme.skin === 'christmas' ? [130.81,196,261.63,329.63] : [110,164.8,220,277.2]);
     var out = c.createGain(); out.gain.value = 0;
     var filter = c.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = spooky ? 380 : 900;
     filter.connect(out); out.connect(master);
@@ -312,6 +351,7 @@
     }};
   }
   function startMusicNow() {
+    if(ambientMuted)return;
     var c = ensureCtx(); if (!c || muted || !theme || playing.site_music) return;
     var clips = theme.events.site_music;
     if (clips && clips.length) {
@@ -335,7 +375,7 @@
   var ambientTimer = null;
   function startAmbient() {
     stopAmbient();
-    if (!theme) return;
+    if (!theme || ambientMuted) return;
     var run = function () {
       var lo = theme.ambient_min * 1000, hi = Math.max(lo + 1000, theme.ambient_max * 1000);
       ambientTimer = setTimeout(function () {
@@ -343,9 +383,15 @@
         run();
       }, lo + Math.random() * (hi - lo));
     };
-    if (theme.skin === 'halloween' || has('ambient')) run();
+    if (theme.skin === 'halloween' || theme.skin === 'christmas' || has('ambient')) run();
   }
-  function stopAmbient() { if (ambientTimer) { clearTimeout(ambientTimer); ambientTimer = null; } }
+  function stopAmbient() { if (ambientTimer) { clearTimeout(ambientTimer); ambientTimer = null; } stop('ambient'); }
+  function setAmbientMuted(value){
+    ambientMuted=!!value;
+    try{localStorage.setItem('vx_ambient_muted',ambientMuted?'1':'0');}catch(e){}
+    if(ambientMuted){stopAmbient();stop('site_music');}
+    document.dispatchEvent(new CustomEvent('vx:ambient-mute',{detail:ambientMuted}));
+  }
 
   function setMuted(m) {
     muted = !!m;
@@ -388,6 +434,7 @@
   window.VXSound = {
     init: init, play: play, stop: stop, stopAll: stopAll, isPlaying: isPlaying, has: has,
     nearby: nearby, startMusic: startMusic, stopMusic: stopMusic, startAmbient: startAmbient, stopAmbient: stopAmbient,
+    setAmbientMuted:setAmbientMuted,isAmbientMuted:function(){return ambientMuted;},
     setMuted: setMuted, isMuted: function () { return muted; }, isUnlocked: function () { return unlocked; },
     unlock: unlock, theme: function () { return theme; }, __test_hook: function (fn) { testHook = fn; },
     skin: function () { return (theme && theme.skin) || 'classic'; }

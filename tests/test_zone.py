@@ -109,7 +109,15 @@ def test_zone_loop_announces_then_shrinks_and_stores_the_new_field(appmodule, mo
     gid, _ = zone_game(appmodule, True, started_min_ago=2.5)      # shrink time = 1 min headstart + 1 min = 2.0 min
     with appmodule.app.app_context():
         before = appmodule.get_playfield(appmodule.db.session.get(appmodule.Game, gid))["points"]
-    sent = run_zone_loop(appmodule, monkeypatch)
+    sent = run_zone_loop(appmodule, monkeypatch, .15)
+    assert [e for e, _ in sent] == ["zone_warning"]
+    with appmodule.app.app_context():
+        game = appmodule.db.session.get(appmodule.Game, gid)
+        assert appmodule.zone_info(game)["next_in"] >= 179
+        st=appmodule.zone_state(game);st['last_tick']=game.effective_elapsed+180
+        appmodule.SiteSetting.set(appmodule._zone_shrink_key(game.id),json.dumps(st))
+        game.started_at -= timedelta(seconds=181); appmodule.db.session.commit()
+    sent += run_zone_loop(appmodule, monkeypatch, .15)
     kinds = [e for e, _ in sent]
     assert kinds[:2] == ["zone_warning", "zone_shrunk"]
     with appmodule.app.app_context():
@@ -124,7 +132,13 @@ def test_zone_loop_announces_then_shrinks_and_stores_the_new_field(appmodule, mo
 
 def test_players_outside_the_new_field_are_under_pressure(appmodule, monkeypatch):
     gid, uid = zone_game(appmodule, True, started_min_ago=2.5)
-    run_zone_loop(appmodule, monkeypatch)
+    run_zone_loop(appmodule, monkeypatch, .15)
+    with appmodule.app.app_context():
+        game = appmodule.db.session.get(appmodule.Game, gid)
+        st=appmodule.zone_state(game);st['last_tick']=game.effective_elapsed+180
+        appmodule.SiteSetting.set(appmodule._zone_shrink_key(game.id),json.dumps(st))
+        game.started_at -= timedelta(seconds=181); appmodule.db.session.commit()
+    run_zone_loop(appmodule, monkeypatch, .15)
     with appmodule.app.app_context():
         game = appmodule.db.session.get(appmodule.Game, gid)
         edge = zone.regular_polygon(LAT, LON, 480, 12)[0]                # inside the old field, outside the new one
