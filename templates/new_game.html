@@ -527,6 +527,7 @@ details.more summary::-webkit-details-marker{display:none}
         <div id="shrinkOpts" style="display:none;margin-top:6px">
           <div class="two">
             <div class="fld"><label>Eerste krimp na de voorsprong</label><select name="zone_first_min" class="form-control"><option value="5">5 min</option><option value="10" selected>10 min</option><option value="15">15 min</option><option value="20">20 min</option><option value="30">30 min</option></select></div>
+            <div class="fld"><label>Minimale looptijd naar nieuwe zone</label><select name="zone_transition_min" class="form-control"><option value="3" selected>3 min (automatisch langer indien nodig)</option><option value="5">5 min</option><option value="8">8 min</option><option value="10">10 min</option></select></div>
             <div class="fld"><label>Daarna elke</label><select name="zone_interval_min" class="form-control"><option value="5">5 min</option><option value="8" selected>8 min</option><option value="10">10 min</option><option value="15">15 min</option></select></div>
             <div class="fld"><label>Elke keer kleiner met</label><select name="zone_shrink_pct" class="form-control"><option value="20">20%</option><option value="30" selected>30%</option><option value="40">40%</option><option value="50">50%</option></select><div class="pts-note" style="margin-top:4px">bespeelbaar oppervlak van het vorige veld (verboden gebieden tellen niet mee)</div></div>
             <div class="fld"><label>Kleinste veld (straal)</label><select name="zone_min_m" class="form-control"><option value="100">100 m</option><option value="150">150 m</option><option value="200">200 m</option><option value="300">300 m</option><option value="350" selected>350 m</option><option value="400">400 m</option><option value="500">500 m</option></select></div>
@@ -863,10 +864,10 @@ function renderShrinkPlan(){
     rows.push('<div><b>Melding na '+Math.round(t-(n===1?Math.min(every/2,first/2):every/2))+' min, krimp na '+t+' min</b>: '+Math.round(rel*rel*100)+'% van het oppervlak'+(cur!==null?' · straal ±'+Math.round(cur)+' m':'')+'</div>');
   }
   if(rows.length===1) rows.push('<div>Het spel duurt niet lang genoeg voor een krimp.</div>');
-  box.innerHTML='<div style="font-weight:700;margin-bottom:4px">Zo gaat het in dit spel ('+D+' min, voorsprong '+H+' min)</div>'+rows.join('');
+  box.innerHTML='<div style="font-weight:700;margin-bottom:4px">Indicatieve planning (kan later worden bij extra looptijd; '+D+' min, voorsprong '+H+' min)</div>'+rows.join('');
 }
 ['durationSel','headstartSel'].forEach(id=>document.getElementById(id)?.addEventListener('change',renderShrinkPlan));
-document.querySelectorAll('[name=zone_first_min],[name=zone_interval_min],[name=zone_shrink_pct],[name=zone_min_m],[name=duration_custom],[name=headstart_custom]').forEach(el=>el.addEventListener('input',renderShrinkPlan));
+document.querySelectorAll('[name=zone_first_min],[name=zone_interval_min],[name=zone_transition_min],[name=zone_shrink_pct],[name=zone_min_m],[name=duration_custom],[name=headstart_custom]').forEach(el=>el.addEventListener('input',renderShrinkPlan));
 document.getElementById('shrinkOn')?.addEventListener('change',renderShrinkPlan);
 setTimeout(renderShrinkPlan,0);
 
@@ -935,7 +936,7 @@ function applyGameTemplate(idx){
   setFormValue('dropbox_max_m', e.dropbox_max_m);
   setFormValue('missions', e.missions); setFormValue('mission_hold_sec', e.mission_hold_sec); setFormValue('mission_duration_min', e.mission_duration_min); setFormValue('mission_points', e.mission_points);
   setFormValue('mission_hunters_see', e.mission_hunters_see===false?'off':'on'); tog('missionOpts', document.getElementById('missionsOn'));
-  setFormValue('shrinking_zone', e.shrinking_zone); setFormValue('zone_first_min', e.zone_first_min); setFormValue('zone_interval_min', e.zone_interval_min);
+  setFormValue('shrinking_zone', e.shrinking_zone); setFormValue('zone_first_min', e.zone_first_min); setFormValue('zone_interval_min', e.zone_interval_min); setFormValue('zone_transition_min', e.zone_transition_min || 3);
   setFormValue('zone_shrink_pct', e.zone_shrink_pct); setFormValue('zone_min_m', e.zone_min_m);
   tog('shrinkOpts', document.getElementById('shrinkOn'));
   if(e.game_style) selectGameStyle(e.game_style,{preset:false});

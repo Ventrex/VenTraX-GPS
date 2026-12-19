@@ -180,7 +180,76 @@ def _circle_inside(points, factor):
     return regular_polygon(best[0], best[1], radius, 20), {'lat': round(best[0], 7), 'lng': round(best[1], 7)}
 
 
-def step(state, elapsed, cfg, points, rng=None, forbidden=None):
+def travel_seconds(points, target, forbidden, players, walk_kmh=4, safety_sec=60):
+    """Estimate a safe route inside the current playable geometry, in local metres.
+    Never assume a railway can be crossed. None means no known safe route.
+    A detour allowance accounts for paths not represented in the polygons.
+    """
+    from shapely.geometry import Polygon, Point, LineString
+    from shapely.ops import unary_union, nearest_points
+    import heapq
+    lat, lng = centroid(points)
+    kx = max(1e-6, _kx(lat))
+    def xy(p):
+        return ((p['lng']-lng)*kx, (p['lat']-lat)*M_LAT)
+    old = Polygon([xy(p) for p in points])
+    new = Polygon([xy(p) for p in target])
+    obstacles = []
+    for f in forbidden or []:
+        if f['type'] == 'circle':
+            obstacles.append(Point(xy(f)).buffer(float(f['radius'])+2))
+        elif f['type'] == 'line':
+            obstacles.append(LineString([xy(p) for p in f['points']]).buffer(float(f['width'])/2+2))
+    safe = old.difference(unary_union(obstacles))
+    components = [safe] if safe.geom_type == 'Polygon' else list(safe.geoms)
+    longest = 0
+    for player in players:
+        start = Point(xy(player))
+        # Player already outside: keep the current field if no safe way can be established.
+        component = next((g for g in components if g.geom_type == 'Polygon' and g.covers(start)), None)
+        if component is None:
+            return None
+        goal_area = component.intersection(new.buffer(-2))
+        if goal_area.is_empty:
+            return None
+        if goal_area.covers(start):
+            continue
+        goal = nearest_points(start, goal_area)[1]
+        if component.covers(LineString([start, goal])):
+            length = start.distance(goal)
+        else:
+            # Visibility graph of the accessible polygon, not an unrestricted straight line.
+            vertices = [start.coords[0], goal.coords[0]]
+            for ring in [component.exterior, *component.interiors]:
+                vertices.extend(list(ring.coords)[:-1])
+            if len(vertices) > 180:
+                return None
+            distances = {0: 0.0}
+            queue = [(0.0, 0)]
+            length = None
+            while queue:
+                dist, i = heapq.heappop(queue)
+                if dist != distances[i]:
+                    continue
+                if i == 1:
+                    length = dist
+                    break
+                for j, v in enumerate(vertices):
+                    if i == j:
+                        continue
+                    d = dist + math.dist(vertices[i], v)
+                    if d >= distances.get(j, float('inf')):
+                        continue
+                    if vertices[i] == v or component.covers(LineString([vertices[i], v])):
+                        distances[j] = d
+                        heapq.heappush(queue, (d, j))
+            if length is None:
+                return None
+        longest = max(longest, length)
+    return math.ceil(longest * 1.35 / (walk_kmh / 3.6) + safety_sec)
+
+
+def step(state, elapsed, cfg, points, rng=None, forbidden=None, players=None):
     """Advance the shrink schedule.
     state: {'phase': int, 'pending': None | {'phase', 'points', 'center', 'at'}}   (stored by the caller)
     cfg:   headstart_sec, first_sec, interval_sec, warning_sec, factor  (+ optional min_radius_m, duration_sec, final_hold_sec)
@@ -191,6 +260,9 @@ def step(state, elapsed, cfg, points, rng=None, forbidden=None):
     events = []
     nxt = state['phase'] + 1
     t_shrink = cfg['headstart_sec'] + cfg['first_sec'] + (nxt - 1) * cfg['interval_sec']
+    dynamic = 'transition_min_sec' in cfg
+    if dynamic and state.get('last_shrink_at') is not None:
+        t_shrink = state['last_shrink_at'] + cfg['interval_sec']
     lead = cfg['warning_sec']
     if nxt == 1:
         lead = min(lead, cfg['first_sec'] // 2)       # the first announcement may not come before the headstart ends
@@ -201,7 +273,7 @@ def step(state, elapsed, cfg, points, rng=None, forbidden=None):
     if pending is None:
         if state.get('final'):
             return state, events
-        if elapsed >= t_shrink - lead:
+        if elapsed >= max(t_shrink - lead, state.get('retry_at', 0)):
             cur = mean_radius_m(points)
             too_late = bool(cfg.get('duration_sec')) and t_shrink > cfg['duration_sec'] - hold
             if cur <= min_r * 1.02 or too_late:
@@ -214,10 +286,30 @@ def step(state, elapsed, cfg, points, rng=None, forbidden=None):
                 state['final'] = True
                 events.append(('final', {'phase': state['phase']}))
                 return state, events
-            pending = state['pending'] = {'phase': nxt, 'points': new_pts, 'center': center, 'at': t_shrink}
+            if dynamic:
+                try:
+                    walking = travel_seconds(points, new_pts, forbidden, players or [],
+                                             cfg.get('walk_kmh', 4), cfg.get('safety_sec', 60))
+                except (ValueError, KeyError, TypeError):
+                    walking = None
+                if walking is None:
+                    # Do not make a player cross an excluded corridor. Retry later without shrinking.
+                    state['retry_at'] = elapsed + 30
+                    return state, events
+                t_shrink = max(t_shrink, elapsed + cfg['transition_min_sec'], elapsed + walking)
+                if cfg.get('duration_sec') and t_shrink > cfg['duration_sec'] - hold:
+                    state['final'] = True
+                    events.append(('final', {'phase': state['phase']}))
+                    return state, events
+            state.pop('retry_at', None)
+            pending = state['pending'] = {'phase': nxt, 'points': new_pts, 'center': center, 'at': t_shrink,
+                                           'announced_at': elapsed}
             events.append(('warn', {'phase': nxt, 'in_sec': max(0, int(t_shrink - elapsed)), 'points': new_pts,
                                     'center': center}))
     if pending is not None and elapsed >= pending['at']:
+        state['last_shrink_at'] = elapsed
+        state['last_transition'] = {'phase': pending['phase'], 'announced_at': pending.get('announced_at', pending['at']-lead),
+                                    'at': elapsed, 'previous_points': points}
         state['phase'] = pending['phase']
         state['pending'] = None
         events.append(('shrink', {'phase': pending['phase'], 'points': pending['points'], 'center': pending['center']}))

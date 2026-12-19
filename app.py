@@ -1351,6 +1351,7 @@ def save_game_extras(game, form):
         'zone_interval_min': form_int('zone_interval_min', 8, 2, 60),
         'zone_shrink_pct': form_int('zone_shrink_pct', 30, 10, 60),
         'zone_min_m': form_int('zone_min_m', 350, 50, 1000),
+        'zone_transition_min': form_int('zone_transition_min', 3, 3, 15),
     }
     SiteSetting.set(_extras_key(game.id), json.dumps(extras))
     return extras
@@ -1688,7 +1689,7 @@ def zone_margin_m(accuracy):
     except (TypeError, ValueError):
         return 5
 
-def update_zone_pressure(game, player, outside_distance_m, forbidden=False, accuracy=0):
+def update_zone_pressure(game, player, outside_distance_m, forbidden=False, accuracy=0, recovering=False, old_position=None):
     """Life bar of a player: it drains while outside the field (or in a forbidden area) and slowly
     refills inside. `seconds` is the used part of the bar (0 = full life, limit_sec = empty = out)."""
     limit_sec = ZONE_LIFE_DRAIN_SEC
@@ -1706,8 +1707,27 @@ def update_zone_pressure(game, player, outside_distance_m, forbidden=False, accu
     last_ts = float(item.get('last_ts') or now_ts)
     delta = max(0, min(15, now_ts - last_ts))
     was_outside = bool(item.get('outside'))
-    outside = outside_distance_m > margin_m
-    if outside:
+    outside = outside_distance_m > margin_m or bool(forbidden and outside_distance_m > 5)
+    transition = zone_state(game).get('last_transition') or {}
+    phase = int(transition.get('phase') or 0)
+    # Once per phase, only upon a real GPS gap and a previously safe location.
+    if recovering:
+        delta = 0
+        old = transition.get('previous_points') or []
+        if (phase and phase > int(item.get('grace_phase') or 0) and old_position and old
+                and outside and not forbidden and zonelib.point_in_polygon(*old_position, old)
+                and not in_forbidden_area(game, *old_position)
+                and 0 <= game.effective_elapsed - transition['at'] <= 180):
+            item['grace_phase'] = phase
+            item['grace_until'] = game.effective_elapsed + min(180, max(60, math.ceil(outside_distance_m / (4/3.6) * 1.35 + 60)))
+    if forbidden:
+        item.pop('grace_until', None)
+    if not outside:
+        item.pop('grace_until', None)
+    grace = max(0, int((item.get('grace_until') or 0) - game.effective_elapsed))
+    if outside and grace:
+        pass
+    elif outside:
         seconds = min(limit_sec, seconds + delta)
     else:
         seconds = max(0.0, seconds - delta * limit_sec / ZONE_LIFE_RECOVER_SEC)
@@ -1742,6 +1762,7 @@ def get_zone_pressure(game, user_id):
         'outside_m': float(item.get('outside_m') or 0),
         'outside': bool(item.get('outside')),
         'forbidden': bool(item.get('forbidden')),
+        'grace_remaining': max(0, int((item.get('grace_until') or 0) - game.effective_elapsed)),
         'pct': round(min(100, (seconds / max(1, limit_sec)) * 100), 1),
     }
 
@@ -4670,6 +4691,12 @@ def api_location(code):
     fix = validated_fix(d)
     if fix is None: return jsonify(error='Ongeldige locatie'), 400
     lat, lon, acc, speed_ms = fix
+    acquired = fix_datetime(d)
+    if me.last_gps_at and acquired <= me.last_gps_at:
+        return jsonify(success=True, duplicate=True, points=round(me.points, 2), distance=round(me.distance),
+                       zone_pressure=get_zone_pressure(game, me.user_id), eliminated=bool(me.is_caught))
+    recovering = bool(me.last_gps_at and (acquired - me.last_gps_at).total_seconds() > 35)
+    old_position = (me.last_lat, me.last_lon) if me.last_lat is not None and me.last_lon is not None else None
     if me.is_caught:
         return jsonify(success=True, eliminated=True, points=round(me.points, 2), distance=round(me.distance))
     if me.last_lat is not None and me.last_lon is not None and not me.is_paused and acc <= 50:
@@ -4689,12 +4716,12 @@ def api_location(code):
     me.last_lat = lat; me.last_lon = lon
     me.last_accuracy = acc; me.last_speed_ms = speed_ms
     me.last_seen = datetime.utcnow(); me.gps_enabled = True
-    me.last_gps_at = fix_datetime(d)
+    me.last_gps_at = acquired
     _maybe_log_location_ping(game, current_user.id, lat, lon)
     hazard_messages = check_hazard_triggers(game, me, code)
     outside_m = playfield_outside_distance_m(game, lat, lon)
     forbidden = in_forbidden_area(game, lat, lon)
-    zone_pressure = update_zone_pressure(game, me, outside_m, forbidden, acc)
+    zone_pressure = update_zone_pressure(game, me, outside_m, forbidden, acc, recovering=recovering, old_position=old_position)
     eliminated = False
     if outside_m > zone_margin_m(acc):
         # One warning when you step outside (the life bar shows the rest), not one on every GPS update.
@@ -7106,6 +7133,8 @@ def zone_config(game):
         'headstart_sec': game.headstart_minutes * 60,
         'first_sec': int(ex.get('zone_first_min', 10)) * 60,
         'interval_sec': int(ex.get('zone_interval_min', 8)) * 60,
+        'transition_min_sec': max(3, int(ex.get('zone_transition_min', 3))) * 60,
+        'walk_kmh': 4, 'safety_sec': 60,
         'warning_sec': int(ex.get('zone_interval_min', 8)) * 30,     # announced halfway: time to walk to the new centre
         'factor': math.sqrt(1.0 - int(ex.get('zone_shrink_pct', 30)) / 100.0),      # 30% = the AREA gets 30% smaller
         'min_radius_m': float(ex.get('zone_min_m', 350)),
@@ -7129,6 +7158,10 @@ def zone_info(game):
     nxt = st.get('phase', 0) + 1
     t_next = cfg['headstart_sec'] + cfg['first_sec'] + (nxt - 1) * cfg['interval_sec']
     pending = st.get('pending')
+    if st.get('last_shrink_at') is not None:
+        t_next = st['last_shrink_at'] + cfg['interval_sec']
+    if pending:
+        t_next = pending['at']
     return {'phase': st.get('phase', 0), 'final': bool(st.get('final')),
             'next_in': None if st.get('final') else max(0, int(t_next - game.effective_elapsed)),
             'pending': ({'phase': pending['phase'], 'points': pending['points'], 'center': pending['center']}
@@ -7171,7 +7204,10 @@ def _zone_loop(code):
                 pf = ensure_zone_playfield(game)
                 if not pf:
                     continue
-                state, events = zonelib.step(zone_state(game), game.effective_elapsed, cfg, pf['points'], forbidden=pf.get('forbidden'))
+                spots = [{'lat': p.last_lat, 'lng': p.last_lon} for p in game.players
+                         if not p.is_caught and p.last_lat is not None and p.last_lon is not None]
+                state, events = zonelib.step(zone_state(game), game.effective_elapsed, cfg, pf['points'],
+                                             forbidden=pf.get('forbidden'), players=spots)
                 # Both changes in one transaction (SiteSetting.set commits immediately).
                 def stage_setting(key, value):
                     row = db.session.get(SiteSetting, key)

@@ -874,7 +874,7 @@ function startGPS(){
 function stopTracking(){tracker?.stop();gpsLatest=null;}
 function restartTracking(){
   if(endScreenShown||outShown)return;
-  startGPS();tracker?.resume();connectWS();setTimeout(pollState,250);
+  lastSentGps=0;gpsLatest=null;startGPS();tracker?.resume();connectWS();pollState();
 }
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')restartTracking();});
 window.addEventListener('pageshow',restartTracking);
@@ -1024,6 +1024,7 @@ function drawPlayfieldOnMap(){
   const add=l=>{ l.addTo(map); pfDrawn.push(l); return l; };
   const pts=roundPts(PLAYFIELD.points.map(p=>[p.lat,p.lng]));      // rounded corners, not pointy
   const st=playfieldStyle(PLAYFIELD.color);
+  if (PLAYFIELD.color==='storm' || zonePending) st.stroke='#22c55e';
   const inner=add(L.polygon(pts,{color:st.stroke,fillColor:st.fill,fillOpacity:.06,weight:3,opacity:.85,dashArray:'2 9',lineCap:'round',className:'zone-edge'}));
   const world=[[[-90,-360],[-90,360],[90,360],[90,-360]]];
   // soft glowing front line + see-through toxic cloud (you can still read the map to walk back)
@@ -1067,7 +1068,7 @@ function showZonePreview(info, inSec){
   zonePending={points:info.points,center:info.center,at:Date.now()+inSec*1000,phase:info.phase};
   if(typeof L==='undefined'||!map) return;
   clearPf(zonePreview);
-  zonePreview.push(L.polygon(info.points.map(p=>[p.lat,p.lng]),{color:'#ffffff',weight:3,fillOpacity:0,dashArray:'3 8',interactive:false,className:'zone-next'}).addTo(map));
+  zonePreview.push(L.polygon(info.points.map(p=>[p.lat,p.lng]),{color:'#fb923c',weight:4,fillColor:'#fb923c',fillOpacity:.08,dashArray:'6 8',interactive:false,className:'zone-next'}).addTo(map));
   zonePreview.push(L.marker([info.center.lat,info.center.lng],{interactive:false,icon:L.divIcon({className:'',iconSize:[30,30],iconAnchor:[15,15],
     html:'<div class="zone-center"><i class="fas fa-bullseye"></i></div>'})}).addTo(map));
 }
@@ -1075,14 +1076,17 @@ function updateZoneBanner(){
   const el=document.getElementById('zoneBanner'); if(!el) return;
   if(!zonePending){ el.classList.remove('show'); return; }
   const left=Math.max(0,Math.ceil((zonePending.at-Date.now())/1000));
-  let where='';
-  if(lastLat!==null){
-    const d=distM(lastLat,lastLon,zonePending.center.lat,zonePending.center.lng);
-    where=` · nieuw centrum ${fmtDist(d)} naar het ${bearingText(lastLat,lastLon,zonePending.center.lat,zonePending.center.lng)}`;
+  let where='Groen = nu veilig · oranje = straks veilig';
+  const thresholds=[120,60,30];
+  if(document.visibilityState==='visible' && left>0){
+    const due=thresholds.filter(t=>left<=t&&!zoneCountdownSpoken.has(t));
+    if(due.length){due.forEach(t=>zoneCountdownSpoken.add(t)); const t=Math.min(...due);
+      VXSound.play('zone_shrink'); speakZone(t===120?'Nog twee minuten tot de nieuwe zone.':t===60?'Nog een minuut tot de nieuwe zone.':'Nog dertig seconden tot de nieuwe zone.');
+    }
   }
-  el.innerHTML=`<div><i class="fas fa-triangle-exclamation"></i> Zone krimpt over</div><div class="zb-t">${fmtMM(left)}</div>${where?`<div class="zb-s">${where.replace(/^ · /,'')}</div>`:''}`;
+  el.innerHTML=`<div>Nieuwe zone over</div><div class="zb-t">${left?fmtMM(left):'Even synchroniseren'}</div><div class="zb-s">${where}. Blijf uit rode gebieden.</div>`;
   el.classList.add('show');
-  if(left<=0 && Date.now()-zonePending.at>8000){ zonePending=null; clearPf(zonePreview); el.classList.remove('show'); }
+  if(left<=0 && Date.now()-zonePending.at>2000) pollState();
 }
 setInterval(updateZoneBanner,1000);
 let pfZoneLayers = null, glideTimer = null;
@@ -1121,9 +1125,17 @@ function applyZone(points, inSec, info){
   else drawPlayfieldOnMap();
 }
 // The same zone news can come from the live connection or from the 10-second check: announce it once.
-let zonePhaseSeen = null, zoneWarnSeen = null, zoneFinalSeen = false;
+let zonePhaseSeen = null, zoneWarnSeen = null, zoneFinalSeen = false, zoneCountdownSpoken=new Set();
+function speakZone(message){
+  if(VXSound.isMuted()||document.visibilityState!=='visible'||!window.speechSynthesis||!window.SpeechSynthesisUtterance)return;
+  try { const speech=new SpeechSynthesisUtterance(message); speech.lang='nl-NL'; speech.rate=1.04;
+    const voice=speechSynthesis.getVoices().find(v=>v.lang.toLowerCase().startsWith('nl')); if(voice)speech.voice=voice;
+    speechSynthesis.cancel(); speechSynthesis.speak(speech);
+  } catch(e){}
+}
 function announceZoneWarning(info, inSec){
-  zoneWarnSeen = info.phase;
+  zoneWarnSeen = info.phase; zoneCountdownSpoken=new Set([120,60,30].filter(t=>t>=inSec));
+  speakZone('De zone wordt kleiner. Loop naar de oranje zone via een veilige route.');
   showZonePreview(info, inSec); updateZoneBanner();
   VXSound.play('zone_shrink');
   showToast(`De zone wordt over ${fmtMM(inSec)} kleiner. Loop naar het nieuwe centrum!`, 'warn', 9000);
@@ -1134,6 +1146,7 @@ function announceZoneShrunk(phase, points){
   zonePending=null; clearPf(zonePreview); updateZoneBanner();
   if (points) applyZone(points);
   VXSound.play('zone_shrink');
+  speakZone('De nieuwe zone is nu actief. Blijf binnen de groene grens.');
   showToast('De zone is kleiner geworden! Blijf binnen de lijn.', 'error', 8000);
   showNotif('<i class="fas fa-circle-dot"></i> De zone is nu kleiner!', 7000);
 }
@@ -1143,12 +1156,14 @@ function zoneFromState(d){
   const phase = d.zone.phase || 0, pend = d.zone.pending, inSec = Math.max(0, d.zone.next_in || 0);
   if (zonePhaseSeen === null) {                         // first check after (re)loading: show it, no alarm
     zonePhaseSeen = phase; zoneWarnSeen = pend ? pend.phase : phase; zoneFinalSeen = !!d.zone.final;
-    if (pend) showZonePreview(pend, inSec);
+    if (pend) announceZoneWarning(pend, inSec);
     return;
   }
   if (phase > zonePhaseSeen) announceZoneShrunk(phase, null);
   if (pend && pend.phase !== zoneWarnSeen && pend.phase > zonePhaseSeen) announceZoneWarning(pend, inSec);
   else if (pend && !zonePending) showZonePreview(pend, inSec);
+  else if (pend && zonePending) zonePending.at=Date.now()+inSec*1000;
+  else if (!pend && zonePending) {zonePending=null;clearPf(zonePreview);updateZoneBanner();}
   if (d.zone.final && !zoneFinalSeen) { zoneFinalSeen = true; VXSound.play('zone_shrink'); showToast('Dit is de laatste zone. Hij wordt niet kleiner.', 'info', 7000); }
 }
 
@@ -1634,6 +1649,7 @@ function updateZoneBar(z) {
     title.textContent = z.forbidden ? 'Verboden gebied' : 'Buiten speelveld';
     document.getElementById('zoneBarText').textContent = z.forbidden
       ? `Ga direct weg! Nog ${remaining}s tot je af bent.`
+      : z.grace_remaining>0 ? `Ga naar de groene zone! Extra looptijd: ${z.grace_remaining}s. Daarna loopt je levensbalk leeg.`
       : `${Math.round(z.outside_m || 0)}m buiten de grens. Nog ${remaining}s tot je af bent.`;
   } else {
     title.textContent = 'Leven herstelt';
@@ -1641,23 +1657,24 @@ function updateZoneBar(z) {
   }
 }
 // Out of the field: alarm at once, again every 12 s while outside, and a "back inside" sound.
-let wasOutsideZone = false, zoneOutSoundAt = 0;
+let wasOutsideZone = false, wasForbiddenZone=false, zoneOutSoundAt = 0;
 function handleZoneStatus(outside, forbidden, fromPoll) {
   const now = Date.now();
   if (outside) {
     const msg = forbidden ? 'Je bent in een verboden gebied. Ga direct weg!' : 'Je bent buiten het speelveld. Ga direct terug!';
-    if (!wasOutsideZone) {
+    if (!wasOutsideZone || forbidden!==wasForbiddenZone) {
+      wasForbiddenZone=forbidden;
       wasOutsideZone = true; zoneOutSoundAt = now;
-      VXSound.play('zone_out');
+      VXSound.play('zone_out'); speakZone(msg);
       showNotif('<i class="fas fa-triangle-exclamation"></i> ' + msg, 8000);
       if (fromPoll) showToast(msg, 'error', 10000);
-    } else if (now - zoneOutSoundAt > 12000) {
+    } else if (now - zoneOutSoundAt >= 10000) {
       zoneOutSoundAt = now;
-      VXSound.play('zone_out');
+      VXSound.play('zone_out'); speakZone(msg);
     }
   } else if (wasOutsideZone) {
     wasOutsideZone = false;
-    VXSound.play('zone_back');
+    VXSound.play('zone_back'); speakZone('Je bent weer binnen het speelveld.');
     showToast('Je bent weer binnen het speelveld.', 'success', 4000);
   }
 }
