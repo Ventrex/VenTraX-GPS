@@ -310,6 +310,16 @@ details.more summary::-webkit-details-marker{display:none}
           <div class="custom-input-row" id="hunterIvCustom"><input name="hunter_interval_custom" type="number" class="form-control" placeholder="Seconden (bijv. 1800 = 30 min)" min="60" max="7200" oninput="calcMulti()"></div>
         </div>
 
+        <div class="panel" style="padding:14px;margin-bottom:16px">
+          <h3 style="margin-bottom:10px">Deelname en levens</h3>
+          <div class="set"><div class="set-tx"><div class="set-t">Gasten via QR-code</div><div class="set-s">Naam en rol invullen, geen account of e-mail nodig.</div></div><label class="switch"><input type="checkbox" name="guest_join" checked><span class="slider"></span></label></div>
+          <div class="set"><div class="set-tx"><div class="set-t">Virtuele sneeuwballen</div><div class="set-s">Runners richten de telefoon op een hunter binnen 50 m. Raak = één leven minder. Blijf staan en let op verkeer.</div></div><label class="switch"><input type="checkbox" name="snowball_enabled"><span class="slider"></span></label></div>
+          <div class="two" style="margin-top:12px">
+            <div class="fld"><label for="hunterLives">Levens per hunter-team</label><input id="hunterLives" name="hunter_lives" type="number" min="1" max="10" value="3" class="form-control" required></div>
+            <div class="fld"><label for="runnerLives">Levens per runner-team</label><input id="runnerLives" name="runner_lives" type="number" min="1" max="10" value="1" class="form-control" required></div>
+          </div>
+          <p class="pts-note">Per telefoon / deelnemend team, 1–10 levens. In de lobby pas je dit per team aan. De bestaande zonebalk staat hier los van.</p>
+        </div>
         <div class="fld">
           <label>Manier van vangen {{ ibtn('Manier van vangen', 'Tikken: de hunter moet binnen 2 meter komen. Lasso: de hunter gooit naar de dichtste runner binnen 20 meter. Dichtbij is altijd raak, verder weg is het een gok; daarna moet de lasso 1 minuut laden. Freezegun: de hunter bevriest de dichtste runner binnen 25 meter. Die moet 20 seconden blijven staan (wegrennen = gepakt) en de hunter moet binnen 8 meter komen om te pakken. Lasso en freezegun voorkomen dat kinderen in paniek wegrennen zonder op te letten.') }}</label>
           <div class="picks three" id="catchPicks">
@@ -518,7 +528,7 @@ details.more summary::-webkit-details-marker{display:none}
           <div class="two">
             <div class="fld"><label>Eerste krimp na de voorsprong</label><select name="zone_first_min" class="form-control"><option value="5">5 min</option><option value="10" selected>10 min</option><option value="15">15 min</option><option value="20">20 min</option><option value="30">30 min</option></select></div>
             <div class="fld"><label>Daarna elke</label><select name="zone_interval_min" class="form-control"><option value="5">5 min</option><option value="8" selected>8 min</option><option value="10">10 min</option><option value="15">15 min</option></select></div>
-            <div class="fld"><label>Elke keer kleiner met</label><select name="zone_shrink_pct" class="form-control"><option value="20">20%</option><option value="30" selected>30%</option><option value="40">40%</option><option value="50">50%</option></select><div class="pts-note" style="margin-top:4px">oppervlak, van het <b>vorige</b> veld</div></div>
+            <div class="fld"><label>Elke keer kleiner met</label><select name="zone_shrink_pct" class="form-control"><option value="20">20%</option><option value="30" selected>30%</option><option value="40">40%</option><option value="50">50%</option></select><div class="pts-note" style="margin-top:4px">bespeelbaar oppervlak van het vorige veld (verboden gebieden tellen niet mee)</div></div>
             <div class="fld"><label>Kleinste veld (straal)</label><select name="zone_min_m" class="form-control"><option value="100">100 m</option><option value="150">150 m</option><option value="200">200 m</option><option value="300">300 m</option><option value="350" selected>350 m</option><option value="400">400 m</option><option value="500">500 m</option></select></div>
           </div>
           <div class="pts-note" style="margin-bottom:8px">Elke keer wordt het veld een percentage <b>kleiner dan het vorige veld</b>. Het wordt nooit kleiner dan het <b>kleinste veld</b>, en in de <b>laatste 5 minuten</b> krimpt het niet meer. De melding met het nieuwe centrum komt <b>halverwege</b> elk interval, zodat je tijd hebt om erheen te lopen.</div>
@@ -533,7 +543,7 @@ details.more summary::-webkit-details-marker{display:none}
           {% for th in sound_themes %}
           <label class="pick small {{ 'sel' if default_sound_theme and th.id == default_sound_theme.id }}" style="--c:{{ th.accent or '#c4161c' }}" onclick="selTheme(this)">
             <input type="radio" name="sound_theme" value="{{ th.id }}" style="display:none" {{ 'checked' if default_sound_theme and th.id == default_sound_theme.id }}>
-            {% if img('img_soundtheme_' ~ th.id) %}<div class="bg" style="background-image:url('{{ img('img_soundtheme_' ~ th.id) }}')"></div>{% else %}<div class="ph" style="font-size:34px"><i class="fas {{ 'fa-ghost' if th.skin == 'halloween' else 'fa-music' }}"></i></div>{% endif %}
+            {% if img('img_soundtheme_' ~ th.id) %}<div class="bg" style="background-image:url('{{ img('img_soundtheme_' ~ th.id) }}')"></div>{% elif th.slug == 'kerst' %}<div class="bg" style="background-image:url('/static/img/vx-christmas-bg.webp')"></div>{% else %}<div class="ph" style="font-size:34px"><i class="fas {{ 'fa-ghost' if th.skin == 'halloween' else 'fa-music' }}"></i></div>{% endif %}
             <div class="pick-ck"><i class="fas fa-check"></i></div>
             <div class="pick-body"><div class="pick-t" style="font-size:15px">{{ th.name }}</div></div>
           </label>
@@ -909,6 +919,8 @@ function applyGameTemplate(idx){
   setFormValue('extra_shelter', (e.shelters||0)>0); if(e.shelters) setFormValue('shelters', e.shelters);
   tog('shelterOpts', document.querySelector('[name=extra_shelter]'));
   if(e.catch_mode) setFormValue('catch_mode', e.catch_mode);
+  setFormValue('guest_join', e.guest_join !== false); setFormValue('snowball_enabled', !!e.snowball_enabled);
+  setFormValue('hunter_lives', e.hunter_lives ?? 3); setFormValue('runner_lives', e.runner_lives ?? 1);
   setFormValue('classes_enabled', e.classes_enabled);
   ['hunter','runner'].forEach(side=>{
     const list=e['classes_'+side]; if(!Array.isArray(list)) return;

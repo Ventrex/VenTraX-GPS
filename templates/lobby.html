@@ -208,6 +208,18 @@
           <button id="btnCam" class="btn btn-ghost btn-sm" onclick="requestCamera()" {% if me.camera_enabled %}style="display:none"{% endif %}><i class="fas fa-camera"></i> Toestaan</button>
         </div>
 
+        <div style="border-top:1px solid var(--border);padding-top:14px;margin-bottom:12px">
+          <p style="font-size:13px;font-weight:600">Laatste toestemmingen vóór het spel</p>
+          <p style="font-size:12px;color:var(--text2);margin:7px 0">Laat locatie permanent op Toestaan staan. Het scherm blijft aan, maar laat VenTrax tijdens het spel zichtbaar.</p>
+          {% if game_extras.snowball_enabled %}
+          <button class="btn btn-ghost btn-sm" onclick="allowLobbySensor('compass')"><i class="fas fa-compass"></i> Kompas toestaan / testen</button>
+          <div id="compassStatus" style="font-size:12px;color:var(--text2);margin:6px 0">Nodig voor virtueel richten.</div>
+          {% endif %}
+          <button class="btn btn-ghost btn-sm" onclick="allowLobbySensor('mic')"><i class="fas fa-microphone"></i> Microfoon (optioneel)</button>
+          <div id="micStatus" style="font-size:12px;color:var(--text2);margin:6px 0">Geen toegang? Dan blijft opnemen uit.</div>
+          <button class="btn btn-ghost btn-sm" onclick="VXSound.unlock();VXSound.play('badge')"><i class="fas fa-volume-high"></i> Geluid testen</button>
+        </div>
+
         <!-- Role switcher -->
         <div style="border-top:1px solid var(--border);padding-top:14px;margin-top:2px">
           <div style="font-size:13px;color:var(--text2);font-weight:600;margin-bottom:8px">Jouw Rol</div>
@@ -402,6 +414,39 @@ let myCam   = {{ 'true' if me.camera_enabled else 'false' }};
 let myReady = {{ 'true' if me.is_ready else 'false' }};
 let myRole  = ROLE_INIT;
 let gpsWatcher = null;
+let lobbyTracker = null, lastLobbySend = 0, lobbyFix = null, lobbyBusy = false;
+const SNOWBALLS = {{ (game_extras.get('snowball_enabled', False))|tojson }};
+function safeLobby(v){ const e=document.createElement('span');e.textContent=v??'';return e.innerHTML; }
+function makeLifeControl(uid, count) {
+  const box=document.getElementById('pc-'+uid); if(!box)return;
+  let el=document.getElementById('life-'+uid);
+  if(!el){
+    el=document.createElement('div');el.id='life-'+uid;el.style.cssText='display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;';
+    if(IS_MAKER){
+      const label=document.createElement('label');label.textContent='Levens'; label.htmlFor='lives-input-'+uid;el.appendChild(label);
+      const input=document.createElement('input'); input.type='number'; input.min=1;input.max=10;input.id=label.htmlFor;input.style.cssText='width:58px;background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:5px';
+      input.addEventListener('change',async()=>{try{const r=await fetch('/api/game/'+CODE+'/lives',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:uid,max_lives:Number(input.value)})});const d=await r.json();if(!r.ok)throw Error(d.error); input.value=d.max_lives;}catch(e){showToast(e.message||'Opslaan mislukt','error');syncLobby();}});
+      el.appendChild(input);
+    }else{const label=document.createElement('span');label.className='vx-life-value';el.appendChild(label);}
+    box.appendChild(el);
+  }
+  const input=el.querySelector('input');if(input&&document.activeElement!==input)input.value=count;
+  const label=el.querySelector('.vx-life-value');if(label) label.textContent=count+' levens';
+}
+async function allowLobbySensor(kind){
+  VXSound.unlock();
+  const status=document.getElementById(kind+'Status');
+  try{
+    if(kind==='compass'){
+      const ok=await VXTracking.allowCompass();
+      status.textContent=ok?'Kompas toegestaan. Draai je telefoon om het te testen.':'Niet beschikbaar / geweigerd. Je kunt zonder sneeuwballen spelen.';
+      return;
+    }
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    stream.getTracks().forEach(t=>t.stop());
+    status.textContent='Microfoon toegestaan. Tijdens het spel alleen gebruikt zolang toegang al is verleend.';
+  }catch(e){status.textContent='Niet toegestaan. Deze functie blijft uit.';}
+}
 let gpsRequesting = false;
 
 // â”€â”€ WebSocket â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -442,9 +487,9 @@ function addPlayerToDOM(d) {
   el.id = 'pc-' + d.user_id;
   el.className = 'pc';
   el.innerHTML = `
-    <div class="p-av" id="pav-${d.user_id}" style="background:${col}">${(d.username||'?')[0].toUpperCase()}</div>
+    <div class="p-av" id="pav-${d.user_id}" style="background:${col}">${safeLobby((d.username||'?')[0].toUpperCase())}</div>
     <div style="flex:1;min-width:0">
-      <div style="font-weight:600;font-size:14px">${d.username}</div>
+      <div style="font-weight:600;font-size:14px">${safeLobby(d.username)}</div>
       <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:5px">
         <span class="badge badge-${d.role}" id="roleBadge-${d.user_id}"><i class="fas fa-${d.role==='hunter'?'crosshairs':'person-running'}"></i> ${d.role==='hunter'?'Hunter':'Runner'}</span>
         <span id="gpsBadge-${d.user_id}" class="badge" style="background:rgba(239,68,68,.12);color:var(--danger);border:1px solid rgba(239,68,68,.25)"><i class="fas fa-satellite-dish"></i> GPS UIT</span>
@@ -499,7 +544,7 @@ function setGpsGate(open, msg) {
   const err = document.getElementById('gpsGateErr');
   const btn = document.getElementById('gpsGateBtn');
   if (gate) gate.style.display = open ? 'flex' : 'none';
-  if (!open) setTimeout(maybeAskCamera, 500);
+  // Optional camera permission is only requested on a deliberate lobby click.
   if (err) {
     err.style.display = msg ? 'block' : 'none';
     err.textContent = msg || '';
@@ -509,65 +554,48 @@ function setGpsGate(open, msg) {
     btn.innerHTML = '<i class="fas fa-satellite-dish"></i> Locatie toestaan';
   }
 }
-function enableGPS(fromGate=false) {
+function enableGPS(fromGate=false, allowPrompt=true) {
+  if (GAME_STATUS !== 'lobby' && allowPrompt) {showGpsErr('Spel gestart. Stel locatie in via je browserinstellingen.');return;}
   if (!navigator.geolocation) { showGpsErr('GPS niet ondersteund.'); return; }
-  if (gpsRequesting) return;
-  gpsRequesting = true;
-  document.getElementById('gpsAccTxt').textContent = 'Toestemming ophalen...';
-  const gateBtn = document.getElementById('gpsGateBtn');
-  if (gateBtn) {
-    gateBtn.disabled = true;
-    gateBtn.innerHTML = '<span class="spinner"></span> Wachten op locatie...';
-  }
-  navigator.geolocation.getCurrentPosition(pos => {
-    gpsRequesting = false;
-    myGps = true;
-    setGpsGate(false);
-    document.getElementById('gpsBanner').style.display = 'none';
-    document.getElementById('gpsErr').style.display    = 'none';
-    document.getElementById('gpsIcon').textContent     = 'AAN';
-    document.getElementById('gpsAccTxt').textContent   = `Actief +/-${Math.round(pos.coords.accuracy)}m`;
-    document.getElementById('btnGpsOn').style.display  = 'none';
-    document.getElementById('btnGpsOff').style.display = '';
-    document.getElementById('btnReady').disabled       = false;
-    gpsWatcher = navigator.geolocation.watchPosition(
-      p => { document.getElementById('gpsAccTxt').textContent = `Actief +/-${Math.round(p.coords.accuracy)}m`; },
-      null, {enableHighAccuracy: true}
-    );
-    fetch('/api/game/' + CODE + '/gps_status', {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({gps: true, camera: myCam, lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy})
-    }).then(r=>r.json()).then(d=>{
-      if (d && d.redirect) {
-        location.href = d.redirect;
-      } else if (GAME_STATUS === 'active') {
-        location.href = '/game/' + CODE;
+  VXSound.unlock();
+  if (!lobbyTracker) lobbyTracker=VXTracking.createTracker({lobby:true,
+    onWake:state=>{},
+    onStatus:(kind,detail)=>{
+      if(kind==='active')return;
+      document.getElementById('gpsAccTxt').textContent=kind==='permission'?'Locatie instellen in browser':'GPS zoekt...';
+      if(kind==='permission'||kind==='stale'){
+        myGps=false;myReady=false;
+        document.getElementById('btnReady').disabled=true;
+        document.getElementById('btnReady').style.display='';
+        document.getElementById('btnNotReady').style.display='none';
+        setGpsGate(true,'Locatie: kies permanent Toestaan in de browserinstellingen en druk opnieuw.');
+        fetch('/api/game/'+CODE+'/gps_status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({gps:false,temporary:true})}).catch(()=>{});
       }
-    }).catch(()=>{});
-    updateGpsBadge(MY_ID, true);
-    showToast('GPS ingeschakeld!', 'success');
-  }, err => {
-    gpsRequesting = false;
-    const msgs = {1:'GPS geweigerd. Ga naar browserinstellingen en zet Locatie op Toestaan.', 2:'Locatie niet beschikbaar.', 3:'GPS time-out.'};
-    const msg = msgs[err.code] || 'GPS fout.';
-    showGpsErr(msg);
-    setGpsGate(true, msg + ' Druk daarna opnieuw op Locatie toestaan.');
-    myGps = false;
-    document.getElementById('gpsIcon').textContent = 'X';
-    document.getElementById('gpsAccTxt').textContent = 'Geweigerd';
-    document.getElementById('btnReady').disabled = true;
-    fetch('/api/game/' + CODE + '/gps_status', {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({gps: false, camera: myCam})
-    }).then(r=>r.json()).then(d=>{
-      if(d && d.redirect) {
-        alert(d.error || 'Locatie is verplicht om mee te doen.');
-        location.href = d.redirect;
-      }
-    }).catch(()=>{});
-    updateGpsBadge(MY_ID, false);
-  }, {enableHighAccuracy: true, timeout: 20000, maximumAge: 0});
+    },
+    onFix:async p=>{
+      lobbyFix=p;
+      document.getElementById('gpsAccTxt').textContent='Actief +/-'+Math.round(p.coords.accuracy)+'m';
+      if(lobbyBusy||Date.now()-lastLobbySend<4500)return;
+      lobbyBusy=true;
+      try{
+        const r=await fetch('/api/game/'+CODE+'/gps_status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({gps:true,camera:myCam,lat:p.coords.latitude,lon:p.coords.longitude,accuracy:p.coords.accuracy,fix_at:p.timestamp})});
+        const d=await r.json();
+        if(!r.ok||!d.success)throw Error(d.error||'GPS niet opgeslagen');
+        lastLobbySend=Date.now();myGps=true;setGpsGate(false);
+        document.getElementById('gpsBanner').style.display='none';document.getElementById('gpsErr').style.display='none';
+        document.getElementById('gpsIcon').textContent='AAN';
+        document.getElementById('btnGpsOn').style.display='none';document.getElementById('btnGpsOff').style.display='';
+        document.getElementById('btnReady').disabled=false;
+        updateGpsBadge(MY_ID,true);
+        if(GAME_STATUS==='active')location.href='/game/'+CODE;
+      }catch(e){showGpsErr(e.message||'Verbinding verbroken');}
+      finally{lobbyBusy=false;}
+    }});
+  lobbyTracker.start(allowPrompt);
 }
+window.addEventListener('pagehide',()=>lobbyTracker?.stop());
+window.addEventListener('pageshow',()=>{if(lobbyTracker)lobbyTracker.start(false);});
+
 function addBots() {
   const btn = document.getElementById('btnBot'), err = document.getElementById('botErr');
   err.style.display = 'none'; btn.disabled = true;
@@ -584,7 +612,7 @@ function removeBot(uid) {
     .then(r => r.json()).then(d => { if (d.success) location.reload(); else showToast(d.error || 'Mislukt', 'error'); });
 }
 function disableGPS() {
-  if (gpsWatcher) { navigator.geolocation.clearWatch(gpsWatcher); gpsWatcher = null; }
+  lobbyTracker?.stop(); lobbyTracker=null;
   myGps = false; myReady = false;
   document.getElementById('gpsIcon').textContent     = 'UIT';
   document.getElementById('gpsAccTxt').textContent   = 'Uitgeschakeld';
@@ -597,7 +625,7 @@ function disableGPS() {
   setGpsGate(true, 'Locatie staat uit. Zet locatie weer aan om mee te doen.');
   fetch('/api/game/' + CODE + '/gps_status', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({gps: false, camera: myCam})
+    body: JSON.stringify({gps: false, camera: myCam, temporary:true})
   }).then(r=>r.json()).then(d=>{
     if(d && d.redirect) {
       alert(d.error || 'Locatie is verplicht om mee te doen.');
@@ -662,7 +690,14 @@ function switchRole(newRole) {
 }
 
 // â”€â”€ Ready â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-function setReady(r) {
+async function setReady(r) {
+  if(r){
+    const state=await VXTracking.permission('geolocation');
+    if(state!=='granted'){
+      showToast('Zet Locatie permanent op Toestaan in de browserinstellingen. Dan kunnen we zonder toestemmingsvraag starten.', 'warn', 12000);return;
+    }
+    if(!lobbyFix||Date.now()-lobbyFix.timestamp>25000){showToast('Wacht op een actuele GPS-positie.', 'warn');return;}
+  }
   if (r && !myGps) { showToast('Schakel eerst GPS in!', 'error'); return; }
   fetch('/api/game/' + CODE + '/ready', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -857,7 +892,10 @@ function syncLobby() {
           addPlayerToDOM(p);
         }
         // Sync GPS badge
-        updateGpsBadge(p.user_id, p.gps);
+        updateGpsBadge(p.user_id, p.gps && (p.is_bot || (p.gps_age !== null && p.gps_age <= 45)));
+        const badge=document.getElementById('gpsBadge-'+p.user_id);
+        if(badge&&!p.is_bot&&p.gps&&p.gps_age>45)badge.textContent='GPS '+p.gps_age+'s oud';
+        makeLifeControl(p.user_id,p.max_lives);
         // Sync ready badge
         updateReadyBadge(p.user_id, p.is_ready);
         // Sync role badge
@@ -888,33 +926,18 @@ syncLobby(); // immediate first call
         return;
       }
       if (d && d.status === 'active') {
-        if (myGps) triggerCountdown({seconds: d.countdown_remaining || 3});
-        else setGpsGate(true, 'Het spel is al gestart. Sta locatie toe om direct mee te doen.');
+        location.href='/game/'+CODE;
       }
     })
     .catch(() => {});
   setTimeout(checkActive, 8000);
 })();
 
-(function requireLocationInLobby() {
-  if (myGps) { setGpsGate(false); return; }
-  setGpsGate(true);
-  if (navigator.permissions && navigator.permissions.query) {
-    navigator.permissions.query({name: 'geolocation'}).then(p => {
-      if (p.state === 'denied') {
-        setGpsGate(true, 'Locatie is geblokkeerd. Zet bij de site-instellingen Locatie op Toestaan en probeer opnieuw.');
-      } else {
-        setTimeout(() => { if (!myGps) enableGPS(true); }, 700);
-      }
-    }).catch(() => setTimeout(() => { if (!myGps) enableGPS(true); }, 700));
-  } else {
-    setTimeout(() => { if (!myGps) enableGPS(true); }, 700);
-  }
+(async function requireLocationInLobby(){
+  const state=await VXTracking.permission('geolocation');
+  if(state==='granted') enableGPS(false,false);
+  else {myGps=false;myReady=false;setGpsGate(true,'Sta locatie permanent toe om tijdens het spel geen nieuwe vraag te krijgen.');document.getElementById('btnReady').disabled=true;fetch('/api/game/'+CODE+'/gps_status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({gps:false,temporary:true})}).catch(()=>{});}
 })();
-
-// Resolve camera permission up-front in the lobby too (when photo missions are on)
-// so nobody is asked to approve anything after "Start spel" has been pressed.
-setTimeout(maybeAskCamera, 1500);
 </script>
 
 {% endblock %}

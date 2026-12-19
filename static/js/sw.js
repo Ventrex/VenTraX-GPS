@@ -4,7 +4,7 @@
  * - Caches theme sounds + static assets so game sounds also play on a bad connection.
  * Pages and API calls are never cached: the game always talks to the live server.
  */
-const VERSION = 'vx-v3';
+const VERSION = 'vx-christmas-2026-v1';
 const ASSETS = VERSION + '-assets';
 const SOUNDS = VERSION + '-sounds';
 
@@ -30,7 +30,7 @@ self.addEventListener('fetch', e => {
   }
   // Shipped static files: serve from cache but refresh in the background.
   if (url.pathname.startsWith('/static/js/') || url.pathname.startsWith('/static/css/') || url.pathname.startsWith('/static/img/')) {
-    e.respondWith(staleWhileRevalidate(req, ASSETS));
+    e.respondWith(networkFirst(req, ASSETS));
   }
 });
 
@@ -43,9 +43,9 @@ async function cacheFirst(req, name) {
   if (res.ok && res.status === 200) cache.put(req, res.clone());
   return res;
 }
-async function staleWhileRevalidate(req, name) {
+async function networkFirst(req, name) {
   const cache = await caches.open(name);
   const hit = await cache.match(req);
   const net = fetch(req).then(res => { if (res.ok && res.status === 200) cache.put(req, res.clone()); return res; }).catch(() => null);
-  return hit || (await net) || new Response('', {status: 504});
+  return (await net) || hit || new Response('', {status: 504});
 }
