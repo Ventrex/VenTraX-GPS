@@ -2,6 +2,14 @@
 {% block title %}{{ game.name }}{% endblock %}
 {% block extra_head %}
 <style>
+.vx-item-art{width:26px;height:26px;object-fit:contain;vertical-align:middle}
+.vx-item-art.power-art{width:38px;height:38px}
+.vx-map-art{width:38px;height:38px;object-fit:contain;position:relative;left:-4px;top:-4px}
+.vx-end-art{width:100px;height:100px;object-fit:contain}
+html[data-skin="christmas"] #cdOverlay,html[data-skin="christmas"] #outScreen,html[data-skin="christmas"] #endScreen{
+  background-image:linear-gradient(180deg,rgba(3,14,12,.76),rgba(3,14,12,.87)),url('/static/img/vx-christmas-bg.webp')!important;background-size:cover!important;background-position:center!important}
+html[data-skin="christmas"] #lrBox{filter:drop-shadow(0 0 14px #c79b42)}
+@media(prefers-reduced-motion:reduce){.zone-edge,.zone-next,.radar,.lr-box{animation:none!important}}
 body.vx-low-power #map{filter:brightness(.58) saturate(.55)}
 body.vx-low-power *{animation:none!important;transition:none!important}
 body.vx-low-power #dangerPulse.on{animation:none!important;box-shadow:inset 0 0 32px #e43b3b!important;opacity:.65}
@@ -30,7 +38,7 @@ body.vx-low-power #dangerPulse.on{animation:none!important;box-shadow:inset 0 0 
 /* â”€â”€ Map overlays (absolute inside map-wrap) â”€â”€ */
 .map-wrap{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 #map.vx-tilt{transform:perspective(1200px) rotateX(12deg) scale(1.09);transform-origin:center center}
-#btnTilt{bottom:165px;right:8px;width:44px;height:44px;font-size:12px;background:rgba(20,20,26,.94);color:#fff;border:1px solid var(--border)}
+#btnTilt{position:relative;width:44px;height:44px;font-size:12px;background:rgba(20,20,26,.94);color:#fff;border:1px solid var(--border)}
 #btnTilt[aria-pressed=true]{border-color:#fbbf24;color:#fbbf24}
 
 /* Headstart */
@@ -297,7 +305,7 @@ path.zone-cloud{}
 #itemBar .mab{position:relative;width:46px;height:46px;font-size:19px;background:#7c3aed;color:#fff}
 #itemBar .mab.medkit{background:#16a34a}
 #itemBar .mab-label{position:absolute;right:-3px;bottom:-3px;background:rgba(10,10,15,.9);border:1px solid var(--border);border-radius:8px;padding:1px 4px;font-size:9px;line-height:1;color:#fff;font-weight:800}
-#btnFit{bottom:112px;right:8px;width:44px;height:44px;font-size:17px;background:rgba(20,20,26,.9);color:#fff;border:1px solid var(--border)}
+#btnFit{position:relative;width:44px;height:44px;font-size:17px;background:rgba(20,20,26,.9);color:#fff;border:1px solid var(--border)}
 #btnCatch{bottom:38px;right:8px;background:var(--hunter);color:#fff;display:none}
 #btnCatch.wait{background:#444;color:#aaa}
 #btnCatch.grab{background:#0891b2;animation:gPulse 1s infinite}
@@ -362,8 +370,10 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
     <div id="vxLife" role="status" style="position:absolute;right:70px;top:8px;z-index:430;background:rgba(3,14,12,.94);border:1px solid #fff3;border-radius:12px;padding:7px 11px;font-size:13px;font-weight:700"><i class="fas fa-heart" style="color:#ff7373"></i> <span id="lifeCount">{{ lives }}/{{ max_lives }}</span></div>
     <div id="vxControls" style="position:absolute;right:8px;bottom:110px;z-index:430;display:grid;gap:7px;justify-items:end">
       {% if snowball_enabled and me.role == 'runner' %}
-      <button id="snowballBtn" onclick="throwSnowball()" class="btn btn-primary" style="min-height:48px" disabled><i class="fas fa-snowflake"></i> <span id="snowballLabel">Kompas zoekt</span></button>
+      <button id="snowballBtn" onclick="throwSnowball()" class="btn btn-primary" style="min-height:48px" disabled>{% if page_skin=='christmas' %}<img class="vx-item-art" src="/static/img/vx-christmas-snowball.webp" alt="">{% else %}<i class="fas fa-snowflake"></i>{% endif %} <span id="snowballLabel">Kompas zoekt</span></button>
       {% endif %}
+      <div style="display:flex;gap:6px"><button class="mab" id="btnFit" onclick="fitBoth()" title="Kaart resetten" aria-label="Kaart resetten"><i class="fas fa-crosshairs"></i></button>
+    <button class="mab" id="btnTilt" onclick="toggleMapTilt()" title="Satellietfoto kantelen (geen 3D-terrein)" aria-label="Satellietfoto kantelen" aria-pressed="false">2.5D</button></div>
       <button id="batteryModeBtn" class="btn btn-ghost btn-sm" style="background:#071410;min-height:39px" onclick="toggleBatteryMode()"><i class="fas fa-moon"></i> Rustige modus</button>
       <span id="wakeBadge" style="font-size:11px;background:#071410;border-radius:8px;padding:5px;color:#f8eab9">Schermstatus...</span>
     </div>
@@ -381,8 +391,6 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
     {% endif %}
     <div id="itemBar"></div>
     {% if me.role == 'runner' %}<div id="trackBadge"><i class="fas fa-crosshairs"></i> Tracker op jou! Hunters zien je live nog <span id="trackLeft">90</span>s</div>{% endif %}
-    <button class="mab" id="btnFit" onclick="fitBoth()" title="Kaart resetten" aria-label="Kaart resetten"><i class="fas fa-crosshairs"></i></button>
-    <button class="mab" id="btnTilt" onclick="toggleMapTilt()" title="Satellietfoto kantelen (geen 3D-terrein)" aria-label="Satellietfoto kantelen" aria-pressed="false">2.5D</button>
     {% if me.role == 'hunter' %}
     <button class="mab" id="btnCatch" onclick="catchAction()" title="Vangen"><i class="fas fa-circle-notch" id="catchIcon"></i><span class="mab-label" id="catchLabel" style="display:none"></span></button>
     {% endif %}
@@ -451,7 +459,7 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
 
     {% if my_class %}
     <button class="mab wait" id="btnPowerMap" onclick="useClassPower()" title="Power: {{ my_class.power }}">
-      <i class="fas fa-bolt"></i>
+      {% if game_icons.get('class_' ~ my_class.id) %}<img class="vx-item-art power-art" src="{{game_icons.get('class_' ~ my_class.id)}}" alt="">{% else %}<i class="fas fa-bolt"></i>{% endif %}
       <span class="mab-label" id="powerMapLabel"></span>
     </button>
     {% endif %}
@@ -480,7 +488,7 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
   <button class="btn btn-primary btn-lg lr-ok" id="lrOk" style="display:none"><i class="fas fa-check"></i> Top!</button>
 </div>
 <div id="outScreen">
-  <div style="font-size:64px;margin-bottom:8px"><i class="fas fa-skull"></i></div>
+  <div style="font-size:64px;margin-bottom:8px">{% if page_skin=='christmas' %}<img class="vx-end-art" src="/static/img/vx-christmas-snowball.webp" alt="">{% else %}<i class="fas fa-skull"></i>{% endif %}</div>
   <div class="end-title">Je bent af</div>
   <div id="outWhy" style="margin:6px 0 18px;font-size:15px;opacity:.9"></div>
   <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
@@ -1231,7 +1239,10 @@ function showLootReveal(rewards) {
     if (r.rare) { VXSound.play('badge'); confettiBurst(el); if (navigator.vibrate) navigator.vibrate([60, 40, 60, 40, 160]); }
     setTimeout(() => reveal(i + 1), 900);
   };
-  setTimeout(() => { document.getElementById('lrBox').style.display = 'none'; reveal(0); }, 650);
+  setTimeout(() => { const box=document.getElementById('lrBox');
+    if(GAME_ICONS.gift_open){box.innerHTML=`<img src="${GAME_ICONS.gift_open}" alt="Open kerstcadeau">`;setTimeout(()=>{box.style.display='none';reveal(0);},350);}
+    else {box.style.display='none';reveal(0);}
+  }, 650);
   document.getElementById('lrBox').style.display = '';
   lootTimer = setTimeout(closeLootReveal, 9000 + rewards.length * 1500);
 }
@@ -1272,7 +1283,7 @@ function mkLootboxIcon(team) {
   const col = team === 'hunter' ? '#3b82f6' : team === 'runner' ? '#10b981' : '#f59e0b';
   return L.divIcon({
     className: '', iconSize: [30, 30], iconAnchor: [15, 15],
-    html: `<div style="width:30px;height:30px;border-radius:8px;background:${col};border:2px solid #fff;box-shadow:0 0 14px ${col}99;display:flex;align-items:center;justify-content:center;color:#fff;font-size:15px"><i class="fas fa-box-open"></i></div>`
+    html: GAME_ICONS.loot_box ? `<img class="vx-map-art" src="${GAME_ICONS.loot_box}" style="filter:drop-shadow(0 0 4px ${col})" alt="Lootbox">` : `<div style="width:30px;height:30px;border-radius:8px;background:${col};border:2px solid #fff;box-shadow:0 0 14px ${col}99;display:flex;align-items:center;justify-content:center;color:#fff;font-size:15px"><i class="fas fa-box-open"></i></div>`
   });
 }
 
@@ -1325,7 +1336,7 @@ function updateMissions(list) {
     seen.add(String(m.id));
     if (!missionMarkers[m.id] && typeof L !== 'undefined' && map) {
       const circle = L.circle([m.lat, m.lng], {radius: m.radius, color: '#a78bfa', fillColor: '#7c3aed', fillOpacity: .22, weight: 2, dashArray: '6 5', interactive: false}).addTo(map);
-      const pin = L.marker([m.lat, m.lng], {interactive: false, icon: L.divIcon({className: '', iconSize: [34, 34], iconAnchor: [17, 17], html: '<div class="mission-pin"><i class="fas fa-flag"></i></div>'})}).addTo(map);
+      const pin = L.marker([m.lat, m.lng], {interactive: false, icon: L.divIcon({className: '', iconSize: [34, 34], iconAnchor: [17, 17], html: GAME_ICONS.mission ? `<img class="vx-map-art" src="${GAME_ICONS.mission}" alt="Missie">` : '<div class="mission-pin"><i class="fas fa-flag"></i></div>'})}).addTo(map);
       missionMarkers[m.id] = [circle, pin];
     }
   });
@@ -1447,7 +1458,7 @@ function renderItems(list) {
   const key = JSON.stringify(myItems);
   if (bar.dataset.key === key) return;
   bar.dataset.key = key;
-  bar.innerHTML = myItems.map(it => `<button class="mab ${it.id}" title="${escHtml(it.name)}: ${escHtml(it.desc)}" onclick="useItem('${it.id}')"><i class="fas ${it.icon}"></i><span class="mab-label">${it.count > 1 ? it.count + 'x' : escHtml(it.name)}</span></button>`).join('');
+  bar.innerHTML = myItems.map(it => `<button class="mab ${it.id}" title="${escHtml(it.name)}: ${escHtml(it.desc)}" onclick="useItem('${it.id}')">${GAME_ICONS['loot_'+it.id] ? `<img class="vx-item-art power-art" src="${GAME_ICONS['loot_'+it.id]}" alt="">` : `<i class="fas ${it.icon}"></i>`}<span class="mab-label">${it.count > 1 ? it.count + 'x' : escHtml(it.name)}</span></button>`).join('');
 }
 async function useItem(id) {
   const it = myItems.find(x => x.id === id); if (!it) return;
@@ -1472,7 +1483,7 @@ function renderShelters(list) {
     if (shelterLayers[s.id]) return;
     shelterLayers[s.id] = [
       L.circle([s.lat, s.lng], {radius: s.radius, color: '#14b8a6', fillColor: '#0f766e', fillOpacity: .25, weight: 2, interactive: false}).addTo(map),
-      L.marker([s.lat, s.lng], {icon: L.divIcon({className: '', iconSize: [30, 30], iconAnchor: [15, 15], html: '<div class="shelter-pin"><i class="fas fa-house-chimney"></i></div>'})})
+      L.marker([s.lat, s.lng], {icon: L.divIcon({className: '', iconSize: [30, 30], iconAnchor: [15, 15], html: GAME_ICONS.shelter ? `<img class="vx-map-art" src="${GAME_ICONS.shelter}" alt="Schuilkelder">` : '<div class="shelter-pin"><i class="fas fa-house-chimney"></i></div>'})})
         .addTo(map).bindTooltip('Schuilkelder: hier komt je locatie 90 seconden later bij de hunters', {direction: 'top'})
     ];
   });

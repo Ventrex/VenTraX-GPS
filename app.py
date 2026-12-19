@@ -1972,6 +1972,10 @@ def game_icons():
         u = site_image(k)
         if u:
             out[k[4:]] = u                                  # 'marker_hunter', 'loot_emp', 'class_codekraker'
+    theme = getattr(__import__('flask').g,'theme_override',None)
+    if theme and theme.skin=='christmas':
+        for key in ('gift-open','mission','shelter','snowball','shield','lightning','tracker','compass'):
+            out[key.replace('-','_')]=f'/static/img/vx-christmas-{key}.webp'
     return out
 
 # -- Items (EMP, Medkit), Lokaas, schuilkelders and the ways of catching ----------------------------
@@ -4173,13 +4177,14 @@ def game_dashboard(code):
     if game.status == 'lobby':
         return redirect(url_for('lobby', code=code))
     missions = PHOTO_MISSIONS if game.feat_photo_missions else []
+    sound_ctx=game_sound_ctx(game)
     return render_template('game_dashboard.html', game=game, me=me, missions=missions, game_icons=game_icons(),
                            playfield=get_playfield(game),
                            my_class=get_player_class(game, current_user.id),
                            CATCH_MIN_PROGRESS_PCT=CATCH_MIN_PROGRESS_PCT,
                            snowball_enabled=bool(get_game_extras(game).get('snowball_enabled')),
                            max_lives=player_max_lives(me), lives=lives_remaining(me),
-                           **game_sound_ctx(game))
+                           **sound_ctx)
 
 # â”€â”€ API: Lobby â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 @app.route('/api/game/<code>/gps_status', methods=['POST'])
@@ -7770,6 +7775,38 @@ def init_db():
                 if SiteSetting.get(scope) is None:
                     SiteSetting.set(scope, filename)
             SiteSetting.set('migr_christmas_2026', '1')
+        if not SiteSetting.get('migr_christmas_cartoon_2026'):
+            kerst=SoundTheme.query.filter_by(slug='kerst').first()
+            if kerst:
+                portraits={'Kerstwachter':'hunter','Sneeuwster':'snowstar','Winterwachter':'winterguard',
+                           'Pakjespiet':'elf','Kerstelf':'runner','Rendier':'reindeer'}
+                for persona in ThemePersona.query.filter_by(theme_id=kerst.id):
+                    if persona.name in portraits and (not persona.image or persona.image.startswith('vx-christmas-')):
+                        persona.image=f'vx-christmas-{portraits[persona.name]}.webp'
+                # Scoped preset illustrations, not global changes to other seasons.
+                names={
+                    'img_marker_hunter':'hunter','img_marker_runner':'runner',
+                    'img_loot_box':'gift','img_loot_points_small':'mission','img_loot_points_medium':'gift-open',
+                    'img_loot_points_big':'gift-open','img_loot_intel':'compass','img_loot_cooldown':'lightning',
+                    'img_loot_shield':'shield','img_loot_emp':'lightning','img_loot_medkit':'medkit',
+                    'img_extra_dropboxes':'gift','img_extra_landmine':'snowball','img_extra_laser':'tracker',
+                    'img_extra_tripwire':'shield','img_extra_hacker':'tracker','img_extra_glitch':'lightning','img_extra_echo':'compass',
+                    'diff_easy_img':'elf','diff_medium_img':'winterguard','diff_hard_img':'hunter','diff_custom_img':'compass',
+                    'img_pf_field':'mission','img_pf_circle':'shield','img_pf_line':'tracker',
+                    'img_pfcolor_radiation':'shield','img_pfcolor_storm':'snowball','img_pfcolor_nuclear':'gift-open','img_pfcolor_heat':'lightning',
+                    'img_style_classic':'bg','img_style_adventure':'elf','img_style_battlefield':'winterguard',
+                    'img_style_stealth':'runner','img_style_survival':'shelter','img_style_custom':'compass',
+                    'img_style_zone':'shield','img_style_missions':'mission',
+                    'img_class_signal_scout':'compass','img_class_codekraker':'tracker','img_class_bomexpert':'snowball',
+                    'img_class_laserwachter':'tracker','img_class_saboteur':'shield','img_class_glitcher':'lightning',
+                    'img_class_spoorzoeker':'compass','img_class_lokvogel':'elf','img_class_trackerschutter':'tracker'
+                }
+                for key,asset in names.items():
+                    scope=_img_setting(key,kerst.id)
+                    if SiteSetting.get(scope) is None:
+                        SiteSetting.set(scope,f'vx-christmas-{asset}.webp')
+                db.session.commit()
+            SiteSetting.set('migr_christmas_cartoon_2026','1')
         # themes made before colours were per theme: give them a look (Halloween keeps its orange)
         for th in SoundTheme.query.all():
             base = HALLOWEEN_UI if th.skin == 'halloween' else {}

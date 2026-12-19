@@ -27,6 +27,12 @@ Werkbranch: `release/christmas-2026`, draft PR #32. Main en productie blijven on
 - [x] 30 gerichte regressietests geslaagd, plus 4 afzonderlijke tests met Node-syntaxcontrole voor gerenderde hunter-/runner-/lobbypagina's.
 - [ ] Staging: VAPID-sleutelpaar genereren en in .env plaatsen, echte Android/iOS-lockscreen push aantonen. Zie https://webkit.org/blog/13878/ en https://developer.mozilla.org/en-US/docs/Web/API/PushManager/permissionState. Indien push niet beschikbaar is: duidelijk melden en scherm aanhouden.
 
+## Fase 4A – kerstillustraties
+- [x] Originele game-cartoon voor 10–12 jaar: winterdorplandschap, zes afzonderlijke karakterportretten en tien item-artworks (cadeau dicht/open, schild, bliksem, medkit, kompas, sneeuwbal, missie, tracker, iglo).
+- [x] 17 geoptimaliseerde WebP-assets samen ca. 728 KB, transparante iconen; geselecteerd kerstthema bepaalt juiste kaart-, item-, rol- en classbeelden; geen wijzigingen aan andere thema's of aangepaste admin-art.
+- [x] Kaartreset en kijkhoek in eigen rij met bediening (geen overlap met batterijknop). Satellietkaart blijft onveranderd.
+- [x] 44 relevante thematests en 2 assettests geslaagd. Werkelijke schermlayout op iOS/Android nog open.
+
 ## Resterende fasen
-- [ ] Fase 4: originele stoere cartoon-kerstbeelden (10–12 jaar), kerstige lootboxen/power-ups/missies en geluiden; performant.
+- [ ] Fase 4B: kerstgeluiden, afzonderlijke sfeermute, volledige soundset.
 - [ ] Fase 5: volledige regressie, test-/deploy-/rollbackplan, expliciete go/no-go. Deadline voor 28 december 2026.
