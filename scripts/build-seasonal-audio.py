@@ -5,13 +5,27 @@ recordings, samples, or external assets. Python 3, numpy, ffmpeg.
 """
 import importlib.util
 import random
+import argparse
 from zipfile import ZipFile, ZIP_STORED
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location('winter_synth', Path(__file__).with_name('build-christmas-audio-v2.py'))
 synth = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(synth)
-Mix = synth.Mix
+class Mix(synth.Mix):
+    def note(self, at, midi, duration, instrument="celesta", volume=.20, pan=0):
+        if instrument != 'chip':
+            return super().note(at, midi, duration, instrument, volume, pan)
+        # Soft, band-limited pulse lead inspired by early synthesizer hardware.
+        # The melodies are generated here, not taken from existing games.
+        np = synth.np
+        t = np.arange(int((duration+.10)*synth.RATE))/synth.RATE
+        f = synth.freq(midi)
+        phase = 2*np.pi*f*t
+        sig = sum(np.sin(phase*k)/k for k in (1,3,5,7) if f*k < synth.RATE/2)
+        env = np.minimum(1,t/.008)*np.exp(-np.maximum(t-duration,0)/.025)
+        self.add(at, sig*env, volume, pan)
+
 # (tempo, tonic MIDI, major/minor, lead, backing, rhythm, seed)
 PROFILES = {
     'klassiek': (112, 62, 'major', 'pluck', 'strings', 'adventure', 14),
@@ -22,6 +36,8 @@ PROFILES = {
     'zomer': (108, 64, 'major', 'pluck', 'flute', 'summer', 24),
     'sinterklaas': (104, 60, 'major', 'flute', 'strings', 'march', 5),
     'neon': (136, 59, 'minor', 'celesta', 'bass', 'arcade', 88),
+    'gaming': (144, 60, 'major', 'chip', 'pluck', 'arcade', 93),
+    'film': (100, 65, 'major', 'brass', 'strings', 'cinema', 43),
 }
 
 def pack(slug, profile):
@@ -44,7 +60,13 @@ def pack(slug, profile):
         for i in range(8):
             at=t+i*pulse/2
             idx=(hook[(i+bar//4)%len(hook)]+(1 if bar%4==1 else 0))%len(steps)
-            if not (bar%4==3 and i>4):
+            if rhythm=='cinema':
+                # Long heroic phrases over a rising orchestral backing.
+                if i in (0,3,6):
+                    mix.note(at,tonic+steps[idx],pulse*(1.3 if i!=6 else .85),lead,.10,-.18)
+                    mix.note(at,tonic+steps[idx]+12,pulse*.95,'flute',.045,.38)
+                if i in (0,4): mix.hit(at,.24,55)
+            elif not (bar%4==3 and i>4):
                 mix.note(at,tonic+steps[idx]+12,pulse*.36,lead,.13 if lead!='brass' else .075,-.15)
             if i%2==0 or rhythm=='arcade':
                 mix.note(at,chord[i%3]+12,pulse*.40,backing,.065,-.45 if i%4==0 else .45)
@@ -95,5 +117,10 @@ def pack(slug, profile):
                 archive.write(clip, clip.name)
 
 if __name__=='__main__':
-    for slug,profile in PROFILES.items():
-        pack(slug,profile)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('slugs', nargs='*', metavar='THEME', help='Optional themes to rebuild (default: all)')
+    args = parser.parse_args()
+    for slug in args.slugs or PROFILES:
+        if slug not in PROFILES:
+            parser.error(f'Unknown theme: {slug}')
+        pack(slug,PROFILES[slug])

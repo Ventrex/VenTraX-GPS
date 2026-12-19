@@ -74,7 +74,7 @@ def test_seasonal_music_and_main_cues_use_correct_theme(appmodule,client):
             assert 'site_music' not in no_ambience['events'] and 'ambient' not in no_ambience['events']
             assert 'zone_out' in no_ambience['events']
 
-def test_all_nine_seasonal_packs_and_christmas_upgrade(appmodule,client):
+def test_all_eleven_seasonal_packs_and_christmas_upgrade(appmodule,client):
     from pathlib import Path
     from zipfile import ZipFile
     from PIL import Image
@@ -115,3 +115,60 @@ def test_all_nine_seasonal_packs_and_christmas_upgrade(appmodule,client):
         assert client.get('/backgrounds/vx-season-pasen-nonexistent.webp').status_code==404
         assert client.get('/static/sfx/seasonal/v1/pasen/invalid.mp3').status_code==404
         assert client.get('/static/sfx/seasonal/v1/pasen/go.mp3',headers={'Range':'bytes=0-63'}).status_code==206
+
+
+def test_new_adventure_packs_upgrade_existing_database_once(appmodule):
+    m = appmodule
+    with m.app.app_context():
+        # Simulate an existing installation with a Christmas default and an
+        # administrator-created Gaming theme that already uses this slug.
+        kerst = m.SoundTheme.query.filter_by(slug='kerst').one()
+        m.activate_sound_theme(kerst)
+        gaming = m.SoundTheme.query.filter_by(slug='gaming').one()
+        gaming.name = 'Mijn eigen Gaming'
+        gaming.accent = '#123456'
+        m.db.session.delete(m.SoundTheme.query.filter_by(slug='film').one())
+        m.db.session.delete(m.db.session.get(m.SiteSetting, 'migr_gaming_film_2026'))
+        m.db.session.commit()
+        gaming_id = gaming.id
+        m.init_db()
+        assert m.get_default_sound_theme().slug == 'kerst'
+        assert m.SoundTheme.query.filter_by(slug='film').count() == 1
+        assert m.SoundTheme.query.filter_by(slug='gaming').one().id == gaming_id
+        assert m.db.session.get(m.SoundTheme, gaming_id).name == 'Mijn eigen Gaming'
+        assert m.db.session.get(m.SoundTheme, gaming_id).accent == '#123456'
+        m.db.session.delete(m.SoundTheme.query.filter_by(slug='film').one())
+        m.db.session.commit()
+        m.init_db()
+        assert m.SoundTheme.query.filter_by(slug='film').count() == 0
+        assert m.get_default_sound_theme().slug == 'kerst'
+
+
+def test_gaming_and_film_are_selectable_with_separate_game_assets(appmodule, client):
+    from test_themes_pages import login as login_admin
+    m = appmodule
+    login_admin(client, m)
+    with m.app.app_context():
+        gaming = m.SoundTheme.query.filter_by(slug='gaming').one()
+        film = m.SoundTheme.query.filter_by(slug='film').one()
+        gaming_id, film_id = gaming.id, film.id
+    wizard = client.get('/new_game').get_data(as_text=True)
+    for name in ['Gaming', 'Filmavontuur']:
+        assert name in wizard
+    for slug in ['gaming', 'film']:
+        assert f'vx-season-{slug}-hunter.webp' in wizard
+        assert f'vx-season-{slug}-runner.webp' in wizard
+    client.post(f'/admin/sounds/theme/{gaming_id}/default')
+    assert 'data-theme-slug="gaming"' in client.get('/').get_data(as_text=True)
+    assert client.get('/api/sound_theme').json['slug'] == 'gaming'
+    response = client.post('/new_game', data={'name': 'Filmavontuurtest', 'role': 'hunter',
+                                                  'sound_theme': str(film_id), 'guest_join': 'on'})
+    assert response.status_code == 302
+    code = response.location.rsplit('/', 1)[1]
+    lobby = client.get(f'/lobby/{code}').get_data(as_text=True)
+    guest = m.app.test_client().get(f'/join/{code}/guest').get_data(as_text=True)
+    assert 'data-theme-slug="film"' in lobby
+    assert 'data-theme-slug="film"' in guest
+    assert 'vx-season-film-hunter.webp' in guest and 'vx-season-film-runner.webp' in guest
+    assert client.get(f'/api/sound_theme/{code}').json['slug'] == 'film'
+    assert m.app.test_client().get('/api/sound_theme').json['slug'] == 'gaming'

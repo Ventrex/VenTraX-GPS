@@ -33,3 +33,12 @@ Basis: main `536c7ca` (kersthotfix #33). Gebruiker wil een speels en stoer GPS-j
 - [x] Volledige integratie: **171 Python-tests geslaagd** + Node tracker-lifecycle geslaagd. Daarna **22 gerichte tests** groen inclusief gerenderde JS, alle seizoensassets en admin-beeldfallback. JS-syntax geslaagd. Alle git-blobs gecontroleerd op SHA en remote trees gecontroleerd tegen lokale git tree.
 - [ ] Visuele en akoestische praktijktest op iPhone/Android. Chromium-binary ontbreekt lokaal, dus geen echte mobiele screenshot- of audiosessie uitgevoerd.
 - [ ] Productie-uitrol: in de repository op Proxmox `git pull` en `docker compose up -d --build`; bestaande database en gebruikersuploads blijven behouden. Ga in Admin naar Thema's & geluiden of selecteer een thema in Nieuw spel.
+
+## Fase 3 – Gaming en Filmavontuur
+- [x] Twee extra kiesbare thema's met 32 originele illustraties (in totaal 11 pakketten); neutrale zoekradar en renschoen, afzonderlijke kaartbeelden, lootboxen en power-upmotieven.
+- [x] Gaming: helder blauw/lime, arcade-elementen, oorspronkelijke retro synthmuziek. Filmavontuur: goud/donker teal, filmstudio-avontuur en oorspronkelijke filmische koper-, strijker- en fluitklanken. Geen overgenomen game- of filmassets.
+- [x] Per thema één muziekloop plus elf actie-/sfeerclips. Inclusief eigen kleuren, lettertypen, achtergrond, logo, animatie, wizard-preview en spel-afhankelijke audio.
+- [x] Herstartveilige migratie voegt de ontbrekende thema's éénmalig toe aan een bestaande database zonder de gekozen standaard of aangepaste thema's te overschrijven.
+- [x] 17 gerichte tests geslaagd; de tests controleren de 11 art-/audiopakketten, upgrade van bestaande database, behoud van instellingen en de aparte thema's voor site, lobby, gasten en game-audio.
+- [ ] Fysieke telefoon- en audiotest na de uitrol; lokaal is geen Chromium-binary beschikbaar.
+- [x] Volledige regressie: **173 Python-tests geslaagd** (bestaande deprecatie-waarschuwingen), Node tracker-lifecycle en syntaxcontrole service worker geslaagd. Alle 15 gewijzigde bestanden zijn op Git-blob-SHA gecontroleerd; de remote tree is identiek aan de lokale commit.

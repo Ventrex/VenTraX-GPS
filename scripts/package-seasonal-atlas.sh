@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 slug="${1:?theme slug}"
 src="${2:?source PNG path}"
-case "$slug" in klassiek|halloween|pasen|koningsdag|oudennieuw|zomer|sinterklaas|neon|kerst);; *) exit 2;; esac
+case "$slug" in klassiek|halloween|pasen|koningsdag|oudennieuw|zomer|sinterklaas|neon|kerst|gaming|film);; *) exit 2;; esac
 names=(hunter runner town loot easy medium hard custom classic adventure battlefield stealth survival missions gadgets powerups)
 read -r w h < <(magick identify -format '%w %h\n' "$src")
 tmp="$(mktemp -d)"

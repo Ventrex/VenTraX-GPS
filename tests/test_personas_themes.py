@@ -14,7 +14,7 @@ def png_bytes():
 def test_seasonal_themes_are_seeded_once_and_copyable(appmodule):
     with appmodule.app.app_context():
         slugs = {t.slug for t in appmodule.SoundTheme.query.all()}
-        assert {"pasen", "sinterklaas", "kerst", "oudennieuw", "koningsdag", "zomer", "neon"} <= slugs
+        assert {"pasen", "sinterklaas", "kerst", "oudennieuw", "koningsdag", "zomer", "neon", "gaming", "film"} <= slugs
         kerst = appmodule.SoundTheme.query.filter_by(slug="kerst").first()
         assert kerst.accent and kerst.skin == "christmas"
         appmodule.db.session.delete(kerst); appmodule.db.session.commit()

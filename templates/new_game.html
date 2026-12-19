@@ -701,13 +701,13 @@ function previewSelectedTheme(){
   const meta=document.querySelector('meta[name=theme-color]');if(meta)meta.content=preview.bg_color;
   const bg=document.querySelector('.site-bg');
   if(bg){bg.style.backgroundImage=preview.bg_image?'url("/backgrounds/'+encodeURIComponent(preview.bg_image)+'")':'none';bg.style.backgroundSize='cover';bg.style.backgroundPosition='center';bg.style.backgroundRepeat='no-repeat';bg.style.backgroundColor='var(--bg)';}
-  const fx={halloween:['🦇','👻','🕸️'],kerst:['❄','❅','❆'],sinterklaas:['🍪','❄','🎁'],pasen:['🥚','🐣','🌷'],oudennieuw:['✨','🎆'],koningsdag:['🟠','🎉'],zomer:['☀️','🫧']};
+  const fx={halloween:['🦇','👻','🕸️'],kerst:['❄','❅','❆'],sinterklaas:['🍪','❄','🎁'],pasen:['🥚','🐣','🌷'],oudennieuw:['✨','🎆'],koningsdag:['🟠','🎉'],zomer:['☀️','🫧'],gaming:['🎮','⭐','💎'],film:['🎬','🎟️','✨']};
   const layer=document.querySelector('.fx-layer');
   if(layer){
     const symbols=fx[preview.slug];layer.hidden=!symbols;
     if(symbols)layer.querySelectorAll('span').forEach((el,i)=>{
       el.textContent=symbols[i%symbols.length];
-      el.className='fx '+(preview.slug==='halloween'?'fx-float':['oudennieuw','zomer'].includes(preview.slug)?'fx-rise':'fx-fall');
+      el.className='fx '+(preview.slug==='halloween'?'fx-float':['oudennieuw','zomer','gaming','film'].includes(preview.slug)?'fx-rise':'fx-fall');
     });
   }
   if(window.VXSound&&preview.sound) VXSound.init({theme:preview.sound,hint:false});

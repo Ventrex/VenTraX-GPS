@@ -377,7 +377,7 @@ html[data-skin="halloween"] .hw-hide{display:none}
 }
 /* Bright festival buttons with dark ink on the colorful surface, while
    preserving the selected (including customized) theme accent. */
-html:is([data-theme-slug="pasen"],[data-theme-slug="koningsdag"],[data-theme-slug="oudennieuw"],[data-theme-slug="zomer"],[data-theme-slug="neon"]) .btn-primary{
+html:is([data-theme-slug="pasen"],[data-theme-slug="koningsdag"],[data-theme-slug="oudennieuw"],[data-theme-slug="zomer"],[data-theme-slug="neon"],[data-theme-slug="gaming"],[data-theme-slug="film"]) .btn-primary{
   background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 45%,#fff),color-mix(in srgb,var(--accent) 65%,#fff));
   color:#14212b;font-weight:800;border:1px solid color-mix(in srgb,var(--accent) 55%,#fff)
 }
@@ -661,8 +661,8 @@ function fmtDist(m){return m>=1000?`${(m/1000).toFixed(1)}km`:`${Math.round(m)}m
   {% endif %}
 })();
 </script>
-{% set fx_map = {'halloween': ['🦇','🦇','👻','🕸️'], 'kerst': ['❄','❄','❅','❆'], 'sinterklaas': ['🍪','❄','🎁'], 'pasen': ['🥚','🐣','🌷'], 'oudennieuw': ['✨','🎆','✨'], 'koningsdag': ['🟠','🟠','🎉'], 'zomer': ['☀️','🫧','🫧']} %}
-{% set fx_cls = {'halloween': 'fx-float', 'kerst': 'fx-fall', 'sinterklaas': 'fx-fall', 'pasen': 'fx-fall', 'oudennieuw': 'fx-rise', 'koningsdag': 'fx-fall', 'zomer': 'fx-rise'} %}
+{% set fx_map = {'halloween': ['🦇','🦇','👻','🕸️'], 'kerst': ['❄','❄','❅','❆'], 'sinterklaas': ['🍪','❄','🎁'], 'pasen': ['🥚','🐣','🌷'], 'oudennieuw': ['✨','🎆','✨'], 'koningsdag': ['🟠','🟠','🎉'], 'zomer': ['☀️','🫧','🫧'], 'gaming': ['🎮','⭐','💎'], 'film': ['🎬','🎟️','✨']} %}
+{% set fx_cls = {'halloween': 'fx-float', 'kerst': 'fx-fall', 'sinterklaas': 'fx-fall', 'pasen': 'fx-fall', 'oudennieuw': 'fx-rise', 'koningsdag': 'fx-fall', 'zomer': 'fx-rise', 'gaming': 'fx-rise', 'film': 'fx-rise'} %}
 {% if site_theme_slug in fx_map or request.endpoint == 'new_game' %}
 <div class="fx-layer" aria-hidden="true" {% if site_theme_slug not in fx_map %}hidden{% endif %}>{% for i in range(14) %}<span class="fx {{ fx_cls.get(site_theme_slug, '') }}" style="left:{{ (i * 7 + 3) % 97 }}%;animation-delay:-{{ (i * 2.3) % 17 }}s;animation-duration:{{ 14 + (i * 3) % 13 }}s;font-size:{{ 14 + (i * 5) % 16 }}px">{{ fx_map.get(site_theme_slug, [''])[i % fx_map.get(site_theme_slug, [''])|length] }}</span>{% endfor %}</div>
 <style>
