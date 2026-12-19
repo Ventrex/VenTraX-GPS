@@ -2151,6 +2151,13 @@ def gps_age(player):
         return None
     return max(0, int((datetime.utcnow() - player.last_gps_at).total_seconds()))
 
+def fix_datetime(data):
+    # Client timestamp has already passed validated_fix. Repeated delivery of a
+    # cached position must not extend the age of the server-side GPS fix.
+    if data.get('fix_at') is not None:
+        return datetime.fromtimestamp(float(data['fix_at']) / 1000, tz=timezone.utc).replace(tzinfo=None)
+    return datetime.utcnow()
+
 def validated_fix(data):
     try:
         lat, lon = float(data['lat']), float(data['lon'])
@@ -4155,7 +4162,7 @@ def api_gps_status(code):
     d = request.get_json(silent=True) or {}
     if game.status == 'finished':
         return jsonify(error='Spel afgelopen'), 410
-    if game.status == 'active' and me.gps_enabled:
+    if game.status == 'active':
         return jsonify(success=True)  # never reset ongoing GPS or readiness by a delayed lobby request
     if 'gps' in d:
         me.gps_enabled = d.get('gps') is True
@@ -4166,7 +4173,7 @@ def api_gps_status(code):
             fix = validated_fix(d)
             if fix is None: return jsonify(error='Ongeldige locatie'), 400
             me.last_lat, me.last_lon, me.last_accuracy, _ = fix
-            me.last_seen = me.last_gps_at = datetime.utcnow()
+            me.last_seen = datetime.utcnow(); me.last_gps_at = fix_datetime(d)
     else:
         me.is_ready = False
         if game.status == 'lobby' and not d.get('temporary'):
@@ -4682,7 +4689,7 @@ def api_location(code):
     me.last_lat = lat; me.last_lon = lon
     me.last_accuracy = acc; me.last_speed_ms = speed_ms
     me.last_seen = datetime.utcnow(); me.gps_enabled = True
-    me.last_gps_at = me.last_seen
+    me.last_gps_at = fix_datetime(d)
     _maybe_log_location_ping(game, current_user.id, lat, lon)
     hazard_messages = check_hazard_triggers(game, me, code)
     outside_m = playfield_outside_distance_m(game, lat, lon)

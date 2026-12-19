@@ -356,7 +356,7 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
 
     <div id="dangerPulse"></div>
     <div id="topStack"></div>
-    <div id="vxLife" role="status" style="position:absolute;left:8px;top:8px;z-index:430;background:rgba(3,14,12,.94);border:1px solid #fff3;border-radius:12px;padding:7px 11px;font-size:13px;font-weight:700"><i class="fas fa-heart" style="color:#ff7373"></i> <span id="lifeCount">{{ lives }}/{{ max_lives }}</span></div>
+    <div id="vxLife" role="status" style="position:absolute;right:70px;top:8px;z-index:430;background:rgba(3,14,12,.94);border:1px solid #fff3;border-radius:12px;padding:7px 11px;font-size:13px;font-weight:700"><i class="fas fa-heart" style="color:#ff7373"></i> <span id="lifeCount">{{ lives }}/{{ max_lives }}</span></div>
     <div id="vxControls" style="position:absolute;right:8px;bottom:110px;z-index:430;display:grid;gap:7px;justify-items:end">
       {% if snowball_enabled and me.role == 'runner' %}
       <button id="snowballBtn" onclick="throwSnowball()" class="btn btn-primary" style="min-height:48px" disabled><i class="fas fa-snowflake"></i> <span id="snowballLabel">Kompas zoekt</span></button>
@@ -851,6 +851,7 @@ function updateLives(left,max){
 }
 function toggleBatteryMode(){
   batteryMode=!batteryMode;document.body.classList.toggle('vx-low-power',batteryMode);
+  if(batteryMode)VXSound.stopAmbient();else if(GAME_STATUS==='active'&&!endScreenShown&&!outShown)VXSound.startAmbient();
   document.getElementById('batteryModeBtn').innerHTML='<i class="fas fa-moon"></i> '+(batteryMode?'Normale modus':'Rustige modus');
 }
 function gpsStatus(kind,detail){
@@ -1674,7 +1675,7 @@ function showOutScreen(why) {
 // â”€â”€ State polling â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 function pollState() {
   if(pollBusy)return;pollBusy=true;
-  fetch('/api/game/' + CODE + '/state')
+  fetch('/api/game/' + CODE + '/state',{signal:AbortSignal.timeout?AbortSignal.timeout(10000):undefined})
     .then(r => r.json())
     .then(d => {
       if (!d || d.error) return;
@@ -1984,7 +1985,7 @@ function doGuessName() {
   closeActionModal();
   if (!targetId) return;
   // Build picker: show all real usernames of opposite role
-  fetch('/api/game/' + CODE + '/state')
+  fetch('/api/game/' + CODE + '/state',{signal:AbortSignal.timeout?AbortSignal.timeout(10000):undefined})
     .then(r => r.json())
     .then(d => {
       const opponents = d.players.filter(p =>
