@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
 ALLOWED_HOSTS = ('fcm.googleapis.com', 'updates.push.services.mozilla.com',
@@ -57,3 +58,9 @@ def send(subscription, title, body, code, tag):
         return True
     except (WebPushException, requests.RequestException, ValueError):
         return False
+
+
+# Blocking HTTPS must not stall gevent's game loop. Worker threads never access Flask/SQLite.
+_pool=ThreadPoolExecutor(max_workers=4, thread_name_prefix='vxpush')
+def enqueue(subscription,title,body,code,tag):
+    return _pool.submit(send,subscription,title,body,code,tag)

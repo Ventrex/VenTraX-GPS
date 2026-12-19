@@ -301,7 +301,7 @@ path.zone-cloud{}
 .ms-card .ms-p{font-weight:800;color:var(--warn);white-space:nowrap}
 #frozenAlert{position:absolute;inset:0;z-index:455;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px;pointer-events:none;background:rgba(14,116,144,.93)}
 #frozenAlert.show{display:flex}
-#itemBar{position:absolute;right:8px;top:215px;z-index:300;display:flex;flex-direction:column;gap:8px}
+#itemBar{position:absolute;left:72px;bottom:40px;z-index:300;display:flex;flex-direction:row;gap:7px}
 #itemBar .mab{position:relative;width:46px;height:46px;font-size:19px;background:#7c3aed;color:#fff}
 #itemBar .mab.medkit{background:#16a34a}
 #itemBar .mab-label{position:absolute;right:-3px;bottom:-3px;background:rgba(10,10,15,.9);border:1px solid var(--border);border-radius:8px;padding:1px 4px;font-size:9px;line-height:1;color:#fff;font-weight:800}
@@ -374,9 +374,9 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
       {% endif %}
       <div style="display:flex;gap:6px"><button class="mab" id="btnFit" onclick="fitBoth()" title="Kaart resetten" aria-label="Kaart resetten"><i class="fas fa-crosshairs"></i></button>
     <button class="mab" id="btnTilt" onclick="toggleMapTilt()" title="Satellietfoto kantelen (geen 3D-terrein)" aria-label="Satellietfoto kantelen" aria-pressed="false">2.5D</button></div>
-      <button id="ambientBtn" class="btn btn-ghost btn-sm" onclick="toggleAmbient()" title="Alleen sfeer aan/uit; alarmen blijven aan" aria-label="Sfeergeluid aan of uit"><i class="fas fa-bell"></i> Sfeer aan</button>
-      <button id="batteryModeBtn" class="btn btn-ghost btn-sm" style="background:#071410;min-height:39px" onclick="toggleBatteryMode()"><i class="fas fa-moon"></i> Rustige modus</button>
-      <span id="wakeBadge" style="font-size:11px;background:#071410;border-radius:8px;padding:5px;color:#f8eab9">Schermstatus...</span>
+      <div style="display:flex;gap:6px;align-items:center"><button id="ambientBtn" class="btn btn-ghost btn-sm" onclick="toggleAmbient()" title="Alleen sfeer aan/uit; alarmen blijven aan" aria-label="Sfeergeluid aan of uit"><i class="fas fa-bell"></i> Sfeer aan</button>
+      <button id="batteryModeBtn" class="btn btn-ghost btn-sm" style="background:#071410;min-height:39px" onclick="toggleBatteryMode()"><i class="fas fa-moon"></i> Rustig</button>
+      </div><span id="wakeBadge" style="font-size:11px;background:#071410;border-radius:8px;padding:5px;color:#f8eab9">Schermstatus...</span>
     </div>
     <div id="gpsRecovery" role="alert" style="display:none;position:absolute;bottom:150px;left:10px;right:10px;z-index:490;background:#312315;color:#fff4d4;border:1px solid #d5a846;padding:12px;border-radius:12px;font-size:13px">GPS heeft aandacht nodig.</div>
 
@@ -691,6 +691,7 @@ let PLAYFIELD = {% if playfield %}{{ playfield|tojson }}{% else %}null{% endif %
 const MY_CLASS = {% if my_class %}{{ my_class|tojson }}{% else %}null{% endif %};
 const SOUND_THEME = {{ sound_theme|tojson }};
 const GAME_STATUS = '{{ game.status }}';
+const ZONE_ENABLED={{ shrinking_zone|default(false)|tojson }};
 // Theme is embedded in the page (no extra request, works with a bad connection).
 VXSound.init({theme: SOUND_THEME});
 let sawHeadstart = !{{ 'true' if game.is_headstart_over else 'false' }}, goPlayed = false, wasOutside = false, introHandled = false;
@@ -876,7 +877,7 @@ updateAmbientButton();
 function toggleBatteryMode(){
   batteryMode=!batteryMode;document.body.classList.toggle('vx-low-power',batteryMode);
   if(batteryMode)VXSound.stopAmbient();else if(GAME_STATUS==='active'&&!endScreenShown&&!outShown)VXSound.startAmbient();
-  document.getElementById('batteryModeBtn').innerHTML='<i class="fas fa-moon"></i> '+(batteryMode?'Normale modus':'Rustige modus');
+  document.getElementById('batteryModeBtn').innerHTML='<i class="fas fa-moon"></i> '+(batteryMode?'Normaal':'Rustig');
 }
 function gpsStatus(kind,detail){
   const badge=document.getElementById('gpsBadge'), notice=document.getElementById('gpsRecovery');
@@ -999,6 +1000,10 @@ window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); }
 
 // â”€â”€ Map init â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 function initMap() {
+  if(typeof L==='undefined'){
+    document.getElementById('map').innerHTML='<div style="padding:80px 20px;text-align:center;color:#fff">Satellietkaart tijdelijk niet beschikbaar. GPS en zonewaarschuwingen blijven actief.</div>';
+    startGPS();return;
+  }
   map = L.map('map', {zoomControl: false, attributionControl: false}).setView([52.15, 5.38], 15);
   L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 19}).addTo(map);
   L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {maxZoom: 19, opacity: 0.6}).addTo(map);
@@ -1014,7 +1019,8 @@ function initMap() {
   // Long-press to re-center
   map.on('contextmenu', fitBoth);
   map.getContainer().addEventListener('pointerdown', () => {if(mapTilted)setMapTilt(false);}, {capture:true});
-  map.getContainer().addEventListener('wheel', () => {if(mapTilted)setMapTilt(false);}, {capture:true,passive:true});
+  map.getContainer().addEventListener('touchstart',e=>{if(e.touches.length>1){setMapTilt(false);mapManuallyMoved=true;}},{capture:true,passive:true});
+  map.getContainer().addEventListener('wheel', () => {if(mapTilted)setMapTilt(false);mapManuallyMoved=true;}, {capture:true,passive:true});
   startGPS();
 }
 
@@ -1076,12 +1082,13 @@ function cloudFilter(layer,id){
   }catch(e){}
 }
 function drawPlayfieldOnMap(){
-  if(!PLAYFIELD || !PLAYFIELD.points || PLAYFIELD.points.length < 3 || typeof L === 'undefined') return;
+  if(!map || !PLAYFIELD || !PLAYFIELD.points || PLAYFIELD.points.length < 3 || typeof L === 'undefined') return;
   clearPf(pfDrawn); forbiddenLines.length=0;
   const add=l=>{ l.addTo(map); pfDrawn.push(l); return l; };
-  const pts=roundPts(PLAYFIELD.points.map(p=>[p.lat,p.lng]));      // rounded corners, not pointy
+  const boundary=PLAYFIELD.points.map(p=>[p.lat,p.lng]);
+  const pts=ZONE_ENABLED?boundary:roundPts(boundary);      // rounded corners, not pointy
   const st=playfieldStyle(PLAYFIELD.color);
-  if (PLAYFIELD.color==='storm' || zonePending) st.stroke='#22c55e';
+  if (ZONE_ENABLED || zonePending) {st.stroke='#22c55e';st.fill='#166534';}
   const inner=add(L.polygon(pts,{color:st.stroke,fillColor:st.fill,fillOpacity:.06,weight:3,opacity:.85,dashArray:'2 9',lineCap:'round',className:'zone-edge'}));
   const world=[[[-90,-360],[-90,360],[90,360],[90,-360]]];
   // soft glowing front line + see-through toxic cloud (you can still read the map to walk back)
@@ -1122,7 +1129,7 @@ function distM(lat1,lon1,lat2,lon2){
   const a=Math.sin(dp/2)**2+Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2; return 2*R*Math.asin(Math.sqrt(a));
 }
 function showZonePreview(info, inSec){
-  zonePending={points:info.points,center:info.center,at:Date.now()+inSec*1000,phase:info.phase};
+  zonePending={points:info.points,center:info.center,at:Date.now()+inSec*1000,phase:info.phase,revision:info.revision||0};
   if(typeof L==='undefined'||!map) return;
   clearPf(zonePreview);
   zonePreview.push(L.polygon(info.points.map(p=>[p.lat,p.lng]),{color:'#fb923c',weight:4,fillColor:'#fb923c',fillOpacity:.08,dashArray:'6 8',interactive:false,className:'zone-next'}).addTo(map));
@@ -1178,11 +1185,13 @@ function glideZone(oldPts, newPts, done) {
 function applyZone(points, inSec, info){
   const old = PLAYFIELD && PLAYFIELD.points && PLAYFIELD.points.length >= 3 ? PLAYFIELD.points.map(p => [p.lat, p.lng]) : null;
   PLAYFIELD=Object.assign({color:'storm',forbidden:[]},PLAYFIELD||{},{points});
-  if (old && pfZoneLayers) glideZone(old, points.map(p => [p.lat, p.lng]), drawPlayfieldOnMap);   // the line slides to the new zone
+  if (!ZONE_ENABLED && old && pfZoneLayers) glideZone(old, points.map(p => [p.lat, p.lng]), drawPlayfieldOnMap);   // the line slides to the new zone
   else drawPlayfieldOnMap();
 }
 // The same zone news can come from the live connection or from the 10-second check: announce it once.
-let zonePhaseSeen = null, zoneWarnSeen = null, zoneFinalSeen = false, zoneCountdownSpoken=new Set();
+let zonePhaseSeen = null, zoneWarnSeen = null, zoneWarnRevision=0, zoneFinalSeen = false, zoneCountdownSpoken=new Set();
+const zoneSeenKey='vx-zone-phase-'+CODE+'-'+MY_ID;
+function rememberZonePhase(phase){try{sessionStorage.setItem(zoneSeenKey,String(phase));}catch(e){}}
 function speakZone(message){
   if(VXSound.isMuted()||document.visibilityState!=='visible'||!window.speechSynthesis||!window.SpeechSynthesisUtterance)return;
   try { const speech=new SpeechSynthesisUtterance(message); speech.lang='nl-NL'; speech.rate=1.04;
@@ -1191,7 +1200,7 @@ function speakZone(message){
   } catch(e){}
 }
 function announceZoneWarning(info, inSec){
-  zoneWarnSeen = info.phase; zoneCountdownSpoken=new Set([120,60,30].filter(t=>t>=inSec));
+  zoneWarnSeen = info.phase; zoneWarnRevision=info.revision||0; zoneCountdownSpoken=new Set([120,60,30].filter(t=>t>=inSec));
   speakZone('De zone wordt kleiner. Loop naar de oranje zone via een veilige route.');
   showZonePreview(info, inSec); updateZoneBanner();
   VXSound.play('zone_shrink');
@@ -1199,7 +1208,7 @@ function announceZoneWarning(info, inSec){
   showNotif('<i class="fas fa-bullseye"></i> De zone wordt kleiner! Kijk op de kaart voor het nieuwe centrum.', 9000);
 }
 function announceZoneShrunk(phase, points){
-  zonePhaseSeen = Math.max(zonePhaseSeen || 0, phase || 0);
+  zonePhaseSeen = Math.max(zonePhaseSeen || 0, phase || 0);rememberZonePhase(zonePhaseSeen);
   zonePending=null; clearPf(zonePreview); updateZoneBanner();
   if (points) applyZone(points);
   VXSound.play('zone_shrink');
@@ -1212,15 +1221,17 @@ function zoneFromState(d){
   if (!d.zone) return;
   const phase = d.zone.phase || 0, pend = d.zone.pending, inSec = Math.max(0, d.zone.next_in || 0);
   if (zonePhaseSeen === null) {                         // first check after (re)loading: show it, no alarm
+    let previous=0;try{previous=Number(sessionStorage.getItem(zoneSeenKey)||0);}catch(e){}
     zonePhaseSeen = phase; zoneWarnSeen = pend ? pend.phase : phase; zoneFinalSeen = !!d.zone.final;
+    if(phase>previous)announceZoneShrunk(phase,null);else rememberZonePhase(phase);
     if (pend) announceZoneWarning(pend, inSec);
     return;
   }
   if (phase > zonePhaseSeen) announceZoneShrunk(phase, null);
-  if (pend && pend.phase !== zoneWarnSeen && pend.phase > zonePhaseSeen) announceZoneWarning(pend, inSec);
+  if (pend && (pend.phase !== zoneWarnSeen || (pend.revision||0)!==zoneWarnRevision) && pend.phase > zonePhaseSeen) announceZoneWarning(pend, inSec);
   else if (pend && !zonePending) showZonePreview(pend, inSec);
   else if (pend && zonePending) zonePending.at=Date.now()+inSec*1000;
-  else if (!pend && zonePending) {zonePending=null;clearPf(zonePreview);updateZoneBanner();}
+  else if (!pend && zonePending) {zonePending=null;zoneWarnSeen=null;clearPf(zonePreview);updateZoneBanner();}
   if (d.zone.final && !zoneFinalSeen) { zoneFinalSeen = true; VXSound.play('zone_shrink'); showToast('Dit is de laatste zone. Hij wordt niet kleiner.', 'info', 7000); }
 }
 
@@ -1300,6 +1311,7 @@ function mkLootboxIcon(team) {
 }
 
 function updateLootboxes(boxes) {
+  if(!map||typeof L==='undefined')return;
   const seen = new Set();
   boxes.forEach(b => {
     if (!b.lat || !b.lng) return;
@@ -1601,6 +1613,7 @@ function onGPS(pos,force=false) {
   lastLat = lat; lastLon = lon;
   document.getElementById('gpsBadge').innerHTML = `<i class="fas fa-satellite-dish" style="color:var(--runner)"></i> +/-${Math.round(acc)}m`;
 
+  try { if(map&&typeof L!=='undefined'){
   const col = MY_ROLE === 'hunter' ? '#3b82f6' : '#10b981';
   if (!myMarker) {
     myMarker = L.marker([lat,lon], {icon: mkRoleIcon(MY_ROLE, 'Jij', true, null)}).addTo(map);
@@ -1619,6 +1632,8 @@ function onGPS(pos,force=false) {
       map.setView([lat,lon], map.getZoom(), {animate: true});
     }
   }
+
+  }}catch(e){console.warn('Kaartweergave tijdelijk onderbroken',e);}
 
   // Check speed for warning/sound. Accuracy is included to filter GPS drift.
   checkSpeed(speed, acc);
@@ -1940,6 +1955,7 @@ function toggleMapTilt(){
   else if(myMarker)map.setView(myMarker.getLatLng(),17,{animate:false});
 }
 function fitBoth() {
+  if(!map)return;
   setMapTilt(false);mapManuallyMoved=false;
   if (MY_ROLE === 'hunter') fitMeAndNearest(true);
   else if (myMarker) map.setView(myMarker.getLatLng(),17,{animate:false});
@@ -1953,11 +1969,13 @@ function fitMeAndNearest(force) {
   if(!seenRunners.length){if(force)map.setView(myMarker.getLatLng(),17,{animate:false});return;}
   const b=L.latLngBounds([myMarker.getLatLng(),...seenRunners.map(r=>L.latLng(r[0],r[1]))]);
   const pad=map.getSize().x<420?25:40;
-  const top=zonePending?150:90, bottom=mapTilted?100:75;
+  const panel=document.getElementById('runnerPanel');
+  const left=panel&&panel.offsetWidth&&map.getSize().x>300?panel.offsetWidth+15:pad;
+  const top=zonePending?140:85, bottom=mapTilted?110:85;
   const view=map.getBounds().pad(-.10);
-  const target=Math.min(19,map.getBoundsZoom(b,false,L.point(pad*2,top+bottom)));
+  const target=Math.min(19,map.getBoundsZoom(b,false,L.point(pad+left,top+bottom)));
   if(force||!view.contains(b)||Math.abs(map.getZoom()-target)>1)
-    map.fitBounds(b,{paddingTopLeft:[pad,top],paddingBottomRight:[pad,bottom],maxZoom:19,animate:false});
+    map.fitBounds(b,{paddingTopLeft:[left,top],paddingBottomRight:[pad,bottom],maxZoom:19,animate:false});
 }
 
 // â”€â”€ Runner panel (hunter) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -3014,13 +3032,17 @@ function connectWS() {
         setTimeout(pollState, 300);
         break;
       case 'zone_warning':
-        if (d.phase !== zoneWarnSeen) announceZoneWarning(d, d.in_sec);
+        if (d.phase !== zoneWarnSeen||(d.revision||0)!==zoneWarnRevision) announceZoneWarning(d, d.in_sec);
         break;
       case 'zone_shrunk':
         if (zonePhaseSeen === null || d.phase > zonePhaseSeen) announceZoneShrunk(d.phase, d.points);
         else applyZone(d.points);
         break;
+      case 'zone_cancelled':
+        zonePending=null;zoneWarnSeen=null;clearPf(zonePreview);updateZoneBanner();
+        showToast('Verkleining uitgesteld. Blijf in de huidige groene zone.','info',7000);break;
       case 'zone_final':
+        zonePending=null;clearPf(zonePreview);updateZoneBanner();
         if (!zoneFinalSeen) { zoneFinalSeen = true; VXSound.play('zone_shrink'); showToast('Dit is de laatste zone. Hij wordt niet kleiner.', 'info', 7000); }
         break;
       case 'bot_notice':

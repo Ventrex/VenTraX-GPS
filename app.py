@@ -1691,7 +1691,7 @@ def zone_margin_m(accuracy):
     except (TypeError, ValueError):
         return 5
 
-def update_zone_pressure(game, player, outside_distance_m, forbidden=False, accuracy=0, recovering=False, old_position=None):
+def update_zone_pressure(game, player, outside_distance_m, forbidden=False, accuracy=0, recovering=False, old_position=None, gps_gap=0):
     """Life bar of a player: it drains while outside the field (or in a forbidden area) and slowly
     refills inside. `seconds` is the used part of the bar (0 = full life, limit_sec = empty = out)."""
     limit_sec = ZONE_LIFE_DRAIN_SEC
@@ -1717,14 +1717,19 @@ def update_zone_pressure(game, player, outside_distance_m, forbidden=False, accu
         delta = 0
         old = transition.get('previous_points') or []
         if (phase and phase > int(item.get('grace_phase') or 0) and old_position and old
+                and float(accuracy or 0)<=50
                 and outside and not forbidden and zonelib.point_in_polygon(*old_position, old)
+                and player.last_lat is not None and player.last_lon is not None
+                and zonelib.point_in_polygon(player.last_lat,player.last_lon,old)
+                and game.effective_elapsed - gps_gap <= transition['at']
                 and not in_forbidden_area(game, *old_position)
                 and 0 <= game.effective_elapsed - transition['at'] <= 180):
             item['grace_phase'] = phase
             item['grace_until'] = game.effective_elapsed + min(180, max(60, math.ceil(outside_distance_m / (4/3.6) * 1.35 + 60)))
-    if forbidden:
-        item.pop('grace_until', None)
-    if not outside:
+    previous_field=transition.get('previous_points') or []
+    outside_previous=bool(previous_field and player.last_lat is not None and player.last_lon is not None
+                          and not zonelib.point_in_polygon(player.last_lat,player.last_lon,previous_field))
+    if forbidden or (float(accuracy or 0)<=50 and (not outside or outside_previous)):
         item.pop('grace_until', None)
     grace = max(0, int((item.get('grace_until') or 0) - game.effective_elapsed))
     if float(accuracy or 0)>50:
@@ -2389,7 +2394,10 @@ def api_catch_action(code):
     if me.is_caught: return jsonify(error='Je bent af'), 400
     if game.progress_pct < CATCH_MIN_PROGRESS_PCT:
         return jsonify(error=f'Vangen kan pas vanaf {CATCH_MIN_PROGRESS_PCT}% van de speeltijd.'), 400
-    if me.last_lat is None: return jsonify(error='GPS nog niet klaar'), 400
+    if me.last_lat is None or gps_age(me) is None or gps_age(me)>CATCH_GPS_FRESH_SEC:
+        return jsonify(error='Wacht op actuele GPS'),400
+    if playfield_status(game,me.last_lat,me.last_lon) in ('outside','forbidden'):
+        return jsonify(error='Blijf in het veilige speelveld'),400
     mode = catch_mode(game)
     action = (request.get_json(silent=True) or {}).get('action')
     effects = get_game_effects(game)
@@ -3791,7 +3799,9 @@ def new_game():
         generate_qr(game.code, app.config['BASE_URL'])
         return redirect(url_for('lobby', code=game.code))
     default_game_name = f'{site_context()["site_name"]} {datetime.now().strftime("%d-%m-%Y %H:%M")}'
-    return render_template('new_game.html', default_game_name=default_game_name,
+    christmas=SoundTheme.query.filter_by(slug='kerst').first()
+    christmas_preview={'id':christmas.id,'images':{k:site_image(k,christmas.id) for k in sorted(IMAGE_KEYS) if k.startswith(('img_role_','img_style_','img_extra_','diff_'))}} if christmas else {}
+    return render_template('new_game.html', default_game_name=default_game_name, christmas_preview=christmas_preview,
                            saved_playfield=get_profile_playfield(current_user.id) or get_latest_global_playfield(),
                            saved_playfields=get_global_playfields(),
                            profile_playfields=get_profile_playfields_for_user(current_user.id),
@@ -4183,6 +4193,7 @@ def game_dashboard(code):
                            my_class=get_player_class(game, current_user.id),
                            CATCH_MIN_PROGRESS_PCT=CATCH_MIN_PROGRESS_PCT,
                            snowball_enabled=bool(get_game_extras(game).get('snowball_enabled')),
+                           shrinking_zone=bool(get_game_extras(game).get('shrinking_zone')),
                            max_lives=player_max_lives(me), lives=lives_remaining(me),
                            **sound_ctx)
 
@@ -4746,7 +4757,6 @@ def api_game_presence(code):
 def notify_zone_push(game, tag, body, only_user=None):
     if not vxpush.enabled():
         return
-    import gevent
     subscriptions=push_subscriptions(game)
     for player in game.players:
         if player.is_caught or (only_user is not None and player.user_id!=only_user):
@@ -4760,7 +4770,7 @@ def notify_zone_push(game, tag, body, only_user=None):
             continue
         if not visible and time.time()-when>game.duration_minutes*60+600:
             continue
-        gevent.spawn(vxpush.send, sub, 'VenTrax GPS', body, game.code, tag)
+        vxpush.enqueue(sub, 'VenTrax GPS', body, game.code, tag)
 
 @app.route('/api/game/<code>/location', methods=['POST'])
 @login_required
@@ -4781,7 +4791,8 @@ def api_location(code):
     if me.last_gps_at and acquired <= me.last_gps_at:
         return jsonify(success=True, duplicate=True, points=round(me.points, 2), distance=round(me.distance),
                        zone_pressure=get_zone_pressure(game, me.user_id), eliminated=bool(me.is_caught))
-    recovering = bool(me.last_gps_at and (acquired - me.last_gps_at).total_seconds() > 35)
+    gps_gap = (acquired-me.last_gps_at).total_seconds() if me.last_gps_at else 0
+    recovering = gps_gap > 35
     old_position = (me.last_lat, me.last_lon) if me.last_lat is not None and me.last_lon is not None else None
     if me.is_caught:
         return jsonify(success=True, eliminated=True, points=round(me.points, 2), distance=round(me.distance))
@@ -4807,7 +4818,7 @@ def api_location(code):
     hazard_messages = check_hazard_triggers(game, me, code)
     outside_m = playfield_outside_distance_m(game, lat, lon)
     forbidden = in_forbidden_area(game, lat, lon)
-    zone_pressure = update_zone_pressure(game, me, outside_m, forbidden, acc, recovering=recovering, old_position=old_position)
+    zone_pressure = update_zone_pressure(game, me, outside_m, forbidden, acc, recovering=recovering, old_position=old_position, gps_gap=gps_gap)
     eliminated = False
     if zone_pressure.get('outside'):
         # One warning when you step outside (the life bar shows the rest), not one on every GPS update.
@@ -5062,6 +5073,10 @@ def api_catch_runner(code):
     if hit_protected(runner): return jsonify(error='Runner heeft even bescherming'), 400
     if me.last_lat is None or me.last_lon is None or runner.last_lat is None or runner.last_lon is None:
         return jsonify(error='Locatie onbekend, probeer opnieuw'), 400
+    if any(gps_age(p) is None or gps_age(p)>CATCH_GPS_FRESH_SEC for p in (me,runner)):
+        return jsonify(error='Wacht op actuele GPS van beide spelers'),400
+    if any(playfield_status(game,p.last_lat,p.last_lon) in ('outside','forbidden') for p in (me,runner)):
+        return jsonify(error='Blijf in het veilige speelveld'),400
     dist = haversine(me.last_lat, me.last_lon, runner.last_lat, runner.last_lon)
     if dist > CATCH_MAX_DISTANCE_M:
         return jsonify(error=f'Te ver weg ({round(dist)}m) - kom binnen {CATCH_MAX_DISTANCE_M}m van de runner.'), 400
@@ -7261,7 +7276,7 @@ def zone_info(game):
         t_next = pending['at']
     return {'phase': st.get('phase', 0), 'final': bool(st.get('final')),
             'next_in': None if st.get('final') else max(0, int(t_next - game.effective_elapsed)),
-            'pending': ({'phase': pending['phase'], 'points': pending['points'], 'center': pending['center']}
+            'pending': ({'phase': pending['phase'], 'points': pending['points'], 'center': pending['center'], 'revision':pending.get('revision',0)}
                         if pending else None)}
 
 def ensure_zone_playfield(game):
@@ -7334,6 +7349,8 @@ def _zone_loop(code):
                         db.session.commit()
                         hub.broadcast(code, 'zone_shrunk', info)
                         notify_zone_push(game, f'zone-{info["phase"]}', 'De nieuwe zone is actief. Open het spel en controleer of je veilig binnen de groene grens bent.')
+                    elif kind == 'cancel':
+                        hub.broadcast(code,'zone_cancelled',info)
                     elif kind == 'final':
                         hub.broadcast(code, 'zone_final', info)
     except Exception:

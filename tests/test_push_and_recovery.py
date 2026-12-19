@@ -57,3 +57,40 @@ def test_rendered_game_and_lobby_javascript(appmodule,client,tmp_path):
         if not script.strip():continue
         path=tmp_path/f'lobby-{i}.js';path.write_text(script)
         subprocess.run(['node','--check',str(path)],check=True,capture_output=True)
+
+def test_resume_grace_does_not_allow_leaving_original_field(appmodule,client):
+    from datetime import datetime,timedelta
+    import json,zone
+    m=appmodule; gid,hid,rids=setup_game(m,{})
+    rid=rids[0]
+    with m.app.app_context():
+        g=m.db.session.get(m.Game,gid)
+        old=zone.regular_polygon(LAT,LON,700)
+        new=zone.regular_polygon(LAT,LON,200)
+        m.SiteSetting.set(m._playfield_key(gid),json.dumps({'enabled':True,'color':'storm','points':new,'forbidden':[]}))
+        m.SiteSetting.set(m._zone_shrink_key(gid),json.dumps({'phase':1,'last_transition':{'phase':1,'at':g.effective_elapsed-10,'announced_at':g.effective_elapsed-180,'previous_points':old}}))
+        p=m.GamePlayer.query.filter_by(game_id=gid,user_id=rid).one()
+        p.last_gps_at=datetime.utcnow()-timedelta(seconds=60)
+        p.last_lat=LAT+.003;p.last_lon=LON;m.db.session.commit()
+    login(client,rid);url=f'/api/game/{CODE}/location'
+    d=client.post(url,json={'lat':LAT+.003,'lon':LON,'accuracy':5}).get_json()
+    assert d['zone_pressure']['outside'] and d['zone_pressure']['grace_remaining']>0
+    d=client.post(url,json={'lat':LAT+.02,'lon':LON,'accuracy':5}).get_json()
+    assert d['zone_pressure']['grace_remaining']==0
+
+def test_tracker_lifecycle_with_mock_phone():
+    import shutil,subprocess,pytest
+    if not shutil.which('node'):pytest.skip('Node.js unavailable')
+    subprocess.run(['node','tests/test_tracker_lifecycle.cjs'],check=True,capture_output=True)
+
+def test_new_game_preview_javascript(appmodule,client,tmp_path):
+    import re,shutil,subprocess,pytest
+    from conftest import make_user
+    if not shutil.which('node'):pytest.skip('Node.js unavailable')
+    login(client,make_user(appmodule,username='maker_preview'))
+    response=client.get('/new_game')
+    assert response.status_code==200 and b'CHRISTMAS_PREVIEW' in response.data
+    for i,script in enumerate(re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>',response.get_data(as_text=True),re.S)):
+        if not script.strip():continue
+        path=tmp_path/f'newgame-{i}.js';path.write_text(script)
+        subprocess.run(['node','--check',str(path)],check=True,capture_output=True)

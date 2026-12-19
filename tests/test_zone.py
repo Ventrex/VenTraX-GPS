@@ -114,6 +114,8 @@ def test_zone_loop_announces_then_shrinks_and_stores_the_new_field(appmodule, mo
     with appmodule.app.app_context():
         game = appmodule.db.session.get(appmodule.Game, gid)
         assert appmodule.zone_info(game)["next_in"] >= 179
+        st=appmodule.zone_state(game);st['last_tick']=game.effective_elapsed+180
+        appmodule.SiteSetting.set(appmodule._zone_shrink_key(game.id),json.dumps(st))
         game.started_at -= timedelta(seconds=181); appmodule.db.session.commit()
     sent += run_zone_loop(appmodule, monkeypatch, .15)
     kinds = [e for e, _ in sent]
@@ -133,6 +135,8 @@ def test_players_outside_the_new_field_are_under_pressure(appmodule, monkeypatch
     run_zone_loop(appmodule, monkeypatch, .15)
     with appmodule.app.app_context():
         game = appmodule.db.session.get(appmodule.Game, gid)
+        st=appmodule.zone_state(game);st['last_tick']=game.effective_elapsed+180
+        appmodule.SiteSetting.set(appmodule._zone_shrink_key(game.id),json.dumps(st))
         game.started_at -= timedelta(seconds=181); appmodule.db.session.commit()
     run_zone_loop(appmodule, monkeypatch, .15)
     with appmodule.app.app_context():

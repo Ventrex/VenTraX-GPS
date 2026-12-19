@@ -38,5 +38,14 @@ Werkbranch: `release/christmas-2026`, draft PR #32. Main en productie blijven on
 - [x] Zelfstandig sfeergeluid aan/uit en lage-batterijmodus zonder noodzakelijke waarschuwingen te dempen. Kritieke clips vooraf laden, rest op aanvraag en service-worker cache; globale mute blijft bewust beschikbaar. NL-stem via SpeechSynthesis van telefoon.
 - [x] 11 gerichte sound-/asset-/render-regressietests geslaagd. Werkelijke luidspreker-/stiltemodus-/lockscreen-test op telefoons vereist.
 
-## Resterende fasen
-- [ ] Fase 5: volledige regressie, test-/deploy-/rollbackplan, expliciete go/no-go. Deadline voor 28 december 2026.
+## Fase 5 – release-harding en integratietests
+- [x] Na serveruitval of onderbroken aankondiging vervalt een bijna verlopen krimp; heraankondiging met voldoende looptijd of behoud van de huidige zone. Herstelmarge alleen binnen de oude veilige zone en bij daadwerkelijk gemiste activatie.
+- [x] Zonegrens op de kaart blijft exact gelijk aan de actieve servergeometrie. Pan/pinch/scroll behouden handmatige kaartstand; reset en targetfit houden rekening met mobiele bediening.
+- [x] GPS en waarschuwingen blijven functioneren als de kaartbibliotheek niet laadt. Gemiste fase wordt bij terugkeer herkend; pushbezorging blokkeert de spelupdate niet.
+- [x] Voorbeeld van gekozen kerstbeelden in de gamewizard; bestaande thema's behouden hun eigen beelden.
+- [x] Volledige Python-regressiesuite: **160 geslaagd** (19 december 2026); aanvullende Node lifecycle-test: **geslaagd**. Render-/syntaxcontroles en rollback met gesimuleerde Docker-opdrachten inbegrepen. Geen echte Docker-rollback uitgevoerd.
+- [x] Staging-, back-up-, test- en uitrolplan uitgebreid naar T01–T30 in KERST_2026_RELEASE.md; expliciete go/no-go.
+- [ ] Fysieke telefoon- en browsertest, echte push, kaartweergave en audio: nog niet uitgevoerd. Browserbinary niet beschikbaar en download geblokkeerd; daadwerkelijke deployment nog niet uitgevoerd.
+- [ ] Eerst staging, daarna alleen na geslaagde kritieke tests en toestemming van de eigenaar main/production bijwerken. Deadline vóór 28 december 2026.
+
+**Hervatten:** checkout/pull de branch `release/christmas-2026`, lees dit document, volg T01–T30 in KERST_2026_RELEASE.md en fix eventuele afwijkingen in nieuwe commits. Alle implementatiefases zijn afgerond; fysieke acceptatie en productie-uitrol staan nog open.

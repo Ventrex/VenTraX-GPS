@@ -270,6 +270,30 @@ def step(state, elapsed, cfg, points, rng=None, forbidden=None, players=None):
     min_r = cfg.get('min_radius_m', MIN_RADIUS_M)
     hold = cfg.get('final_hold_sec', FINAL_HOLD_SEC)
 
+    previous_tick = state.get('last_tick')
+    if dynamic:
+        state['last_tick'] = elapsed
+        # A server/container outage must not silently consume the remaining warning.
+        # Reannounce the exact same candidate with a fresh safe walking allowance.
+        if pending and (previous_tick is None or elapsed - previous_tick > 25) and elapsed >= pending['at'] - 25:
+            walking = travel_seconds(points, pending['points'], forbidden, players or [],
+                                     cfg.get('walk_kmh', 4), cfg.get('safety_sec', 60))
+            if walking is None:
+                state['pending'] = None
+                state['retry_at'] = elapsed+30
+                events.append(('cancel', {'phase': pending['phase']}))
+                return state, events
+            deadline = max(elapsed + cfg['transition_min_sec'], elapsed + walking)
+            if cfg.get('duration_sec') and deadline > cfg['duration_sec']-hold:
+                state['pending'] = None
+                state['final'] = True
+                events.append(('final', {'phase':state['phase']}))
+                return state, events
+            pending = state['pending'] = {**pending,'at':deadline,'announced_at':elapsed,
+                                           'revision':int(pending.get('revision',0))+1,'push_thresholds':[]}
+            events.append(('warn', {'phase':pending['phase'],'points':pending['points'],'center':pending['center'],
+                                    'in_sec':int(deadline-elapsed),'revision':pending['revision']}))
+            return state,events
     if pending is None:
         if state.get('final'):
             return state, events
@@ -303,7 +327,7 @@ def step(state, elapsed, cfg, points, rng=None, forbidden=None, players=None):
                     return state, events
             state.pop('retry_at', None)
             pending = state['pending'] = {'phase': nxt, 'points': new_pts, 'center': center, 'at': t_shrink,
-                                           'announced_at': elapsed}
+                                           'announced_at': elapsed, 'revision':0}
             events.append(('warn', {'phase': nxt, 'in_sec': max(0, int(t_shrink - elapsed)), 'points': new_pts,
                                     'center': center}))
     if pending is not None and elapsed >= pending['at']:
