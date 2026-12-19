@@ -38,7 +38,7 @@
 /* Keep text off the artwork: each card has its own opaque caption area. */
 .pick{position:relative;border-radius:20px;overflow:hidden;border:2px solid var(--border);cursor:pointer;min-width:0;display:flex;flex-direction:column;background:var(--bg3);transition:transform .2s,border-color .2s,box-shadow .2s;-webkit-tap-highlight-color:transparent}
 .pick:hover{transform:translateY(-2px)}
-.pick .bg,.pick .ph{position:relative;width:100%;aspect-ratio:4/3;flex:none;background-size:cover;background-position:center;transition:filter .2s;overflow:hidden}
+.pick .bg,.pick .ph{position:relative;width:100%;aspect-ratio:1/1;flex:none;background-size:cover;background-position:center;transition:filter .2s;overflow:hidden}
 .pick .ph{display:grid;place-items:center;font-size:46px;color:var(--c,var(--accent));background:radial-gradient(circle at 50% 35%,color-mix(in srgb,var(--c,var(--accent)) 22%,transparent),transparent 70%),linear-gradient(160deg,var(--bg4),var(--bg3))}
 .pick-body{position:relative;padding:13px 12px 15px;width:100%;flex:1;background:var(--bg3);min-width:0}
 .pick-t{font-family:var(--bfont);font-size:clamp(15px,4vw,19px);font-weight:800;color:var(--text);line-height:1.26;overflow-wrap:anywhere}
@@ -81,7 +81,7 @@
 /* ---------- extras / tiles ---------- */
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px}
 .tile{position:relative;border:2px solid var(--border);border-radius:18px;overflow:hidden;cursor:pointer;background:var(--bg3);display:block;transition:all .2s}
-.tile input{position:absolute;opacity:0;pointer-events:none}.tile label{display:block;cursor:pointer}.tile:focus-within{outline:2px solid var(--accent);outline-offset:2px}.tile-info{position:absolute;top:7px;left:7px;z-index:4;width:32px;height:32px;font-size:14px;background:#101f36;color:#fff;border:2px solid #fff;box-shadow:0 2px 8px #0007}.tile-info:hover{background:#304d72;color:white}
+.tile input{position:absolute;opacity:0;pointer-events:none}.tile label{display:block;cursor:pointer}.tile:focus-within{outline:2px solid var(--accent);outline-offset:2px}.tile-info{position:absolute;top:7px;left:7px;z-index:4;width:32px;height:32px;font-size:14px;background:#101f36;color:#fff;border:2px solid #fff;box-shadow:0 2px 8px #0007}.tile-info:hover{background:#304d72;color:white}.loot-help-row{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--border)}.loot-help-art{width:50px;height:50px;flex-shrink:0;object-fit:cover;border-radius:11px;border:1px solid var(--border)}.loot-help-copy{display:block;flex:1;min-width:0;font-size:13px;line-height:1.45}.loot-help-copy strong{display:block;color:var(--text);font-size:14px}
 .tile-img{aspect-ratio:1/1;background-size:cover;background-position:center;display:grid;place-items:center;font-size:34px;color:var(--text2)}
 .cls-tile .tile-img{aspect-ratio:16/9}
 .tile-t{padding:9px 10px 11px;font-size:13px;font-weight:600;text-align:center}
@@ -368,9 +368,9 @@ details.more summary::-webkit-details-marker{display:none}
         </div>
         <div id="targetOpts" class="sub-opts">
           <div class="two">
-            <div class="fld"><label>Target-duur</label>
+            <div class="fld"><label>Hoe lang is de target actief?</label>
               <select name="target_duration" class="form-control"><option value="120">2 min</option><option value="300" selected>5 min</option><option value="600">10 min</option><option value="900">15 min</option></select></div>
-            <div class="fld"><label>Cooldown daarna</label>
+            <div class="fld"><label>Wachttijd daarna</label>
               <select name="target_cooldown" class="form-control"><option value="300">5 min</option><option value="600" selected>10 min</option><option value="900">15 min</option><option value="1800">30 min</option></select></div>
           </div>
         </div>
@@ -654,16 +654,18 @@ const EXTRA_HELP={
   extra_shelter:{title:'Schuilkelders',intro:'Een digitale schuilplek op de kaart; ga niet een echt gebouw of kelder in. Maximaal 90 seconden bescherming sinds binnenkomst, niet twee locatie-updates achter elkaar en niet bij live tracking.',hunter:'Je ziet de schuilplekken op de kaart, maar een locatie-update kan later komen.',runner:'Je volgende locatie-update kan worden uitgesteld als je in de schuilplek staat.'}
 };
 const LOOT_HELP=[
-  ['Punten','+1 / +3 / +6 bij een box voor iedereen, +2 / +4 / +8 bij een teambox.'],
-  ['Intel','Richting en afstand naar de dichtstbijzijnde tegenstander.'],
-  ['Power','Je speciale class-kracht is meteen weer klaar.'],
-  ['Schild','2 minuten bescherming.'],
-  ['EMP','Zet krachten van tegenstanders binnen 50 m terug op cooldown en ruimt hun digitale vallen op.'],
-  ['Medkit','Vult je levensbalk. Alleen beschikbaar met een speelveld.']
+  ['img_loot_points_big','Punten','+1 / +3 / +6 bij een box voor iedereen, +2 / +4 / +8 bij een teambox.'],
+  ['img_loot_intel','Intel','Richting en afstand naar de dichtstbijzijnde tegenstander.'],
+  ['img_loot_cooldown','Power','Je speciale class-kracht is meteen weer klaar.'],
+  ['img_loot_shield','Schild','2 minuten bescherming tegen vangen, sneeuwballen en puntenverlies door digitale vallen. Werkt niet buiten de zone.'],
+  ['img_loot_emp','EMP','Zet krachten van tegenstanders binnen 50 m terug op cooldown en ruimt hun digitale vallen op.'],
+  ['img_loot_medkit','Medkit','Vult je levensbalk. Alleen beschikbaar met een speelveld.']
 ];
 function showExtraInfo(name){
   const help=EXTRA_HELP[name];if(!help)return;
-  showTooltip(help.title,help.intro+'<br><br><strong>🎯 Hunters</strong><br>'+help.hunter+'<br><br><strong>💨 Runners</strong><br>'+help.runner+(help.loot?'<br><br><strong>Wat zit erin? (Beide teams)</strong><br>'+LOOT_HELP.map(([label,desc])=>'<strong>'+label+':</strong> '+desc).join('<br>'):''));
+  const previews=THEME_PREVIEWS[document.getElementById('soundThemeSelect').value]?.images||{};
+  const lootRows=LOOT_HELP.map(([key,label,desc])=>'<span class="loot-help-row">'+(previews[key]?'<img class="loot-help-art" alt="" src="'+previews[key]+'">':'')+'<span class="loot-help-copy"><strong>'+label+'</strong>'+desc+'</span></span>').join('');
+  showTooltip(help.title,help.intro+'<br><br><strong>🎯 Hunters</strong><br>'+help.hunter+'<br><br><strong>💨 Runners</strong><br>'+help.runner+(help.loot?'<br><br><strong>Wat zit erin? (Beide teams)</strong><br>'+lootRows:''));
 }
 document.addEventListener('DOMContentLoaded',()=>{
   const tools=document.getElementById('wzTools');

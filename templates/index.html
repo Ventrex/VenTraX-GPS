@@ -68,7 +68,7 @@
     <div class="stat-chip"><i class="fas fa-users" style="color:var(--accent)"></i><b>{{ total_users }}</b> spelers</div>
     <div class="stat-chip"><i class="fas fa-flag-checkered" style="color:var(--accent)"></i><b>{{ total_games }}</b> spellen gespeeld</div>
     {% if site_theme_slug == 'halloween' %}<div class="stat-chip"><i class="fas fa-ghost" style="color:var(--accent)"></i> Halloween-modus aan</div>
-    {% elif site_skin == 'christmas' %}<div class="stat-chip"><i class="fas fa-snowflake" style="color:var(--accent)"></i> Kerstmodus aan</div>{% endif %}
+    {% elif site_skin == 'christmas' %}<div class="stat-chip"><i class="fas fa-snowflake" style="color:var(--accent)"></i> Kerstmodus aan</div>{% elif site_theme_slug != 'klassiek' and site_theme_slug %}<div class="stat-chip"><i class="fas fa-palette" style="color:var(--accent)"></i> {{ site_theme_name }}-thema</div>{% endif %}
   </div>
 </div>
 

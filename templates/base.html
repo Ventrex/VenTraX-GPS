@@ -55,12 +55,12 @@
 }
 [data-theme="light"]{
   --bg:#f0f0f8;--bg2:#fff;--bg3:#eeeef5;--bg4:#e0e0ec;
-  --border:#d4d4e4;--text:#111118;--text2:#55557a;
+  --border:#d4d4e4;--text:#111118;--text2:#47475c;--hunter:#1d4ed8;--runner:#047857;--warn:#9a5300;--danger:#b91c1c;
   --sh:0 4px 20px rgba(0,0,0,.08);--sh2:0 2px 8px rgba(0,0,0,.05);
 }
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 html{scroll-behavior:smooth}
-body{background:var(--bg);color:var(--text);font-family:var(--bfont);min-height:100vh;overflow-x:hidden}
+body{isolation:isolate;background:var(--bg);color:var(--text);font-family:var(--bfont);min-height:100vh;overflow-x:hidden}
 a{color:var(--accent);text-decoration:none;transition:opacity var(--tr)}
 a:hover{opacity:.8}
 img{max-width:100%;display:block}
@@ -127,8 +127,8 @@ button{font-family:inherit}
 .btn:disabled{opacity:.4;cursor:not-allowed;pointer-events:none}
 .btn-primary{background:var(--accent);color:#fff}.btn-primary:hover{filter:brightness(1.1);color:#fff}
 .btn-ghost{background:var(--bg3);color:var(--text);border:1px solid var(--border)}.btn-ghost:hover{background:var(--bg4)}
-.btn-hunter{background:var(--hunter);color:#fff}.btn-hunter:hover{filter:brightness(1.1)}
-.btn-runner{background:var(--runner);color:#fff}.btn-runner:hover{filter:brightness(1.1)}
+.btn-hunter{background:#2457b0;color:#fff}.btn-hunter:hover{filter:brightness(1.1)}
+.btn-runner{background:#167550;color:#fff}.btn-runner:hover{filter:brightness(1.1)}
 .btn-warn{background:var(--warn);color:#111}.btn-warn:hover{filter:brightness(1.08)}
 .btn-danger{background:var(--danger);color:#fff}.btn-danger:hover{filter:brightness(1.1)}
 .btn-lg{padding:12px 24px;font-size:15px}
@@ -214,7 +214,7 @@ input:checked+.slider::before{transform:translateX(20px)}
 .role-pick.sel-hunter,.role-pick.selected-hunter{border-color:var(--danger);background:rgba(239,68,68,.07)}
 .role-pick.sel-runner,.role-pick.selected-runner{border-color:var(--danger);background:rgba(239,68,68,.07)}
 .role-icon{font-size:38px;margin-bottom:10px}
-.role-pick.has-art{position:relative;overflow:hidden;display:flex;flex-direction:column;text-align:left;background:var(--bg3);padding:0 0 14px}.role-pick.has-art .role-art{aspect-ratio:4/3;width:100%;background-size:cover;background-position:center;margin-bottom:12px}.role-pick.has-art>div:not(.role-art){padding-left:12px;padding-right:12px;overflow-wrap:anywhere}
+.role-pick.has-art{position:relative;overflow:hidden;display:flex;flex-direction:column;text-align:left;background:var(--bg3);padding:0 0 14px}.role-pick.has-art .role-art{aspect-ratio:1/1;width:100%;background-size:cover;background-position:center;margin-bottom:12px}.role-pick.has-art>div:not(.role-art){padding-left:12px;padding-right:12px;overflow-wrap:anywhere}
 .role-pick.has-art .role-name,.role-pick.has-art .role-desc{color:var(--text)!important;text-shadow:none}.role-pick.has-art .role-desc{color:var(--text2)!important;line-height:1.45}
 .role-pick.selected-hunter,.role-option:has(input:checked) .role-pick.hunter-art{border-color:var(--hunter);box-shadow:0 0 0 2px var(--hunter)}
 .role-pick.selected-runner,.role-option:has(input:checked) .role-pick.runner-art{border-color:var(--runner);box-shadow:0 0 0 2px var(--runner)}
@@ -359,7 +359,7 @@ html[data-skin="halloween"] .particles::after{content:'';position:absolute;inset
   animation:fogDrift 22s ease-in-out infinite alternate}
 @keyframes fogDrift{from{transform:translateX(-4%)}to{transform:translateX(4%)}}
 /* dark vignette */
-html[data-skin="halloween"] body::after{content:'';position:fixed;inset:0;z-index:1;pointer-events:none;box-shadow:inset 0 0 160px 40px rgba(0,0,0,.75)}
+html[data-skin="halloween"] body::after{content:'';position:fixed;inset:0;z-index:1;pointer-events:none;box-shadow:inset 0 0 100px 15px rgba(0,0,0,.30)}
 html[data-skin="halloween"] .particle{background:#ff8a3d;opacity:.28;filter:blur(1px);box-shadow:0 0 12px 2px #ff6a13aa}
 html[data-skin="halloween"] .hero-title{text-shadow:0 0 28px rgba(255,106,19,.35)}
 html[data-skin="halloween"] .hero-logo{animation:eerie 6s ease-in-out infinite}
@@ -374,6 +374,12 @@ html[data-skin="halloween"] .hw-only{display:inline-flex}
 html[data-skin="halloween"] .hw-hide{display:none}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+}
+/* Bright festival buttons with dark ink on the colorful surface, while
+   preserving the selected (including customized) theme accent. */
+html:is([data-theme-slug="pasen"],[data-theme-slug="koningsdag"],[data-theme-slug="oudennieuw"],[data-theme-slug="zomer"],[data-theme-slug="neon"]) .btn-primary{
+  background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 45%,#fff),color-mix(in srgb,var(--accent) 65%,#fff));
+  color:#14212b;font-weight:800;border:1px solid color-mix(in srgb,var(--accent) 55%,#fff)
 }
 {% include '_christmas_skin.css' %}
 </style>
