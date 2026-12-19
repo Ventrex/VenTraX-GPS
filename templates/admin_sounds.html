@@ -6,6 +6,7 @@
 @media(max-width:860px){.snd-layout{grid-template-columns:1fr}}
 .th-list{display:flex;flex-direction:column;gap:8px}
 .th-item{display:flex;align-items:center;gap:10px;padding:12px 14px;border:1px solid var(--border);border-radius:14px;background:var(--bg2);color:var(--text);text-decoration:none!important}
+.th-item button{border:0;background:none;color:inherit;text-align:left;cursor:pointer;flex:1;padding:2px;min-width:0;font:inherit}.th-edit{font-size:12px;color:var(--text2);white-space:nowrap}
 .th-item:hover{border-color:var(--accent);opacity:1}
 .th-item.active{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--bg2))}
 .th-item b{font-size:14px;display:block}.th-item small{color:var(--text2);font-size:11px}
@@ -40,7 +41,7 @@
   <p style="color:var(--text2);margin-bottom:22px;max-width:780px;line-height:1.6">
     Een <b>thema</b> bepaalt het uiterlijk (kleuren, lettertype, logo, achtergrond) <i>en</i> de geluiden. <b>Klassiek</b> is de basis:
     een nieuw thema begint als kopie daarvan en je past alles zelf aan. Het <b>standaardthema</b> geldt voor de hele site en voor
-    nieuwe spellen; kies links een thema voor een voorbeeld en klik op <b>Activeer voor de hele site</b> om het daadwerkelijk toe te passen.
+    nieuwe spellen. Tik hieronder op een thema om het direct voor iedereen te activeren. Kies <b>Bewerk</b> om eerst een voorbeeld te bekijken.
   </p>
 
   <div class="snd-layout">
@@ -48,11 +49,14 @@
     <div>
       <div class="th-list">
         {% for t in themes %}
-        <a class="th-item {% if selected and t.id == selected.id %}active{% endif %}" href="{{ url_for('admin_sounds', theme=t.id) }}">
-          <i class="fas {{ 'fa-snowflake' if t.slug == 'kerst' or t.skin == 'christmas' else ('fa-ghost' if t.skin == 'halloween' else 'fa-music') }}" style="color:var(--accent);width:18px;text-align:center"></i>
-          <div style="flex:1;min-width:0"><b>{{ t.name }}</b><small>{{ t.clips|length }} geluid{{ 'en' if t.clips|length != 1 }}</small></div>
-          {% if t.is_default %}<span class="pill">STANDAARD</span>{% endif %}
-        </a>
+        <div class="th-item {% if selected and t.id == selected.id %}active{% endif %}">
+          <form method="POST" action="{{ url_for('admin_sound_theme_default', tid=t.id) }}" style="display:flex;align-items:center;gap:8px;flex:1;min-width:0">
+            <i class="fas {{ 'fa-snowflake' if t.slug == 'kerst' or t.skin == 'christmas' else ('fa-ghost' if t.skin == 'halloween' else 'fa-palette') }}" style="color:var(--accent);width:18px;text-align:center"></i>
+            <button type="submit" aria-label="Activeer {{ t.name }} voor de hele site"><b>{{ t.name }}</b><small>{{ 'Actief voor iedereen' if t.is_default else 'Tik om te activeren' }}</small></button>
+            {% if t.is_default %}<span class="pill">ACTIEF</span>{% endif %}
+          </form>
+          <a class="th-edit" href="{{ url_for('admin_sounds', theme=t.id) }}">Bewerk</a>
+        </div>
         {% endfor %}
       </div>
       <form method="POST" action="{{ url_for('admin_sound_theme_new') }}" class="card" style="margin-top:14px;padding:14px">
@@ -150,7 +154,8 @@
         </div>
         <label style="display:flex;align-items:center;gap:10px;font-size:13px;margin:4px 0 14px"><span class="switch"><input type="checkbox" name="synth" {{ 'checked' if selected.synth }}><span class="slider"></span></span> Ingebouwde muziek en sfeergeluiden gebruiken waar nog niets is geüpload <small style="color:var(--text2)">(spelgeluiden hebben altijd een ingebouwd geluid)</small></label>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <button class="btn btn-primary"><i class="fas fa-floppy-disk"></i> Opslaan</button>
+          <button class="btn btn-primary" name="activate" value="1"><i class="fas fa-check"></i> Opslaan en activeren</button>
+          <button class="btn btn-ghost"><i class="fas fa-floppy-disk"></i> Alleen opslaan</button>
         </div>
       </form>
 

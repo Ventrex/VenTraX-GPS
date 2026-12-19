@@ -1333,7 +1333,7 @@ def save_game_extras(game, form):
         'runner_lives': form_int('runner_lives', 1, 1, 10),
         'catch_mode': form.get('catch_mode') if form.get('catch_mode') in CATCH_MODES else 'tag',
         'classes_enabled': form.get('classes_enabled') == 'on',
-        'sound_theme': form.get('sound_theme') or '',
+        'sound_theme': (resolve_sound_theme(form.get('sound_theme')) or get_default_sound_theme()).id,
         'class_theme': form.get('class_theme') or 'street',
         'class_cooldown_sec': form_int('class_cooldown_sec', 180, 60, 1800),
         'dropboxes_per_team': form_int('dropboxes_per_team', 2, 1, 5),
@@ -2940,6 +2940,8 @@ def site_context():
     return {
         'site_skin':          theme_skin(theme),
         'site_theme_slug':    theme.slug if theme else '',
+        'site_theme_name':    theme.name if theme else 'Klassiek',
+        'site_theme_id':      theme.id if theme else 0,
         'site_font_url':      font_url,
         'site_font_faces':    font_faces,
         'site_name':          SiteSetting.get('site_name',          'VenTrax'),
@@ -3817,12 +3819,16 @@ def new_game():
         return redirect(url_for('lobby', code=game.code))
     default_game_name = f'{site_context()["site_name"]} {datetime.now().strftime("%d-%m-%Y %H:%M")}'
     themes = SoundTheme.query.order_by(SoundTheme.name).all()
-    preview_keys = sorted(k for k in IMAGE_KEYS if k.startswith(('img_role_', 'img_style_', 'img_extra_', 'diff_', 'img_class_')))
+    preview_keys = sorted(IMAGE_KEYS)
     previews = {}
     image_settings = {row.key: row.value for row in SiteSetting.query.filter(SiteSetting.key.like('img_%') | SiteSetting.key.like('diff_%')).all()}
     for th in themes:
         ui = theme_ui(th)
+        font_url, font_faces, head, body = font_assets(ui)
         previews[th.id] = {'skin': theme_skin(th), 'slug': th.slug, 'name': th.name,
+                           'font_url': font_url, 'font_faces': font_faces, 'font_head': head, 'font_body': body,
+                           'logo': ui['logo'], 'radius': ui['radius'],
+                           'card': site_image(f'img_soundtheme_{th.id}', th.id, theme=th, settings=image_settings),
                            'accent': ui['accent'], 'bg_color': ui['bg_color'],
                            'bg_image': ui['bg_image'], 'bg_overlay': ui['bg_overlay'],
                            'images': {k: site_image(k, th.id, theme=th, settings=image_settings) for k in preview_keys}}
@@ -3908,7 +3914,7 @@ def guest_form(game, error=None, status=200):
     if 'guest_csrf' not in session:
         session['guest_csrf'] = secrets.token_urlsafe(24)
     return render_template('guest_join.html', game=game, error=error,
-                           csrf=session['guest_csrf'], allowed=guest_allowed(game)), status
+                           csrf=session['guest_csrf'], allowed=guest_allowed(game), **game_sound_ctx(game)), status
 
 @app.route('/join/<code>/guest', methods=['GET', 'POST'])
 def join_guest(code):
@@ -4058,7 +4064,7 @@ def join_team(code):
         return redirect(url_for('lobby', code=code))
     hunters = GamePlayer.query.filter_by(game_id=game.id, role='hunter').count()
     runners = GamePlayer.query.filter_by(game_id=game.id, role='runner').count()
-    return render_template('join_team.html', game=game, hunters=hunters, runners=runners)
+    return render_template('join_team.html', game=game, hunters=hunters, runners=runners, **game_sound_ctx(game))
 
 
 @app.route('/api/game/<code>/lobby_state')
@@ -5942,16 +5948,40 @@ def admin_cleanup():
 
 # -- Sound themes: helpers + API ------------------------------------------------
 def get_default_sound_theme():
-    return SoundTheme.query.filter_by(is_default=True).first() or SoundTheme.query.order_by(SoundTheme.id).first()
+    return SoundTheme.query.filter_by(is_default=True).order_by(SoundTheme.id).first() or SoundTheme.query.order_by(SoundTheme.id).first()
+
+
+def resolve_sound_theme(value):
+    """Accept an existing ID or legacy theme slug; never use an invalid reference."""
+    if value is None or value == '':
+        return None
+    try:
+        return db.session.get(SoundTheme, int(value))
+    except (ValueError, TypeError):
+        return SoundTheme.query.filter_by(slug=str(value).lower().strip()).first()
+
 
 def get_game_sound_theme(game):
-    """Theme chosen by the game maker, else the site-wide default theme."""
-    try:
-        tid = int(get_game_extras(game).get('sound_theme') or 0)
-    except (TypeError, ValueError):
-        tid = 0
-    theme = db.session.get(SoundTheme, tid) if tid else None
-    return theme or get_default_sound_theme()
+    """An explicitly chosen game theme stays separate from the site default."""
+    return resolve_sound_theme(get_game_extras(game).get('sound_theme')) or get_default_sound_theme()
+
+
+def activate_sound_theme(theme):
+    SoundTheme.query.update({SoundTheme.is_default: False})
+    theme.is_default = True
+    db.session.commit()
+
+
+@app.after_request
+def prevent_stale_theme_pages(response):
+    # Dynamic HTML, manifest and sound-theme JSON must never be served from a
+    # browser/CDN's previous seasonal selection. Static files retain caching.
+    if response.mimetype in ('text/html', 'application/manifest+json') or request.endpoint in (
+        'api_sound_theme_default', 'api_sound_theme_game'
+    ):
+        response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+    return response
+
 
 def sound_theme_payload(theme):
     """Everything the browser needs to play a theme (no secrets, cache-friendly)."""
@@ -6174,7 +6204,11 @@ def admin_sound_theme_save(tid):
     if theme.ambient_max < theme.ambient_min:
         theme.ambient_max = theme.ambient_min + 15
     db.session.commit()
-    flash('Thema opgeslagen.', 'success')
+    if f.get('activate') == '1':
+        activate_sound_theme(theme)
+        flash(f'{theme.name} opgeslagen en actief voor de hele site.', 'success')
+    else:
+        flash('Thema opgeslagen.', 'success')
     return redirect(url_for('admin_sounds', theme=theme.id))
 
 @app.route('/admin/sounds/theme/<int:tid>/default', methods=['POST'])
@@ -6182,9 +6216,7 @@ def admin_sound_theme_save(tid):
 @admin_required
 def admin_sound_theme_default(tid):
     theme = SoundTheme.query.get_or_404(tid)
-    SoundTheme.query.update({SoundTheme.is_default: False})
-    theme.is_default = True
-    db.session.commit()
+    activate_sound_theme(theme)
     flash(f'"{theme.name}" is nu het standaardthema voor de hele site en voor nieuwe spellen.', 'success')
     return redirect(url_for('admin_sounds', theme=theme.id))
 
@@ -6320,7 +6352,8 @@ IMAGE_SLOTS = [
                       ('diff_hard_img', 'Moeilijk'), ('diff_custom_img', 'Custom')]),
     ("Extra's", [('img_extra_dropboxes', 'Dropboxes'), ('img_extra_landmine', 'Landmijn'), ('img_extra_laser', 'Laser detectie'),
                  ('img_extra_tripwire', 'Tripwire'), ('img_extra_hacker', 'Hacker'), ('img_extra_glitch', 'Glitch'),
-                 ('img_extra_echo', 'Echo')]),
+                 ('img_extra_echo', 'Echo'), ('img_extra_shelter', 'Schuilkelders')]),
+    ('Vangen', [('img_catch_tag', 'Tikken'), ('img_catch_lasso', 'Lasso'), ('img_catch_freeze', 'Freezegun')]),
     ('Speelveld tekenen', [('img_pf_field', 'Veld'), ('img_pf_circle', 'Verboden zone'), ('img_pf_line', 'Verboden lijn')]),
     ('Kleur buiten het veld', [('img_pfcolor_radiation', 'Radiation groen'), ('img_pfcolor_storm', 'Storm blauw'),
                                ('img_pfcolor_nuclear', 'Nuclear geel'), ('img_pfcolor_heat', 'Heat rood')]),
@@ -6335,7 +6368,8 @@ IMAGE_SLOTS = [
     ('Classes', [('img_class_signal_scout', 'Signal Scout'), ('img_class_codekraker', 'Codekraker'),
                  ('img_class_bomexpert', 'Bomexpert'), ('img_class_laserwachter', 'Laserwachter'),
                  ('img_class_saboteur', 'Saboteur'), ('img_class_glitcher', 'Glitcher'),
-                 ('img_class_spoorzoeker', 'Spoorzoeker')]),
+                 ('img_class_spoorzoeker', 'Spoorzoeker'), ('img_class_lokvogel', 'Lokvogel'),
+                 ('img_class_trackerschutter', 'Trackerschutter')]),
 ]
 IMAGE_SLOTS_FLAT = [(k, l) for _, items in IMAGE_SLOTS for k, l in items]
 IMAGE_KEYS = {k for k, _ in IMAGE_SLOTS_FLAT}
@@ -6364,6 +6398,7 @@ CHRISTMAS_ART = {
     'img_loot_shield':'shield','img_loot_emp':'lightning','img_loot_medkit':'medkit',
     'img_extra_dropboxes':'gift','img_extra_landmine':'snowball','img_extra_laser':'tracker',
     'img_extra_tripwire':'shield','img_extra_hacker':'tracker','img_extra_glitch':'lightning','img_extra_echo':'compass',
+    'img_extra_shelter':'shelter','img_catch_tag':'hunter','img_catch_lasso':'compass','img_catch_freeze':'snowball',
     'diff_easy_img':'elf','diff_medium_img':'winterguard','diff_hard_img':'hunter','diff_custom_img':'compass',
     'img_pf_field':'mission','img_pf_circle':'shield','img_pf_line':'tracker',
     'img_pfcolor_radiation':'shield','img_pfcolor_storm':'snowball','img_pfcolor_nuclear':'gift-open','img_pfcolor_heat':'lightning',
@@ -6482,7 +6517,10 @@ def persona_dict(p):
 def persona_of(gp):
     """The character behind a player's codename (picture for the map), if the theme has one with that name."""
     if getattr(gp, 'persona_id', None):
-        return persona_dict(db.session.get(ThemePersona, gp.persona_id))
+        chosen = db.session.get(ThemePersona, gp.persona_id)
+        theme = get_game_sound_theme(gp.game)
+        if chosen and theme and chosen.theme_id == theme.id:
+            return persona_dict(chosen)
     if not gp.codename:
         return None
     try:

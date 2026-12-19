@@ -102,7 +102,7 @@ def test_wizard_can_switch_to_kerst_and_back_to_classic(appmodule, client):
         xmas_id = m.SoundTheme.query.filter_by(slug='kerst').one().id
         classic_id = m.SoundTheme.query.filter_by(slug='klassiek').one().id
     html = client.get('/new_game').get_data(as_text=True)
-    previews = json.loads(re.search(r'const THEME_PREVIEWS=(.*?);', html).group(1))
+    previews = json.loads(re.search(r'const THEME_PREVIEWS=(.*?);\n', html).group(1))
     festive, classic = previews[str(xmas_id)], previews[str(classic_id)]
     assert festive['skin'] == 'christmas'
     assert festive['bg_image'] == 'vx-christmas-bg.webp'
@@ -114,3 +114,33 @@ def test_wizard_can_switch_to_kerst_and_back_to_classic(appmodule, client):
     assert 'root.dataset.skin=preview.skin' in html
     assert "el.style.backgroundImage=asset?" in html
     assert "data-vx-picture=\"img_role_hunter\"" in html
+
+
+def test_theme_selection_is_immediate_and_game_selection_is_separate(appmodule, client):
+    from test_themes_pages import login as admin_login
+    m = appmodule
+    uid = admin_login(client, m)
+    with m.app.app_context():
+        hw = m.SoundTheme.query.filter_by(slug='halloween').one().id
+        xc = m.SoundTheme.query.filter_by(slug='kerst').one().id
+    client.post(f'/admin/sounds/theme/{hw}/default')
+    assert 'data-skin="halloween"' in client.get('/').get_data(as_text=True)
+    client.post(f'/admin/sounds/theme/{xc}/default')
+    home = m.app.test_client().get('/')
+    assert 'data-skin="christmas"' in home.get_data(as_text=True)
+    assert 'Kerstmodus aan' in home.get_data(as_text=True)
+    assert 'Halloween-modus aan' not in home.get_data(as_text=True)
+    assert 'no-store' in home.headers['Cache-Control']
+    assert 'no-store' in client.get('/api/sound_theme').headers['Cache-Control']
+    wizard = client.get('/new_game').get_data(as_text=True)
+    assert wizard.index('id="themePanel"') < wizard.index('data-vx-picture="img_role_hunter"')
+    assert f'<option value="{xc}" selected>Kerst</option>' in wizard
+    resp = client.post('/new_game', data={'name':'Kersttest','role':'hunter','sound_theme': str(xc),'guest_join':'on'})
+    assert resp.status_code == 302
+    code = resp.location.rsplit('/',1)[1]
+    # Changing the default does not silently change a game's chosen theme.
+    client.post(f'/admin/sounds/theme/{hw}/default')
+    assert 'data-skin="christmas"' in client.get(f'/lobby/{code}').get_data(as_text=True)
+    assert 'data-skin="christmas"' in m.app.test_client().get(f'/join/{code}/guest').get_data(as_text=True)
+    assert m.app.test_client().get('/api/sound_theme').json['skin'] == 'halloween'
+    assert client.get(f'/api/sound_theme/{code}').json['skin'] == 'christmas'

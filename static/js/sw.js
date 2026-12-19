@@ -4,7 +4,7 @@
  * - Caches theme sounds + static assets so game sounds also play on a bad connection.
  * Pages and API calls are never cached: the game always talks to the live server.
  */
-const VERSION = 'vx-christmas-2026-v5';
+const VERSION = 'vx-christmas-2026-v6';
 const ASSETS = VERSION + '-assets';
 const SOUNDS = VERSION + '-sounds';
 

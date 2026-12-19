@@ -60,3 +60,10 @@ Oorspronkelijke werkbranch: `release/christmas-2026`, PR #32 gemerged op verzoek
 - [x] Runtime fallback en databaseherstel voor verouderde kerstinstellingen, ontbrekende achtergronden en art; bestaande geldige uploads niet vervangen. Service-workercache versie verhoogd.
 - [x] 44 gerichte tests en volledige suite van 163 tests geslaagd; extra Node-test van de werkelijke gerenderde previewfunctie (Kerst → Klassiek) groen.
 - [ ] Fysieke weergave op Proxmox/iPhone/Android nog te controleren; browserbinary niet beschikbaar.
+
+## Hotfix 2 – thema-activering en illustraties (19 december 2026)
+- [x] In Admin kan het tikken op de naam van een thema het direct activeren; Bewerk blijft een afzonderlijk voorbeeld. Opslaan én activeren kan ook in één stap.
+- [x] Spelthema staat vóór de rolkeuze in stap 1. De preview schakelt nu ook fonts, logo, seizoen-effecten, speelveld, vangmethodes en ontbrekende class-/extra-slots. De gekozen spelthema-ID wordt bij nieuw spel opgeslagen; wisselen van het standaardthema verandert geen spellen met een expliciete keuze.
+- [x] Gast- en team-join tonen de sfeer van het spel, niet die van de site. HTML en actuele thema-API mogen niet door oude browser-/CDN-cache worden geserveerd; terugnavigeren naar startpagina herlaadt indien uit bfcache.
+- [ ] Nieuwe art in dezelfde volvlakkige 3D-cartoonstijl als Halloween integreren; bestaande uploads behouden.
+- [ ] Volledige regressiesuite en lokaal mobiele browsercontrole. Productie: **git pull alleen is niet voldoende** (Dockerfile kopieert broncode naar image); gebruik daarna `docker compose up -d --build`.
