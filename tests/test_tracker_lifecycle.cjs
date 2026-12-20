@@ -3,9 +3,10 @@ const vm=require('node:vm');
 const fs=require('node:fs');
 let permission='prompt', watches=0, reads=0, cleared=0,wakes=0,fixes=0, clock=Date.now();
 let watcherCallback, watcherError, status, watchOptions;
-const storage=new Map();
+const storage=new Map(), persistent=new Map();
+const storageApi=m=>({getItem:k=>m.get(k),setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)});
 const root={
-  sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+  sessionStorage:storageApi(storage),localStorage:storageApi(persistent),
   navigator:{
     permissions:{query: async()=>{if(permission==='unknown')throw Error('not supported');return {state:permission};}},
     geolocation:{
@@ -24,31 +25,43 @@ vm.runInNewContext(fs.readFileSync('static/js/vxtracking.js','utf8'),{
   setInterval:()=>1, clearInterval:()=>{}
 });
 const tick=()=>new Promise(r=>setImmediate(r));
-const create=(sessionKey)=>root.VXTracking.createTracker({sessionKey,onFix:()=>fixes++,onStatus:s=>status=s,onWake(){}});
+const create=(sessionKey,lobby=false)=>root.VXTracking.createTracker({sessionKey,lobby,onFix:()=>fixes++,onStatus:s=>status=s,onWake(){}});
 (async()=>{
-  const tracker=create('a');
-  tracker.start();await tick();
-  assert.equal(watches,0,'active play must not prompt automatically');
-  assert.equal(status,'permission');
-  tracker.start(true);await tick();tracker.start(true);tracker.resume();await tracker.refresh();
-  assert.equal(watches,1,'deliberate retry uses exactly one watch');
-  assert.equal(reads,0,'no concurrent getCurrentPosition before first fix');
-  permission='granted';watcherCallback(fix());await tick();
+  assert.equal(await root.VXTracking.shouldStartLobby('a'),false,'new lobby asks once');
+  const lobby=create('a',true);
+  lobby.start();await tick();assert.equal(watches,0);assert.equal(status,'consent');
+  lobby.start(true);await tick();lobby.start(true);lobby.resume();await lobby.refresh();
+  assert.equal(watches,1,'lobby approval uses exactly one watch');
+  assert.equal(reads,0,'no concurrent reads before first fix');
+  // Safari still reports prompt despite giving a real position.
+  watcherCallback(fix());await tick();
   assert.ok(fixes&&wakes);assert.equal(status,'active');
-  await tracker.refresh();assert.equal(reads,1);
-  document.visibilityState='hidden';const count=reads;
-  tracker.resume();await tracker.refresh();assert.equal(reads,count);
-  document.visibilityState='visible';tracker.resume();await tick();assert.ok(reads>count);
-  tracker.stop();
-  permission='unknown';const game=create('a');game.start();await tick();
-  assert.equal(watches,2,'Safari missing Permissions API can resume a recently verified game');
+  assert.equal(await root.VXTracking.shouldStartLobby('future-game'),true);
+  await lobby.refresh();assert.equal(reads,1);
+  lobby.stop();
+  // Same game after a page reload, new tracker, permission still prompt.
+  const game=create('a');game.start();await tick();game.resume();game.start();
+  assert.equal(watches,2,'game starts actual location API despite prompt');
   watcherCallback(fix());assert.equal(status,'active');
-  permission='prompt';await game.refresh();assert.equal(status,'active','ambiguous permission cannot kill live watch');
-  watcherError({code:3});game.start(true);await tick();assert.equal(watchOptions.enableHighAccuracy,false,'timeout switches to network location');
-  watcherCallback(fix());
-  watcherError({code:1});assert.equal(status,'permission');assert.ok(cleared>=2);
-  assert.equal(root.VXTracking.recentlyVerified('a'),false,'denial invalidates previous verification');
+  permission='denied';await game.refresh();assert.equal(status,'active','misleading query cannot defeat a real watch');
+  document.visibilityState='hidden';const count=reads;
+  game.resume();await game.refresh();assert.equal(reads,count);
+  document.visibilityState='visible';game.resume();await tick();assert.ok(reads>count);
   game.stop();
-  const other=create('b');permission='unknown';other.start();await tick();assert.equal(watches,3,'unknown permission without a fix does not prompt');
-  other.stop();
+  // No session markers in a new tab; the prior activation is for the site, not a game.
+  storage.clear();permission='unknown';
+  const nextLobby=create('b',true);nextLobby.start();await tick();assert.equal(watches,3);
+  watcherCallback(fix());nextLobby.stop();
+  const nextGame=create('b');nextGame.start();await tick();assert.equal(watches,4);
+  watcherError({code:3});nextGame.start(true);await tick();
+  assert.equal(watchOptions.enableHighAccuracy,false,'timeout switches to network location');assert.equal(watches,5);
+  watcherCallback(fix());
+  watcherError({code:1});assert.equal(status,'permission');
+  nextGame.resume();await nextGame.refresh();await tick();assert.equal(watches,5,'real denial does not loop');
+  assert.equal(root.VXTracking.previouslyActivated('b'),false,'real denial invalidates preference');
+  nextGame.start(true);await tick();assert.equal(watches,6);watcherCallback(fix());assert.equal(status,'active');nextGame.stop();
+  // Even an ambiguous/denied API query on an already joined game cannot stop the actual geolocation call.
+  persistent.clear();storage.clear();permission='denied';
+  const reload=create('c');reload.start();await tick();assert.equal(watches,7);watcherCallback(fix());assert.equal(status,'active');
+  reload.stop();
 })().catch(err=>{console.error(err);process.exit(1)});

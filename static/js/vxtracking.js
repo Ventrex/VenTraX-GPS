@@ -30,24 +30,38 @@
   function compassHeading() {
     return Date.now() - headingAt <= 4000 && (headingAccuracy === null || headingAccuracy <= 45) ? heading : null;
   }
-  // A confirmed fix is stronger evidence than an unavailable Permissions API.
-  // Remember only the time, scoped to this game/tab; never store the coordinates.
+  // Persist only the user's prior successful location activation, never coordinates.
+  // This is a preference to start automatically, not proof of OS/browser consent.
+  // Safari may report "prompt" or "unknown" although actual location reads work.
+  const GEO_KEY = 'vx-geo-activated-v3';
   function verifiedAt(key) {
     try { return Number(root.sessionStorage.getItem('vx-geo-'+key)) || 0; } catch (_) { return 0; }
   }
   function remember(key, time) {
+    try {
+      if (time) root.localStorage.setItem(GEO_KEY, '1');
+      else root.localStorage.removeItem(GEO_KEY);
+    } catch (_) {}
     if (!key) return;
-    try { if (time) root.sessionStorage.setItem('vx-geo-'+key, String(time));
-          else root.sessionStorage.removeItem('vx-geo-'+key); } catch (_) {}
+    try {
+      if (time) root.sessionStorage.setItem('vx-geo-'+key, String(time));
+      else root.sessionStorage.removeItem('vx-geo-'+key);
+    } catch (_) {}
   }
-  function recentlyVerified(key) {
-    const t=key ? verifiedAt(key) : 0;
-    return t>0 && Date.now()-t<120000 && t<=Date.now();
+  function previouslyActivated(key) {
+    try { if (root.localStorage.getItem(GEO_KEY)==='1') return true; } catch (_) {}
+    // Upgrade prior versions' per-tab success marker, without their two-minute expiry.
+    return !!(key && verifiedAt(key)>0);
+  }
+  function recentlyVerified(key) { return previouslyActivated(key); }
+  async function shouldStartLobby(key) {
+    return previouslyActivated(key) || (await permission('geolocation'))==='granted';
   }
   function createTracker({onFix, onStatus, onWake, lobby = false, sessionKey = null}) {
     let running = false, watcher = null, wake = null, wakePending = false, startPending = false;
     let last = 0, startAt = 0, lastRecovery = 0, ticker = null, generation = 0;
     let fixPending = null, permissionLost = false, lastFix = null, verifiedHere = false, waitingForFirstFix = false, coarseMode = false;
+    let lastPermissionProbe=0;
     const visible = () => document.visibilityState === 'visible';
     const status = (kind, detail) => onStatus?.(kind, detail);
     async function acquireWake() {
@@ -72,9 +86,16 @@
     function accept(pos, gen) {
       if (!running || gen !== generation || !pos?.coords) return;
       const t = Number(pos.timestamp);
-      if (!Number.isFinite(t) || Date.now() - t > 25000 || t > Date.now() + 15000) return;
+      if (!Number.isFinite(t) || Date.now() - t > 25000 || t > Date.now() + 15000) {
+        // Do not get stuck waiting indefinitely on an unusably old first fix.
+        if(waitingForFirstFix){clearWatch();lastRecovery=Date.now()-4000;}
+        return;
+      }
       waitingForFirstFix = false;
-      if (lastFix && t <= lastFix.timestamp) return;
+      if (lastFix && t <= lastFix.timestamp) {
+        if(t===lastFix.timestamp){permissionLost=false;verifiedHere=true;remember(sessionKey,Date.now());status('active',Math.round(pos.coords.accuracy));}
+        return;
+      }
       last = Date.now(); lastFix = pos; permissionLost = false; verifiedHere = true; waitingForFirstFix = false;
       remember(sessionKey, last);
       status('active', Math.round(pos.coords.accuracy));
@@ -84,34 +105,28 @@
       if (!running || gen !== generation) return;
       if (err?.code === 1) {
         clearWatch(); permissionLost = true; verifiedHere = false; remember(sessionKey, 0);
-        status('permission', 'Locatie niet toegestaan. Tik op Herstel locatie.');
+        lastPermissionProbe=Date.now();status('permission', 'Locatie geweigerd door de browser. Tik op Herstel locatie.');
       } else {
+        const first=waitingForFirstFix;
         waitingForFirstFix = false;
-        // A Wi-Fi-only tablet or indoor phone may not deliver a high-accuracy
-        // fix. Retry with the network location provider instead of stalling.
+        // A Wi-Fi-only tablet may need the network provider. Do not mark a
+        // location timeout as a permission failure or retry a high-accuracy watch forever.
         coarseMode = true;
-        if (Date.now() - last > 15000) status('searching');
+        if(first){clearWatch();lastRecovery=Date.now()-4000;}
+        if (!last || Date.now() - last > 15000) status('searching');
       }
-    }
-    async function canRead() {
-      const state = await permission('geolocation');
-      return state === 'granted' || (state !== 'denied' && verifiedHere) || (state === 'unknown' && recentlyVerified(sessionKey));
     }
     async function startWatch(allowPrompt = false) {
       if (!running || !visible() || startPending || fixPending || !n.geolocation) return;
-      // Do not open a second watch while a permission dialog/first fix is outstanding.
       if (watcher !== null && waitingForFirstFix) return;
+      if(permissionLost&&!allowPrompt)return; // actual denial: no repeated dialogs
       startPending = true;
       try {
-        const state = allowPrompt ? 'explicit' : await permission('geolocation');
-        if (state === 'denied') {
-          clearWatch(); permissionLost = true; verifiedHere=false; remember(sessionKey,0);
-          status('permission'); return;
-        }
-        // A user may explicitly retry even during play. Unknown Safari status is not a denial.
-        if (!allowPrompt && !(state==='granted' || verifiedHere || (state==='unknown' && recentlyVerified(sessionKey)))) {
-          if (watcher !== null) return; // a working watch is better evidence than an ambiguous query
-          permissionLost = true; status('permission'); return;
+        // Joining the game is an explicit location-based activity; always try
+        // the actual browser API on a fresh game document, even on refresh.
+        // In the lobby, only auto-start with prior activation or real granted status.
+        if(lobby&&!allowPrompt&&!verifiedHere&&!(await shouldStartLobby(sessionKey))){
+          status('consent');return;
         }
         if (!running || !visible()) return;
         clearWatch(); permissionLost = false;
@@ -123,17 +138,22 @@
       } catch (_) { waitingForFirstFix=false; status('searching'); }
       finally { startPending = false; }
     }
+    async function recoverAfterDenial(){
+      if(!running||!visible()||!permissionLost||startPending||Date.now()-lastPermissionProbe<3000)return;
+      lastPermissionProbe=Date.now();
+      // A settings change reported as granted can recover silently; all other
+      // states require the user's deliberate retry after a real PERMISSION_DENIED.
+      if(await permission('geolocation')==='granted'&&running&&visible()&&permissionLost){
+        permissionLost=false;startWatch(true);
+      }
+    }
     function refresh() {
       if(fixPending)return fixPending;
       if(!running||!visible()||!n.geolocation||waitingForFirstFix||startPending||watcher===null)return Promise.resolve(lastFix);
       fixPending=(async()=>{
-        if(!(await canRead())) {
-          // A Permissions API result of prompt/unknown must not kill a live watch.
-          if ((await permission('geolocation'))==='denied') {
-            clearWatch(); permissionLost=true; verifiedHere=false; remember(sessionKey,0);status('permission');
-          }
-          return null;
-        }
+        // A confirmed fix on this document is the evidence. Never let a
+        // misleading Permissions API status stop an already working watch.
+        if(permissionLost||!verifiedHere)return null;
         if(!running||!visible()||waitingForFirstFix)return null;
         const gen=generation;
         return new Promise(resolve=>{
@@ -149,10 +169,11 @@
       if (!running || !visible()) return;
       acquireWake();
       const quiet = Date.now() - (last || startAt);
-      if (quiet > 35000) status(permissionLost ? 'permission' : 'stale');
+      if(permissionLost)return; // don't repeatedly prompt after a real browser denial
+      if (quiet > 35000) status('stale');
       if (waitingForFirstFix) return; // never create duplicate prompts
       if (watcher === null || quiet > 25000) {
-        if (Date.now() - lastRecovery > (permissionLost ? 30000 : 20000)) {lastRecovery=Date.now();startWatch();}
+        if (Date.now() - lastRecovery > (watcher===null ? 8000 : 20000)) {lastRecovery=Date.now();startWatch();}
       } else if (quiet > 7000) refresh();
     }
     function resume() {
@@ -160,7 +181,8 @@
       acquireWake();
       // Browser settings may have changed; recheck silently on return.
       if(waitingForFirstFix)return;
-      if(watcher===null || permissionLost) startWatch();
+      if(permissionLost){recoverAfterDenial();return;}
+      if(watcher===null) startWatch();
       else refresh();
     }
     function stop() {
@@ -174,7 +196,7 @@
     function start(allowPrompt = false) {
       if (running) { if (allowPrompt) startWatch(true); return; }
       if (!n.geolocation) { status('unsupported'); return; }
-      running = true; startAt = Date.now(); acquireWake(); startWatch(allowPrompt);
+      running = true; permissionLost=false; startAt = Date.now(); acquireWake(); startWatch(allowPrompt);
       ticker = setInterval(tick, 5000);
       document.addEventListener('visibilitychange', resume);
       root.addEventListener('pageshow', resume);
@@ -182,5 +204,5 @@
     }
     return {start, stop, resume, permission, refresh, lastFix: () => lastFix, forget: () => {verifiedHere=false; remember(sessionKey,0);}};
   }
-  root.VXTracking = {createTracker, permission, allowCompass, compassHeading, recentlyVerified};
+  root.VXTracking = {createTracker, permission, allowCompass, compassHeading, recentlyVerified, previouslyActivated, shouldStartLobby};
 })(window);

@@ -588,12 +588,12 @@ function enableGPS(fromGate=false, allowPrompt=true) {
     onStatus:(kind,detail)=>{
       if(kind==='active')return;
       document.getElementById('gpsAccTxt').textContent=kind==='permission'?'Locatie instellen in browser':'GPS zoekt...';
-      if(kind==='permission'||kind==='stale'){
+      if(kind==='permission'||kind==='stale'||kind==='consent'){
         myGps=false;myReady=false;
         document.getElementById('btnReady').disabled=true;
         document.getElementById('btnReady').style.display='';
         document.getElementById('btnNotReady').style.display='none';
-        setGpsGate(true,kind==='permission'?'Locatie is niet beschikbaar. Tik op Locatie toestaan. Controleer zo nodig Safari-instellingen.':'Er is nog geen actuele locatie. Blijf op dit scherm en probeer opnieuw.');
+        setGpsGate(true,kind==='consent'?'Tik op Locatie toestaan om je actuele locatie op te halen.':kind==='permission'?'De browser heeft locatie geweigerd. Tik op Locatie toestaan. Controleer zo nodig Safari-instellingen.':'Er is nog geen actuele locatie. Blijf op dit scherm en probeer opnieuw.');
         fetch('/api/game/'+CODE+'/gps_status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({gps:false,temporary:true})}).catch(()=>{});
       }
     },
@@ -937,8 +937,7 @@ syncLobby(); // immediate first call
 
 // â”€â”€ Auto-redirect if game already active â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 (async function requireLocationInLobby(){
-  const state=await VXTracking.permission('geolocation');
-  if(state==='granted'||(state==='unknown'&&VXTracking.recentlyVerified(CODE+'-'+MY_ID))) enableGPS(false,false);
+  if(await VXTracking.shouldStartLobby(CODE+'-'+MY_ID)) enableGPS(false,false);
   else {myGps=false;myReady=false;setGpsGate(true,'Tik op Locatie toestaan om je actuele locatie op te halen.');document.getElementById('btnReady').disabled=true;fetch('/api/game/'+CODE+'/gps_status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({gps:false,temporary:true})}).catch(()=>{});}
 })();
 </script>
