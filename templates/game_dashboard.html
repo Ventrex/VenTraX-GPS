@@ -328,6 +328,45 @@ path.zone-cloud{}
 #soundHint{position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:420;background:rgba(0,0,0,.78);color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:8px 16px;font-size:12px;font-weight:600;display:none;white-space:nowrap;cursor:pointer;backdrop-filter:blur(8px)}
 #soundHint.show{display:block;animation:fadeUp .3s ease}
 html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:0;z-index:340;pointer-events:none;box-shadow:inset 0 0 120px 30px rgba(0,0,0,.55)}
+
+/* Map UI: reserve screen space for the actual game, not settings labels. */
+#vxControls{position:absolute;right:8px;bottom:116px;z-index:430;display:grid;gap:8px;justify-items:center}
+#vxControls .mab{position:relative;width:44px;height:44px;background:rgba(10,14,20,.94);color:#fff;border:1px solid var(--border);font-size:19px}
+#vxControls #btnTilt[aria-pressed=true]{color:#fbbf24;border-color:#fbbf24}
+#snowballBtn{padding:0}
+#snowballBtn:disabled{opacity:.65}
+#snowballLabel{position:absolute;right:-3px;bottom:-3px;min-width:16px;padding:2px 4px;background:#111827;border-radius:8px;color:#fff;font-size:10px;font-weight:800}
+#snowballLabel:empty{display:none}
+.runner-overlap{position:absolute;left:34px;top:-3px;z-index:2;min-width:20px;height:20px;padding:1px 5px;background:#10251c;border:1px solid #fff;border-radius:12px;color:#fff;font-size:12px;font-weight:800;display:grid;place-items:center}
+#runnerToggle{position:absolute;left:8px;top:8px;z-index:335;min-height:44px;min-width:56px;padding:0 12px;gap:8px;background:rgba(10,14,20,.94);color:#fff;border:1px solid var(--border);border-radius:12px;display:flex;align-items:center;font-size:14px;font-weight:700;cursor:pointer}
+#runnerToggle[aria-expanded=true]{border-color:var(--accent)}
+#runnerPanel{width:min(230px,calc(100% - 76px));max-height:42%;z-index:335}
+#runnerPanel[hidden]{display:none!important}
+.rcard{width:100%;text-align:left;color:var(--text);font:inherit}
+#menuPanel .menu-group{border:1px solid var(--border);border-radius:12px;padding:0 12px;background:var(--bg3)}
+#menuPanel .menu-group summary{cursor:pointer;min-height:48px;display:flex;align-items:center;gap:10px;font-weight:700;list-style:none}
+#menuPanel .menu-group summary::-webkit-details-marker{display:none}
+#menuPanel .menu-group summary::after{content:'›';font-size:22px;margin-left:auto;color:var(--text2)}
+#menuPanel .menu-group[open] summary::after{transform:rotate(90deg)}
+#menuPanel .menu-content{display:grid;gap:9px;padding:0 0 12px;font-size:13px;line-height:1.55}
+#menuPanel .menu-content .btn,#menuPanel .panel-body>.btn{min-height:44px;white-space:normal}
+#menuPanel .menu-content p{color:var(--text2);margin:0}
+#gpsStrip{min-height:26px;padding:3px 8px;font-size:12px}
+@media(max-width:600px){
+  .topbar{height:calc(52px + env(safe-area-inset-top,0px));gap:5px;padding-left:7px;padding-right:7px}
+  .topbar>img{display:none}
+  .role-pill{flex:1;max-width:none;padding:5px 7px;font-size:11px}
+  .t-timers{gap:4px}
+  .t-timers .t-pill{font-size:clamp(13px,4.2vw,18px);padding:5px 6px;gap:3px}
+  .t-timers .t-pill i{font-size:11px}
+  #muteBtn{padding:6px;min-height:36px}
+  #runnerPanel{max-height:42%}
+  #vxControls{bottom:116px}
+}
+@media(max-height:500px){
+  #vxControls{bottom:92px;gap:5px;grid-auto-flow:column}
+  #vxControls .mab{width:42px;height:42px}
+}
 </style>
 {% endblock %}
 {% block content %}
@@ -383,15 +422,12 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
     <div id="dangerPulse"></div>
     <div id="topStack"></div>
     <div id="vxLife" role="status" style="position:absolute;right:70px;top:8px;z-index:430;background:rgba(3,14,12,.94);border:1px solid #fff3;border-radius:12px;padding:7px 11px;font-size:13px;font-weight:700"><i class="fas fa-heart" style="color:#ff7373"></i> <span id="lifeCount">{{ lives }}/{{ max_lives }}</span></div>
-    <div id="vxControls" style="position:absolute;right:8px;bottom:110px;z-index:430;display:grid;gap:7px;justify-items:end">
+    <div id="vxControls">
       {% if snowball_enabled and me.role == 'runner' %}
-      <button id="snowballBtn" onclick="throwSnowball()" class="btn btn-primary" style="min-height:48px" disabled>{% if page_skin=='christmas' %}<img class="vx-item-art" src="/static/img/vx-christmas-item-snowball.webp" alt="">{% else %}<i class="fas fa-snowflake"></i>{% endif %} <span id="snowballLabel">Kompas zoekt</span></button>
+      <button id="snowballBtn" onclick="throwSnowball()" class="mab" title="Sneeuwbal gooien" aria-label="Sneeuwbal gooien" disabled>{% if page_skin=='christmas' %}<img class="vx-item-art" src="/static/img/vx-christmas-item-snowball.webp" alt="">{% else %}<i class="fas fa-snowflake"></i>{% endif %}<span id="snowballLabel">…</span></button>
       {% endif %}
-      <div style="display:flex;gap:6px"><button class="mab" id="btnFit" onclick="fitBoth()" title="Kaart resetten" aria-label="Kaart resetten"><i class="fas fa-crosshairs"></i></button>
-    <button class="mab" id="btnTilt" onclick="toggleMapTilt()" title="Satellietfoto kantelen (geen 3D-terrein)" aria-label="Satellietfoto kantelen" aria-pressed="false">2.5D</button></div>
-      <div style="display:flex;gap:6px;align-items:center"><button id="ambientBtn" class="btn btn-ghost btn-sm" onclick="toggleAmbient()" title="Alleen sfeer aan/uit; alarmen blijven aan" aria-label="Sfeergeluid aan of uit"><i class="fas fa-bell"></i> Sfeer aan</button>
-      <button id="batteryModeBtn" class="btn btn-ghost btn-sm" style="background:#071410;min-height:39px" onclick="toggleBatteryMode()"><i class="fas fa-moon"></i> Rustig</button>
-      </div><span id="wakeBadge" style="font-size:11px;background:#071410;border-radius:8px;padding:5px;color:#f8eab9">Schermstatus...</span>
+      <button class="mab" id="btnFit" onclick="fitBoth()" title="Kaart resetten" aria-label="Kaart resetten"><i class="fas fa-crosshairs"></i></button>
+      <button class="mab" id="btnTilt" onclick="toggleMapTilt()" title="Satellietfoto kantelen (geen 3D-terrein)" aria-label="Satellietfoto kantelen" aria-pressed="false"><i class="fas fa-layer-group"></i></button>
     </div>
 
 
@@ -464,7 +500,8 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
     <!-- Runner panel + camera (hunter) -->
     {% if me.role == 'hunter' %}
     <div id="hunterTargetInfo"></div>
-    <div id="runnerPanel"></div>
+    <button type="button" id="runnerToggle" aria-controls="runnerPanel" aria-expanded="false" aria-label="Runners bekijken" onclick="toggleRunnerPanel()" title="Runners bekijken"><i class="fas fa-person-running"></i><span id="runnerCount">0</span><i class="fas fa-chevron-down" style="font-size:10px"></i></button>
+    <div id="runnerPanel" hidden></div>
     <button class="mab" id="btnCameraHunter" onclick="openPanel('feedPanel')" title="Foto" style="top:8px;right:8px">
       <i class="fas fa-camera"></i>
       <span class="bb-dot" id="feedDotH" style="top:-3px;right:-3px"></span>
@@ -485,7 +522,7 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
   </div>
 
   <div id="gpsStrip">
-    <button id="gpsBadge" type="button" onclick="togglePanel('menuPanel','bb-menu')" aria-live="polite" aria-label="Locatiestatus en hulp">Locatie zoeken…</button>
+    <button id="gpsBadge" type="button" onclick="openLocationMenu()" aria-live="polite" aria-label="Locatiestatus en hulp">Locatie zoeken…</button>
     <button id="gpsRetry" class="btn btn-ghost btn-sm" onclick="retryGPS()" hidden>Herstel locatie</button>
   </div>
   <!-- BOTTOM BAR -->
@@ -650,24 +687,40 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
     {% if my_class %}
     <button class="btn btn-ghost btn-full" onclick="togglePanel('infoPanel','bb-info')"><i class="fas fa-bolt"></i> Mijn class &amp; power</button>
     {% endif %}
-    <details style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.5">
-      <summary style="cursor:pointer;font-weight:700">Locatie &amp; GPS</summary>
-      <p id="gpsRecovery" style="margin:8px 0">We zoeken je actuele locatie.</p>
-      <button class="btn btn-ghost btn-full" onclick="retryGPS()"><i class="fas fa-location-crosshairs"></i> Locatie opnieuw ophalen</button>
-      <p style="margin-top:8px;color:var(--text2)">Op iPad: controleer Safari bij Locatievoorzieningen en de website-instellingen. Een wifi-only iPad gebruikt wifi voor locatie; buiten wifi kan de locatie ontbreken of minder precies zijn.</p>
+    <details class="menu-group" id="menuDisplay">
+      <summary><i class="fas fa-sliders"></i> Beeld &amp; geluid</summary>
+      <div class="menu-content">
+        <button id="ambientBtn" class="btn btn-ghost btn-full" onclick="toggleAmbient()" aria-pressed="true"><i class="fas fa-music"></i> Achtergrondgeluid aan</button>
+        <p>Alleen muziek en omgevingsgeluid. Spelmeldingen blijven hoorbaar als het hoofdgeluid aanstaat.</p>
+        <button id="batteryModeBtn" class="btn btn-ghost btn-full" onclick="toggleBatteryMode()" aria-pressed="false"><i class="fas fa-moon"></i> Minder animaties: uit</button>
+        <p>Beperkt effecten en achtergrondgeluid. Verandert niets aan de spelregels.</p>
+        <span id="wakeBadge" style="color:var(--text2)">Schermstatus...</span>
+      </div>
     </details>
-    <a href="/dashboard" class="btn btn-ghost btn-full"><i class="fas fa-home"></i> Dashboard</a>
-    <button class="btn btn-danger btn-full" onclick="leaveGame()" style="margin-top:4px"><i class="fas fa-door-open"></i> Spel Verlaten</button>
+    <details class="menu-group" id="menuLocation">
+      <summary><i class="fas fa-location-crosshairs"></i> Locatie &amp; GPS</summary>
+      <div class="menu-content">
+        <p id="gpsRecovery">We zoeken je actuele locatie.</p>
+        <button class="btn btn-ghost btn-full" onclick="retryGPS()"><i class="fas fa-location-crosshairs"></i> Locatie opnieuw ophalen</button>
+        <p>Op iPad: controleer Safari bij Locatievoorzieningen en de website-instellingen. Een wifi-only iPad gebruikt wifi voor locatie; buiten wifi kan de locatie ontbreken of minder precies zijn.</p>
+      </div>
+    </details>
     {% if game.pause_allowed %}
     <button class="btn btn-warn btn-full" onclick="closePanel('menuPanel','bb-menu');openPauseDlg()" id="pauseMenuBtn"><i class="fas fa-pause"></i> Pauze <span id="pauseMenuLabel"></span></button>
     {% endif %}
     {% if game.feat_emergency %}
     <button class="btn btn-danger btn-full" onclick="emergency()"><i class="fas fa-circle-exclamation"></i> NOODKNOP</button>
     {% endif %}
-    {% if me.user_id == game.creator_id %}
-    <hr style="border-color:var(--border)">
-    <button class="btn btn-danger btn-full" onclick="confirmEnd()"><i class="fas fa-stop"></i> Spel Stoppen</button>
-    {% endif %}
+    <details class="menu-group">
+      <summary><i class="fas fa-door-open"></i> Spel verlaten</summary>
+      <div class="menu-content">
+        <a href="/dashboard" class="btn btn-ghost btn-full"><i class="fas fa-home"></i> Dashboard</a>
+        <button class="btn btn-danger btn-full" onclick="leaveGame()"><i class="fas fa-door-open"></i> Spel verlaten</button>
+        {% if me.user_id == game.creator_id %}
+        <button class="btn btn-danger btn-full" onclick="confirmEnd()"><i class="fas fa-stop"></i> Spel stoppen</button>
+        {% endif %}
+      </div>
+    </details>
   </div>
 </div>
 
@@ -892,7 +945,7 @@ function updateLives(left,max){
 }
 function updateAmbientButton(){
   const b=document.getElementById('ambientBtn');if(!b)return;
-  b.innerHTML='<i class="fas fa-bell'+(VXSound.isAmbientMuted()?'-slash':'')+'"></i> Sfeer '+(VXSound.isAmbientMuted()?'uit':'aan');
+  b.innerHTML='<i class="fas fa-music"></i> Achtergrondgeluid: '+(VXSound.isAmbientMuted()?'uit':'aan');
   b.setAttribute('aria-pressed',String(!VXSound.isAmbientMuted()));
 }
 function toggleAmbient(){
@@ -904,7 +957,9 @@ updateAmbientButton();
 function toggleBatteryMode(){
   batteryMode=!batteryMode;document.body.classList.toggle('vx-low-power',batteryMode);
   if(batteryMode)VXSound.stopAmbient();else if(GAME_STATUS==='active'&&!endScreenShown&&!outShown)VXSound.startAmbient();
-  document.getElementById('batteryModeBtn').innerHTML='<i class="fas fa-moon"></i> '+(batteryMode?'Normaal':'Rustig');
+  const btn=document.getElementById('batteryModeBtn');
+  btn.innerHTML='<i class="fas fa-moon"></i> Minder animaties: '+(batteryMode?'aan':'uit');
+  btn.setAttribute('aria-pressed',String(batteryMode));
 }
 let gpsKind='searching', gpsAccuracy=null;
 function gpsStatus(kind,detail){
@@ -914,7 +969,7 @@ function gpsStatus(kind,detail){
   gpsKind=kind;
   if(kind==='active'){
     gpsAccuracy=detail; gpsBadSince=0;
-    badge.textContent='Locatie ±'+detail+' m'; badge.dataset.state='active';
+    badge.textContent='GPS ±'+detail+' m'; badge.dataset.state='active';
     notice.textContent='Locatie ontvangen. Nauwkeurigheid: ongeveer '+detail+' meter.';
     retry.hidden=true;return;
   }
@@ -989,7 +1044,9 @@ function updateSnowballBtn(){
   const pending=Math.max(0,Math.ceil((shotUntil-Date.now())/1000)), h=VXTracking.compassHeading();
   const gpsOk=lastServerGps&&Date.now()-lastServerGps<20000;
   b.disabled=shotBusy||pending>0||h===null||!gpsOk||!headstartOver||isOffline||isPaused||outShown||endScreenShown;
-  document.getElementById('snowballLabel').textContent=pending?pending+'s':h===null?'Kompas niet actief':!gpsOk?'GPS zoekt':!headstartOver?'Wacht op start':'Richt & gooi';
+  const hint=pending?'Wacht '+pending+' seconden':h===null?'Kompas niet actief':!gpsOk?'GPS zoekt':!headstartOver?'Wacht op start':b.disabled?'Nog niet beschikbaar':'Richt en gooi';
+  document.getElementById('snowballLabel').textContent=pending?pending+'s':b.disabled?'!':'';
+  b.title='Sneeuwbal: '+hint;b.setAttribute('aria-label',b.title);
 }
 async function throwSnowball(){
   const h=VXTracking.compassHeading(),b=document.getElementById('snowballBtn');
@@ -1064,6 +1121,7 @@ function initMap() {
   });
   // Long-press to re-center
   map.on('contextmenu', fitBoth);
+  map.on('zoomend moveend',refreshRunnerOverlap);
   map.getContainer().addEventListener('pointerdown', () => {if(mapTilted)setMapTilt(false);}, {capture:true});
   map.getContainer().addEventListener('touchstart',e=>{if(e.touches.length>1){setMapTilt(false);mapManuallyMoved=true;}},{capture:true,passive:true});
   map.getContainer().addEventListener('wheel', () => {if(mapTilted)setMapTilt(false);mapManuallyMoved=true;}, {capture:true,passive:true});
@@ -1969,13 +2027,13 @@ function updateMarkers(players) {
     if(p.role!=='runner'||p.id===MY_ID||p.is_caught||!headstartOver||(mapTargetId!==null&&p.id!==mapTargetId))continue;
     const record=p.last_visible || (Number.isFinite(p.lat)&&Number.isFinite(p.lon)?{lat:p.lat,lon:p.lon,observed_at:p.location_observed_at,alt:p.alt}:null);
     if(!record||!Number.isFinite(record.lat)||!Number.isFinite(record.lon))continue;
-    const age=locationAge(record), stale=p.is_offline||p.is_paused||!p.location_live||p.gps_age>30;
+    const stale=p.is_offline||p.is_paused||!p.location_live||p.gps_age>30;
     runnerStore[p.id]=p;
-    const markerName=escHtml(p.codename)+' · '+age;
+    const markerName=''; // Names and observation age are available in the runner list and action sheet.
     const icon=mkRoleIcon('runner',markerName,false,p.persona&&p.persona.image);
     if(!runnerMarkers[p.id]){
       runnerMarkers[p.id]=L.marker([record.lat,record.lon],{icon,opacity:stale ? .72 : 1})
-        .addTo(map).on('click',()=>openActionModal(p.id));
+        .addTo(map).on('click',()=>{if(runnerMarkers[p.id]?._vxOverlap>1)toggleRunnerPanel(true);else openActionModal(p.id);});
     }else{
       runnerMarkers[p.id].setLatLng([record.lat,record.lon]).setIcon(icon).setOpacity(stale ? .72 : 1);
     }
@@ -1990,7 +2048,28 @@ function updateMarkers(players) {
   }
   for(const id of Object.keys(runnerMarkers))if(!keep.has(id)){map.removeLayer(runnerMarkers[id]);delete runnerMarkers[id];}
   for(const id of Object.keys(decoyMarkers))if(!keepDecoy.has(id)){map.removeLayer(decoyMarkers[id]);delete decoyMarkers[id];}
-  seenRunners=visibleRunners;fitMeAndNearest(false);
+  seenRunners=visibleRunners;fitMeAndNearest(false);refreshRunnerOverlap();
+}
+function refreshRunnerOverlap(){
+  if(!map||MY_ROLE!=='hunter')return;
+  const groups=[];
+  for(const [id,marker] of Object.entries(runnerMarkers)){
+    const el=marker.getElement();if(!el)continue;
+    marker._vxOverlap=1;el.style.visibility='';
+    el.querySelector('.runner-overlap')?.remove();
+    const point=map.latLngToContainerPoint(marker.getLatLng());
+    const group=groups.find(g=>point.distanceTo(g.point)<30);
+    if(group){group.markers.push(marker);el.style.visibility='hidden';}
+    else groups.push({point,markers:[marker]});
+    const p=runnerStore[id];el.setAttribute('aria-label',(p?.codename||'Runner')+' · '+(p?.last_visible?locationAge(p.last_visible):'locatie'));
+  }
+  for(const g of groups){
+    if(g.markers.length<2)continue;
+    const first=g.markers[0],root=first.getElement()?.querySelector('.rm');if(!root)continue;
+    first._vxOverlap=g.markers.length;
+    const badge=document.createElement('span');badge.className='runner-overlap';badge.textContent=g.markers.length;root.appendChild(badge);
+    first.getElement().setAttribute('aria-label',g.markers.length+' runners dicht bij elkaar, open runnerlijst');
+  }
 }
 let seenRunners=[];
 function setMapTilt(on){
@@ -2020,7 +2099,7 @@ function fitMeAndNearest(force) {
   const b=L.latLngBounds([myMarker.getLatLng(),...seenRunners.map(r=>L.latLng(r[0],r[1]))]);
   const pad=map.getSize().x<420?25:40;
   const panel=document.getElementById('runnerPanel');
-  const left=panel&&panel.offsetWidth&&map.getSize().x>300?panel.offsetWidth+15:pad;
+  const left=panel&&panel.offsetWidth&&map.getSize().x>600?panel.offsetWidth+15:pad;
   const top=zonePending?140:85, bottom=mapTilted?110:85;
   const view=map.getBounds().pad(-.10);
   const target=Math.min(19,map.getBoundsZoom(b,false,L.point(pad+left,top+bottom)));
@@ -2037,6 +2116,7 @@ function buildRunnerPanel(players) {
   const panel = document.getElementById('runnerPanel');
   if (!panel) return;
   const runners = players.filter(p => p.role === 'runner');
+  document.getElementById('runnerCount').textContent=runners.length;
   panel.innerHTML = runners.map(r => {
     const cls = r.is_caught ? 'caught' : (r.id === actionRunnerId ? 'targeted' : '');
     const statusIcon = r.is_caught
@@ -2053,7 +2133,7 @@ function buildRunnerPanel(players) {
     const offlineUntil = r.offline_until ? parseServerTime(r.offline_until) : (offlineSec ? Date.now() + offlineSec * 1000 : 0);
     const offlineStr = r.is_offline ? `<span class="rc-off"><i class="fas fa-eye-slash"></i> Offline <b class="offline-countdown" data-until="${offlineUntil}">${fmtMM(offlineSec)}</b></span>` : '';
     runnerStore[r.id] = r;  // store by id for safe onclick
-    return `<div class="rcard ${cls}" onclick="openActionModal(${r.id})"> 
+    return `<button type="button" class="rcard ${cls}" onclick="openActionModal(${r.id})"> 
       <div class="rc-name">${statusIcon} ${escHtml(r.codename || r.username)}</div>
       <div class="rc-info">
         ${r.real_revealed ? `<span style="color:var(--text2)">(${escHtml(r.username)})</span><br>` : ''}
@@ -2066,7 +2146,7 @@ function buildRunnerPanel(players) {
         <span style="color:var(--warn)">${fmtPts(r.points||0)}pt</span>
         ${r.last_visible ? `<br>Locatie: ${locationAge(r.last_visible)}` : '<br>Nog geen vrijgegeven locatie'}
       </div>
-    </div>`;
+    </button>`;
   }).join('');
 }
 
@@ -2078,7 +2158,7 @@ function openActionModal(r) {
   actionRunnerId   = r.id;
   actionRunnerName = r.codename || r.username;
   document.getElementById('am-name').textContent = actionRunnerName;
-  document.getElementById('am-sub').textContent  = r.real_revealed ? `Echte naam: ${r.username}` : 'Echte naam onbekend';
+  document.getElementById('am-sub').textContent = (r.real_revealed ? 'Echte naam: '+r.username : 'Echte naam onbekend')+' · '+(r.last_visible?'Locatie: '+locationAge(r.last_visible):'Nog geen vrijgegeven locatie');
   document.getElementById('am-target').style.display = r.is_caught ? 'none' : '';
   const catchBtn = document.getElementById('am-catch');
   if (r.is_caught) {
@@ -2693,6 +2773,11 @@ function closeAllPanels() {
   document.querySelectorAll('.bb').forEach(b=>b.classList.remove('active-btn'));
   activePanel = null;
 }
+function openLocationMenu(){
+  openPanel('menuPanel');document.getElementById('bb-menu').classList.add('active-btn');
+  document.getElementById('menuLocation').open=true;
+  document.getElementById('menuLocation').scrollIntoView({block:'nearest'});
+}
 function togglePanel(id, bbId) {
   if (activePanel === id) { closePanel(id, bbId); return; }
   closeAllPanels();
@@ -3233,12 +3318,26 @@ setInterval(()=>{
   const st = document.getElementById('topStack'); if (!st) return;
   ['offBanner', 'locCd', 'trackBadge', 'zoneBanner', 'zoneBar'].forEach(id => { const e = document.getElementById(id); if (e) st.appendChild(e); });
 })();
-function placeRunnerPanel(){
-  const hti = document.getElementById('hunterTargetInfo'), rp = document.getElementById('runnerPanel');
-  if (!hti || !rp) return;
-  rp.style.top = (hti.style.display === 'block' ? hti.offsetTop + hti.offsetHeight + 8 : 58) + 'px';
+function toggleRunnerPanel(force){
+  const panel=document.getElementById('runnerPanel'), btn=document.getElementById('runnerToggle');
+  if(!panel||!btn)return;
+  panel.hidden=typeof force==='boolean'?!force:!panel.hidden;
+  btn.setAttribute('aria-expanded',String(!panel.hidden));
+  btn.querySelector('.fa-chevron-down,.fa-chevron-up').className='fas '+(panel.hidden?'fa-chevron-down':'fa-chevron-up');
+  placeRunnerPanel();
 }
-setInterval(placeRunnerPanel, 1000);
+function placeRunnerPanel(){
+  const hti=document.getElementById('hunterTargetInfo'), rp=document.getElementById('runnerPanel'), btn=document.getElementById('runnerToggle'), stack=document.getElementById('topStack');
+  if(!hti||!rp||!btn)return;
+  const targetBottom=hti.offsetHeight?hti.offsetTop+hti.offsetHeight+8:8;
+  const stackBottom=stack&&stack.offsetHeight?stack.offsetTop+stack.offsetHeight+8:8;
+  const top=Math.max(targetBottom,stackBottom);
+  btn.style.top=top+'px';
+  rp.style.top=(top+btn.offsetHeight+6)+'px';
+  rp.style.maxHeight=Math.max(0,Math.min(rp.parentElement.clientHeight*.42,rp.parentElement.clientHeight-top-btn.offsetHeight-14))+'px';
+}
+toggleRunnerPanel(!matchMedia('(max-width: 600px)').matches);
+setInterval(placeRunnerPanel,1000);
 // â”€â”€ Init â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 if (GAME_STATUS === 'active') VXSound.startAmbient();
 function dismissClassIntro(){

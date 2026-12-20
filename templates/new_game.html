@@ -140,6 +140,23 @@ details.more summary::-webkit-details-marker{display:none}
 .wz-bar{position:fixed;left:0;right:0;bottom:0;z-index:700;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:var(--glass);backdrop-filter:blur(20px) saturate(160%);-webkit-backdrop-filter:blur(20px) saturate(160%);border-top:1px solid var(--border)}
 .wz-bar-in{max-width:780px;margin:0 auto;display:flex;gap:10px}
 .wz-bar .btn{height:52px;font-size:15px}
+
+/* Open a section only when the organiser wants to change it. */
+.wz-setting.panel{padding:0;margin-bottom:10px;border-radius:16px;overflow:hidden}
+.wz-setting>summary{display:flex;align-items:center;gap:12px;min-height:60px;padding:12px 15px;cursor:pointer;list-style:none;color:var(--text);font-size:16px;font-weight:700}
+.wz-setting>summary::-webkit-details-marker{display:none}
+.wz-setting>summary::after{content:'›';font-size:24px;color:var(--text2);margin-left:auto;line-height:1}
+.wz-setting[open]>summary::after{transform:rotate(90deg)}
+.wz-setting[open]>summary{border-bottom:1px solid var(--border)}
+.wz-setting>summary .panel-ic{width:36px;height:36px;font-size:15px}
+.wz-setting>summary .setting-name{flex:1;min-width:0;overflow-wrap:anywhere}
+.wz-state{font-size:12px;font-weight:700;white-space:nowrap;color:var(--text2)}
+.wz-state.enabled{color:var(--runner)}
+.wz-setting-body{padding:16px}
+.wz-setting-body .panel-h{margin-top:0}
+.wz-question{font-size:18px;font-weight:800;margin:0 0 12px}
+.wz-question-sub{font-size:13px;color:var(--text2);margin:-4px 0 14px;line-height:1.45}
+@media(max-width:440px){.wz-setting>summary{padding:10px 12px;gap:9px;font-size:15px}.wz-setting-body{padding:13px}.wz-state{font-size:11px}}
 </style>
 {% endblock %}
 
@@ -245,7 +262,7 @@ details.more summary::-webkit-details-marker{display:none}
     <!-- ===================== 2. MOEILIJKHEID ===================== -->
     <div class="step" id="step2">
       <div class="panel">
-        <div class="panel-h"><div class="panel-ic"><i class="fas fa-layer-group"></i></div><div class="panel-t">Kies je spelstijl {{ ibtn('Spelstijl', 'De spelstijl bepaalt wat er in het spel zit: lootboxen, een krimpende zone, missies. De volgende stappen laten alleen de keuzes zien die bij jouw stijl horen. Wil je alles zelf mixen, kies dan Custom.') }}</div></div>
+        <div class="panel-h"><div class="panel-ic"><i class="fas fa-layer-group"></i></div><div class="panel-t">Kies je spelstijl {{ ibtn('Spelstijl', 'De spelstijl bepaalt wat er in het spel zit: lootboxen, een krimpende zone, missies. De volgende stappen tonen alle onderdelen. De gekozen stijl vult de standaardkeuzes in; je kunt die zelf aanpassen.') }}</div></div>
         <p class="panel-sub">Kies eerst wat voor spel het wordt. Daarna krijg je alleen de vragen die erbij horen.</p>
         <input type="hidden" name="game_style" id="gameStyleInput" value="classic">
         <div class="picks">
@@ -319,8 +336,23 @@ details.more summary::-webkit-details-marker{display:none}
         <div class="pts-c r"><small><i class="fas fa-person-running"></i> Runners</small><b id="multiR2">x1.25</b></div>
       </div>
 
-      <div class="panel">
-        <div class="panel-h"><div class="panel-ic" style="--c:var(--hunter)"><i class="fas fa-crosshairs"></i></div><div class="panel-t">Hunter-regels</div></div>
+      <p class="wz-question">Welke regels wil je aanpassen?</p>
+        <details class="panel wz-setting">
+        <summary><span class="panel-ic" style="--c:var(--warn)"><i class="fas fa-heart"></i></span><span class="setting-name">Deelname &amp; levens</span></summary>
+        <div class="wz-setting-body">
+
+          <div class="set"><div class="set-tx"><div class="set-t">Gasten via QR-code</div><div class="set-s">Naam en rol invullen, geen account of e-mail nodig.</div></div><label class="switch"><input type="checkbox" name="guest_join" checked><span class="slider"></span></label></div>
+          <div class="set"><div class="set-tx"><div class="set-t">Virtuele sneeuwballen</div><div class="set-s">Runners richten de telefoon op een hunter binnen 50 m. Raak = één leven minder. Blijf staan en let op verkeer.</div></div><label class="switch"><input type="checkbox" name="snowball_enabled"><span class="slider"></span></label></div>
+          <div class="two" style="margin-top:12px">
+            <div class="fld"><label for="hunterLives">Levens per hunter-team</label><input id="hunterLives" name="hunter_lives" type="number" min="1" max="10" value="3" class="form-control" required></div>
+            <div class="fld"><label for="runnerLives">Levens per runner-team</label><input id="runnerLives" name="runner_lives" type="number" min="1" max="10" value="1" class="form-control" required></div>
+          </div>
+          <p class="pts-note">Per telefoon / deelnemend team, 1–10 levens. In de lobby pas je dit per team aan. De bestaande zonebalk staat hier los van.</p>
+        </div></details>
+      <details class="panel wz-setting">
+        <summary><span class="panel-ic" style="--c:var(--hunter)"><i class="fas fa-crosshairs"></i></span><span class="setting-name">Hunter-regels</span></summary>
+        <div class="wz-setting-body">
+
         <p class="panel-sub">Wat de hunters mogen en zien.</p>
 
         <div class="fld">
@@ -333,16 +365,6 @@ details.more summary::-webkit-details-marker{display:none}
           <div class="custom-input-row" id="hunterIvCustom"><input name="hunter_interval_custom" type="number" class="form-control" placeholder="Seconden (bijv. 1800 = 30 min)" min="60" max="7200" oninput="calcMulti()"></div>
         </div>
 
-        <div class="panel" style="padding:14px;margin-bottom:16px">
-          <h3 style="margin-bottom:10px">Deelname en levens</h3>
-          <div class="set"><div class="set-tx"><div class="set-t">Gasten via QR-code</div><div class="set-s">Naam en rol invullen, geen account of e-mail nodig.</div></div><label class="switch"><input type="checkbox" name="guest_join" checked><span class="slider"></span></label></div>
-          <div class="set"><div class="set-tx"><div class="set-t">Virtuele sneeuwballen</div><div class="set-s">Runners richten de telefoon op een hunter binnen 50 m. Raak = één leven minder. Blijf staan en let op verkeer.</div></div><label class="switch"><input type="checkbox" name="snowball_enabled"><span class="slider"></span></label></div>
-          <div class="two" style="margin-top:12px">
-            <div class="fld"><label for="hunterLives">Levens per hunter-team</label><input id="hunterLives" name="hunter_lives" type="number" min="1" max="10" value="3" class="form-control" required></div>
-            <div class="fld"><label for="runnerLives">Levens per runner-team</label><input id="runnerLives" name="runner_lives" type="number" min="1" max="10" value="1" class="form-control" required></div>
-          </div>
-          <p class="pts-note">Per telefoon / deelnemend team, 1–10 levens. In de lobby pas je dit per team aan. De bestaande zonebalk staat hier los van.</p>
-        </div>
         <div class="fld">
           <label>Manier van vangen {{ ibtn('Manier van vangen', 'Tikken: de hunter moet binnen 2 meter komen. Lasso: de hunter gooit naar de dichtste runner binnen 20 meter. Dichtbij is altijd raak, verder weg is het een gok; daarna moet de lasso 1 minuut laden. Freezegun: de hunter bevriest de dichtste runner binnen 25 meter. Die moet 20 seconden blijven staan (wegrennen = gepakt) en de hunter moet binnen 8 meter komen om te pakken. Lasso en freezegun voorkomen dat kinderen in paniek wegrennen zonder op te letten.') }}</label>
           <div class="picks three" id="catchPicks">
@@ -374,10 +396,12 @@ details.more summary::-webkit-details-marker{display:none}
               <select name="target_cooldown" class="form-control"><option value="300">5 min</option><option value="600" selected>10 min</option><option value="900">15 min</option><option value="1800">30 min</option></select></div>
           </div>
         </div>
-      </div>
+      </div></details>
 
-      <div class="panel" id="customSettings">
-        <div class="panel-h"><div class="panel-ic" style="--c:var(--runner)"><i class="fas fa-person-running"></i></div><div class="panel-t">Runner-regels</div></div>
+      <details class="panel wz-setting" id="customSettings">
+        <summary><span class="panel-ic" style="--c:var(--runner)"><i class="fas fa-person-running"></i></span><span class="setting-name">Runner-regels</span></summary>
+        <div class="wz-setting-body">
+
         <p class="panel-sub">Wat de runners mogen en zien. Hulpmiddelen voor runners maken het makkelijker voor hen, dus ze leveren minder punten op.</p>
 
         <div class="fld">
@@ -427,9 +451,12 @@ details.more summary::-webkit-details-marker{display:none}
           <label class="switch"><input type="checkbox" name="pause_allowed" id="pauseAllw" onchange="tog('pauseOpts',this);calcMulti()"><span class="slider"></span></label>
         </div>
         <div id="pauseOpts" style="display:none"></div>
-      </div>
+      </div></details>
 
-      <div class="panel" id="pfPanel">
+      <details class="panel wz-setting" id="pfPanel" ontoggle="if(this.open && currentStep===4) showPlayfieldMap()">
+        <summary><span class="panel-ic" style="--c:var(--warn)"><i class="fas fa-draw-polygon"></i></span><span class="setting-name">Speelveld</span><span class="wz-state" id="fieldState"></span></summary>
+        <div class="wz-setting-body">
+
         <div class="panel-h"><div class="panel-ic" style="--c:var(--warn)"><i class="fas fa-draw-polygon"></i></div>
           <div class="panel-t">Speelveld {{ ibtn('Speelveld', 'Binnen het speelveld mag je spelen, behalve in rode verboden zones. Een rode cirkel blokkeert het hele rondje. Een rode lijn blokkeert alleen de strook rond de lijn, niet alles erbinnen. Blijf altijd op veilige openbare paden.') }}</div></div>
         <p class="panel-sub">Teken het gebied. Je speelvelden worden automatisch bewaard en kun je delen met vrienden.</p>
@@ -479,10 +506,20 @@ details.more summary::-webkit-details-marker{display:none}
           <label class="pf-color"><input type="radio" name="playfieldColorUi" value="heat"><img data-vx-img="img_pfcolor_heat" {% if img('img_pfcolor_heat') %}src="{{ img('img_pfcolor_heat') }}"{% else %}hidden{% endif %} alt=""> Heat rood</label>
         </div>
         <button type="button" class="btn btn-primary btn-sm" onclick="saveNamedProfilePlayfield()"><i class="fas fa-floppy-disk"></i> Nu opslaan</button>
-      </div>
+      </div></details>
 
-      <div class="panel" id="extrasPanel" data-feat="loot">
-        <div class="panel-h"><div class="panel-ic" style="--c:var(--hunter)"><i class="fas fa-box-open"></i></div><div class="panel-t">Lootboxen &amp; extra's {{ ibtn("Extra's", 'Lootboxen (dropboxes) liggen verspreid over de kaart. Bij Custom kun je ook landmijnen, lasers en andere extra\'s aan zetten.') }}</div></div>
+
+    </div>
+
+    <!-- ===================== 4. STIJL & SFEER ===================== -->
+    <div class="step" id="step5">
+      <p class="wz-question">Wat wil je toevoegen?</p>
+      <p class="wz-question-sub">Open een onderdeel, zet het aan of uit en kies de instellingen. Je spelstijl vult alvast keuzes in.</p>
+      <details class="panel wz-setting" id="extrasPanel" data-feat="loot">
+        <summary><span class="panel-ic" style="--c:var(--hunter)"><i class="fas fa-box-open"></i></span><span class="setting-name">Lootboxen &amp; extra’s</span><span class="wz-state" id="extraState"></span></summary>
+        <div class="wz-setting-body">
+
+        <div class="panel-h"><div class="panel-ic" style="--c:var(--hunter)"><i class="fas fa-box-open"></i></div><div class="panel-t">Lootboxen &amp; extra's {{ ibtn("Extra's", 'Lootboxen (dropboxes) liggen verspreid over de kaart. Je kunt ook landmijnen, lasers en andere extra\'s aan zetten.') }}</div></div>
         <p class="panel-sub">Tik op een kaart om het extraatje aan of uit te zetten. Tik op ⓘ voor uitleg per team.</p>
         <div class="tiles" id="extraTiles">
           {{ tile('extra_dropboxes', 'img_extra_dropboxes', 'Lootboxen', 'fa-box-open', 'onchange="tog(\'dropboxOpts\',this)"') }}
@@ -513,12 +550,11 @@ details.more summary::-webkit-details-marker{display:none}
           </div>
           <div class="pts-note">Met een speelveld vallen de dropboxes binnen het veld. Zonder speelveld gelden de afstanden rond de spelers.</div>
         </div>
-      </div>
-    </div>
+      </div></details>
+      <details class="panel wz-setting" id="missionsPanel" data-feat="missions">
+        <summary><span class="panel-ic" style="--c:#a78bfa"><i class="fas fa-flag"></i></span><span class="setting-name">Opdrachten / missies</span><span class="wz-state" id="missionsState"></span></summary>
+        <div class="wz-setting-body">
 
-    <!-- ===================== 4. STIJL & SFEER ===================== -->
-    <div class="step" id="step5">
-      <div class="panel" id="missionsPanel" data-feat="missions">
         <div class="panel-h"><div class="panel-ic" style="--c:#a78bfa"><i class="fas fa-flag"></i></div><div class="panel-t">Missies voor runners {{ ibtn('Missies', 'Zodat runners niet de hele tijd op dezelfde plek blijven zitten: er verschijnt een missiepunt op de kaart. Een runner die er komt, kiest een makkelijke, middel of moeilijke missie (of Laat maar). Halen geeft bonuspunten: middel x2, moeilijk x3. Mislukken kost niets, behalve bij de Spion-missie: die geeft je de plek van een hunter, dus mislukken of stoppen kost daar punten. Daarna verschijnt het volgende missiepunt ergens anders.') }}</div></div>
         <p class="panel-sub">Bij een missiepunt kiest de runner zelf: makkelijk, middel of moeilijk. Of Laat maar.</p>
         <div class="pick small" style="min-height:140px;margin-bottom:12px;cursor:default;display:{{ 'flex' if img('img_style_missions') else 'none' }}" data-vx-art-panel="img_style_missions"><div class="bg" data-vx-picture="img_style_missions" {% if img('img_style_missions') %}style="background-image:url('{{ img('img_style_missions') }}')"{% endif %}></div></div>
@@ -536,9 +572,12 @@ details.more summary::-webkit-details-marker{display:none}
           </div>
           <div class="pts-note">De bonus wordt ook eerlijk vermenigvuldigd met de runner-punten van dit spel. Pas na de voorsprong verschijnt de eerste missie.</div>
         </div>
-      </div>
+      </div></details>
 
-      <div class="panel" id="zonePanel" data-feat="zone">
+      <details class="panel wz-setting" id="zonePanel" data-feat="zone">
+        <summary><span class="panel-ic" style="--c:#ef4444"><i class="fas fa-circle-dot"></i></span><span class="setting-name">Krimpende zone</span><span class="wz-state" id="zoneState"></span></summary>
+        <div class="wz-setting-body">
+
         <div class="panel-h"><div class="panel-ic" style="--c:#ef4444"><i class="fas fa-circle-dot"></i></div><div class="panel-t">Krimpende zone {{ ibtn('Krimpende zone', 'Net als bij Fortnite wordt het speelveld steeds kleiner. Iedereen krijgt vooraf een melding met een aftelling en het nieuwe centrum (ook op de kaart). Wie buiten de nieuwe zone staat loopt af. Dit werkt het mooist met een getekend speelveld; zonder speelveld maakt VenTrax een cirkel van 600 m rond de spelers.') }}</div></div>
         <p class="panel-sub">Het speelveld wordt tijdens het spel kleiner. Je kunt dit aan- en uitzetten.</p>
         <div class="pick small" style="min-height:140px;margin-bottom:12px;cursor:default;display:{{ 'flex' if img('img_style_zone') else 'none' }}" data-vx-art-panel="img_style_zone"><div class="bg" data-vx-picture="img_style_zone" {% if img('img_style_zone') %}style="background-image:url('{{ img('img_style_zone') }}')"{% endif %}></div></div>
@@ -558,11 +597,14 @@ details.more summary::-webkit-details-marker{display:none}
           <div class="pts-note" style="margin-bottom:8px">Elke keer wordt het veld een percentage <b>kleiner dan het vorige veld</b>. Het wordt nooit kleiner dan het <b>kleinste veld</b>, en in de <b>laatste 5 minuten</b> krimpt het niet meer. De melding met het nieuwe centrum komt <b>halverwege</b> elk interval, zodat je tijd hebt om erheen te lopen.</div>
           <div id="shrinkPlan" class="panel" style="margin:0;padding:12px 14px;font-size:13px;line-height:1.7"></div>
         </div>
-      </div>
+      </div></details>
 
 
 
-      <div class="panel">
+      <details class="panel wz-setting" id="classesPanel">
+        <summary><span class="panel-ic" style="--c:var(--warn)"><i class="fas fa-id-badge"></i></span><span class="setting-name">Classes &amp; powers</span><span class="wz-state" id="classesState"></span></summary>
+        <div class="wz-setting-body">
+
         <div class="panel-h"><div class="panel-ic" style="--c:var(--warn)"><i class="fas fa-id-badge"></i></div><div class="panel-t">Classes {{ ibtn('Classes', 'Als classes aan staan krijgt iedere speler willekeurig een rol met een speciale kracht en een cooldown, zoals Echo, Hack of een landmijn. Het gekozen thema bepaalt de sfeer van de namen.') }}</div></div>
         <p class="panel-sub">Elke speler krijgt een speciale kracht met een cooldown. Jij kiest welke classes er in het spel zitten.</p>
         <div class="set" style="border-top:none;padding-top:0">
@@ -585,7 +627,7 @@ details.more summary::-webkit-details-marker{display:none}
           <div class="fld"><label>Cooldown speciale kracht</label>
             <select name="class_cooldown_sec" class="form-control"><option value="120">2 min</option><option value="180" selected>3 min</option><option value="300">5 min</option><option value="600">10 min</option></select></div>
         </div>
-      </div>
+      </div></details>
     </div>
 
     <!-- ===================== 5. SAMENVATTING ===================== -->
@@ -610,7 +652,7 @@ function escHtml(v){
   return String(v ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 }
 
-const STEP_NAMES=['Basis','Spelstijl','Moeilijkheid','Instellingen',"Extra's & sfeer",'Samenvatting'];
+const STEP_NAMES=['Basis','Spelstijl','Moeilijkheid','Spelregels','Spelonderdelen','Samenvatting'];
 function goStep(n){
   if(n<1||n>6) return;
   document.getElementById('step'+currentStep).classList.remove('active');
@@ -623,12 +665,14 @@ function goStep(n){
   document.getElementById('btnNext').style.display=n<6?'':'none';
   document.getElementById('createBtn').style.display=n===6?'':'none';
   if(n===6) buildSummary();
-  if(n===4) setTimeout(initPlayfieldMap, 80);
+  if(n===4||n===5)refreshFeatureStates();
+  if(n===4) setTimeout(()=>{initPlayfieldMap();refreshFeatureStates();},80);
   window.scrollTo({top:0,behavior:'smooth'});
 }
 function classesOk(){
   if(!document.getElementById('classesEnabled')?.checked) return true;
   if(clsCount()) return true;
+  document.getElementById('classesPanel').open=true;
   showToast('Kies per kant (Hunter en Runner) minimaal 1 class.','warn',5000);
   return false;
 }
@@ -845,13 +889,13 @@ function setNamedCheck(name, on){
   const el=document.querySelector(`[name=${name}]`);
   if(el) el.checked=!!on;
 }
-// What each style contains. The steps after it only show the questions that belong to the style.
+// What each style enables by default (all options stay available).
 const STYLE_INFO={
-  classic:{name:'Classic',loot:false,zone:false,missions:false,extras:[],text:'Jachtseizoen: alleen hunters tegen runners. Er komen geen lootboxen, krimpende zone, missies of extra\'s in het spel.'},
+  classic:{name:'Classic',loot:false,zone:false,missions:false,extras:[],text:'Jachtseizoen: alleen hunters tegen runners. Standaard zonder lootboxen, krimpende zone, missies of extra\'s.'},
   adventure:{name:'Adventure',loot:true,zone:false,missions:false,extras:['extra_echo'],text:'Met lootboxen en Echo. Je stelt het in bij “Lootboxen & extra\'s”.'},
   battlefield:{name:'Battlefield',loot:false,zone:true,missions:false,extras:['extra_landmine','extra_laser','extra_tripwire'],text:'Met krimpende zone en vallen (landmijn, laser, tripwire). De zone werkt het best met een getekend speelveld.'},
   stealth:{name:'Shadow Ops',loot:true,zone:true,missions:true,extras:['extra_tripwire','feat_hacker','feat_glitch','extra_echo','extra_shelter'],text:'Krimpende zone, missies voor runners, lootboxen en sluipextra\'s: tripwire, hacker, glitch, echo en schuilkelders.'},
-  custom:{name:'Custom',custom:true,loot:true,zone:true,missions:true,extras:[],text:'Je stelt alles zelf in: je ziet in de volgende stappen alle opties.'},
+  custom:{name:'Custom',custom:true,loot:true,zone:true,missions:true,extras:[],text:'Je stelt alle onderdelen zelf in.'},
   survival:{name:'Survival',loot:true,zone:true,missions:false,extras:['extra_landmine','extra_laser'],text:'Krimpende zone, lootboxen en vallen (landmijn, laser).'}
 };
 const ALL_EXTRAS=['extra_landmine','extra_laser','extra_tripwire','feat_hacker','feat_glitch','extra_echo','extra_shelter'];
@@ -877,24 +921,30 @@ function selectGameStyle(style, opts){
   }
   applyStyleVisibility();
 }
-// Show a panel when the style has that feature, "alles aanpassen" is on, or the option is switched on anyway.
+// A style is only a preset, not a restriction on which options are available.
+function refreshFeatureStates(){
+  const isOn=n=>!!document.querySelector('[name='+n+']')?.checked;
+  const state=(id,on,label)=>{const el=document.getElementById(id);if(el){el.textContent=label||(on?'Aan':'Uit');el.classList.toggle('enabled',on);}};
+  state('missionsState',isOn('missions'));
+  state('zoneState',isOn('shrinking_zone'));
+  state('classesState',isOn('classes_enabled'));
+  const count=['extra_dropboxes',...ALL_EXTRAS].filter(isOn).length;
+  state('extraState',count>0,count?count+' aan':'Uit');
+  const field=document.getElementById('playfieldJson');
+  let points=[];try{points=JSON.parse(field?.value||'{}').points||[]}catch(e){}
+  state('fieldState',points.length>=3,points.length>=3?'Getekend':'Instellen');
+}
 function applyStyleVisibility(){
   const st=STYLE_INFO[document.getElementById('gameStyleInput').value]||STYLE_INFO.classic;
-  const adv=!!st.custom;
-  const isOn=n=>!!document.querySelector('[name='+n+']')?.checked;
-  const vis={
-    extrasPanel: st.loot||st.extras.length>0||adv||['extra_dropboxes',...ALL_EXTRAS].some(isOn),
-    missionsPanel: st.missions||adv||isOn('missions'),
-    zonePanel: st.zone||adv||isOn('shrinking_zone')
-  };
-  Object.keys(vis).forEach(id=>{ const el=document.getElementById(id); if(el) el.style.display=vis[id]?'':'none'; });
-  // inside the extras: only lootboxes unless everything is unlocked (or a small extra is already on)
-  document.querySelectorAll('#extraTiles .tile').forEach(t=>{
-    const inp=t.querySelector('input'); const isLoot=inp.name==='extra_dropboxes';
-    t.style.display=((isLoot&&(st.loot||inp.checked))||st.extras.includes(inp.name)||adv||inp.checked)?'':'none';
-  });
-  const sum=document.getElementById('styleSummary'); if(sum) sum.innerHTML='<b>'+st.name+'</b>: '+st.text;
+  const sum=document.getElementById('styleSummary');if(sum)sum.innerHTML='<b>'+st.name+'</b>: '+st.text;
+  refreshFeatureStates();
 }
+document.getElementById('gf').addEventListener('change',refreshFeatureStates);
+document.getElementById('gf').addEventListener('invalid',e=>{
+  const field=e.target, step=field.closest('.step'), section=field.closest('details');
+  if(step&&step.id!=='step'+currentStep)goStep(Number(step.id.slice(4)));
+  if(section)section.open=true;
+},true);
 
 function checkCustom(selId, rowId){
   const sel=document.getElementById(selId);
@@ -1069,6 +1119,16 @@ function setPfMode(m){
   document.getElementById('pfOptLine').style.display=m==='line'?'':'none';
   drawPlayfield(false);
 }
+function showPlayfieldMap(){
+  initPlayfieldMap();
+  if(pfMap)setTimeout(()=>{
+    pfMap.invalidateSize();
+    if(pfPoints.length>=3&&!pfMap._vxFirstVisibleFit){
+      pfMap._vxFirstVisibleFit=true;
+      pfMap.fitBounds(L.latLngBounds(pfPoints.map(p=>[p.lat,p.lng])),{padding:[30,30],maxZoom:16});
+    }
+  },90);
+}
 function initPlayfieldMap(){
   if(typeof L === 'undefined') return;
   if(!pfMap){
@@ -1084,7 +1144,7 @@ function initPlayfieldMap(){
     } else if(SAVED_PLAYFIELD && SAVED_PLAYFIELD.points && !pfPoints.length && !pfAutoLoaded){
       pfAutoLoaded=true; loadPlayfieldData(SAVED_PLAYFIELD);
       document.getElementById('playfieldHelp').textContent='Je laatste speelveld is geladen. Tik op "Alles wissen" om opnieuw te beginnen.';
-    } else centerPlayfieldOnMe(false);
+    } else if(!pfPoints.length) centerPlayfieldOnMe(false);
   }
   setTimeout(()=>pfMap.invalidateSize(),60);
   drawPlayfield(false);
@@ -1224,7 +1284,10 @@ function loadByCode(){
   }).catch(()=>showToast('Laden mislukt','error'));
 }
 function drawPlayfield(saveProfile=true){
-  if(!pfMap) return;
+  if(!pfMap){
+    document.getElementById('playfieldJson').value=pfPoints.length>=3?JSON.stringify(pfPayload()):'';
+    refreshFeatureStates();return;
+  }
   pfMarkers.forEach(m=>pfMap.removeLayer(m)); pfMarkers=[];
   pfForbLayers.forEach(m=>pfMap.removeLayer(m)); pfForbLayers=[];
   if(pfLayer){pfMap.removeLayer(pfLayer);pfLayer=null;}
@@ -1282,6 +1345,7 @@ function drawPlayfield(saveProfile=true){
   if(typeof renderShrinkPlan==='function') renderShrinkPlan();
   const hidden=document.getElementById('playfieldJson');
   if(hidden) hidden.value=pfPoints.length>=3 ? JSON.stringify(pfPayload()) : '';
+  refreshFeatureStates();
   if(saveProfile && pfPoints.length>=3) saveProfilePlayfield();
 }
 // metres -> pixels at the current zoom, so a "12 m wide" line is drawn about 12 m wide

@@ -6553,7 +6553,7 @@ CHRISTMAS_NEUTRAL_KEYS = {key for key in SEASONAL_ART if key.startswith(('img_ro
 
 CHRISTMAS_PERSONAS = {
     'Kerstwachter':'kerstwachter','Sneeuwster':'sneeuwster','Winterwachter':'winterwachter',
-    'Pakjespiet':'pakjespiet','Kerstelf':'kerstelf','Rendier':'rendier',
+    'Cadeau-elf':'pakjespiet','Pakjespiet':'pakjespiet','Kerstelf':'kerstelf','Rendier':'rendier',
 }
 
 def site_image(key, theme_id=None, *, theme=None, settings=None):
@@ -8220,6 +8220,46 @@ def init_db():
                     if name and (not old or old in CHRISTMAS_LEGACY_ASSETS or old == f'vx-christmas-{CHRISTMAS_ART[key]}.webp'):
                         SiteSetting.set(scope, name)
             SiteSetting.set('migr_neutral_christmas_roles_2026','1')
+        if not SiteSetting.get('migr_kerst_sinterklaas_personas_2026'):
+            kerst = SoundTheme.query.filter_by(slug='kerst').first()
+            if kerst:
+                # The existing illustration is a Christmas elf, not a Sinterklaas Piet.
+                # Preserve the persona ID and any administrator-uploaded portrait.
+                old = ThemePersona.query.filter_by(theme_id=kerst.id, name='Pakjespiet').first()
+                if old:
+                    name = 'Cadeau-elf'
+                    taken = {p.name for p in ThemePersona.query.filter_by(theme_id=kerst.id)}
+                    i = 2
+                    while name in taken:
+                        name = f'Cadeau-elf {i}'
+                        i += 1
+                    old.name = name
+                    # Keep currently running/lobby games consistent, including generated aliases.
+                    for gp in GamePlayer.query.join(Game).filter(
+                            Game.status.in_(('lobby', 'active')),
+                            GamePlayer.codename.like('Pakjespiet%')).all():
+                        theme = get_game_sound_theme(gp.game)
+                        match = re.fullmatch(r'Pakjespiet(\d*)', gp.codename or '')
+                        if theme and theme.id == kerst.id and match:
+                            gp.codename = name + match.group(1)
+            sint = SoundTheme.query.filter_by(slug='sinterklaas').first()
+            if sint:
+                rows = [
+                    ('good', 'Pakjeswachter', 'Bewaakt de verdwenen pakjes.', 'hunter', 'fa-gift'),
+                    ('good', 'Stoombootkapitein', 'Houdt de Pakjesavond op koers.', 'hunter', 'fa-ship'),
+                    ('good', 'Maanwachter', 'Volgt de sporen in het maanlicht.', 'hunter', 'fa-moon'),
+                    ('bad', 'Pakjespiet', 'Verzamelt slim alle pakjes.', 'runner', 'fa-gift'),
+                    ('bad', 'Pepernotenpiet', 'Ontsnapt met een zak pepernoten.', 'runner', 'fa-cookie-bite'),
+                    ('bad', 'Schoorsteenpiet', 'Vindt creatieve routes door de wijk.', 'runner', 'fa-person-running'),
+                ]
+                order = (db.session.query(db.func.max(ThemePersona.sort_order)).filter_by(theme_id=sint.id).scalar() or 0) + 1
+                for kind, name, blurb, role, icon in rows:
+                    if not ThemePersona.query.filter_by(theme_id=sint.id, name=name).first():
+                        # Sinterklaas already has its own seasonal art and sound pack.
+                        db.session.add(ThemePersona(theme_id=sint.id, role=role, kind=kind, name=name, blurb=blurb,
+                            icon=icon, image=f'vx-season-sinterklaas-{role}.webp', sort_order=order))
+                        order += 1
+            SiteSetting.set('migr_kerst_sinterklaas_personas_2026', '1')
         # themes made before colours were per theme: give them a look (Halloween keeps its orange)
         for th in SoundTheme.query.all():
             base = HALLOWEEN_UI if th.skin == 'halloween' else {}
