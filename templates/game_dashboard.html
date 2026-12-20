@@ -61,17 +61,20 @@ body.vx-low-power #dangerPulse.on{animation:none!important;box-shadow:inset 0 0 
 /* life bar */
 #zoneBar.low{border-color:#fff;animation:barShake .5s infinite}
 @keyframes barShake{0%,100%{transform:translateX(0)}25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
-/* map markers */
+#muteBtn[data-sound-state="locked"]{position:relative}
+#muteBtn[data-sound-state="locked"]::after{content:'';position:absolute;right:3px;top:3px;width:7px;height:7px;border-radius:50%;background:#fbbf24}
+ /* map markers */
 .rm{position:relative;width:46px;height:56px;transform:translate(-50%,-92%)}
 .rm .rm-b{position:absolute;left:3px;top:0;width:40px;height:40px;border-radius:50%;border:3px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,.55);display:grid;place-items:center;color:#fff;font-size:18px;overflow:hidden;background-size:cover;background-position:center}
 .rm.hunter .rm-b{background:linear-gradient(145deg,#60a5fa,#1d4ed8)}
 .rm.runner .rm-b{background:linear-gradient(145deg,#34d399,#047857)}
 .rm.caught .rm-b{background:linear-gradient(145deg,#9ca3af,#4b5563)}
-.rm.sys .rm-b{background:none;border:none;box-shadow:none;border-radius:0;overflow:visible}
+.rm.sys .rm-b img{object-fit:cover;border-radius:50%}
+.rm.sighted .rm-b{border-color:#86efac;box-shadow:0 0 0 3px #14532d,0 0 13px #86efac}
+.rm.sighted .rm-t{background:#16a34a;border-color:#86efac}
 .rm .rm-b img{width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 3px 5px rgba(0,0,0,.6))}
 .rm .rm-t{position:absolute;left:14px;top:35px;width:18px;height:18px;transform:rotate(45deg);border-radius:3px;background:#fff;z-index:-1}
 .rm.hunter .rm-t{background:#1d4ed8;border:2px solid #fff}.rm.runner .rm-t{background:#047857;border:2px solid #fff}
-.rm.sys .rm-t{display:none}
 .rm .rm-l{position:absolute;top:57px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:10px;font-weight:700;color:#fff;text-shadow:0 0 4px #000;background:rgba(0,0,0,.6);padding:1px 5px;border-radius:5px}
 .radar{position:absolute;left:3px;top:0;width:40px;height:40px;border-radius:50%;border:2px solid currentColor;opacity:0;animation:radarPing 2.6s ease-out infinite;pointer-events:none}
 .radar.r2{animation-delay:1.3s}
@@ -325,8 +328,6 @@ path.zone-cloud{}
 #missionBar .mb-track{height:8px;background:rgba(255,255,255,.18);border-radius:99px;overflow:hidden;margin-top:7px}
 #missionBar .mb-fill{height:100%;width:0;background:linear-gradient(90deg,#a78bfa,#34d399);transition:width .4s}
 .mission-pin{width:34px;height:34px;border-radius:50%;background:#7c3aed;border:2px solid #fff;display:grid;place-items:center;color:#fff;font-size:15px;box-shadow:0 0 16px #7c3aedaa;animation:pulse 1.8s infinite}
-#soundHint{position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:420;background:rgba(0,0,0,.78);color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:8px 16px;font-size:12px;font-weight:600;display:none;white-space:nowrap;cursor:pointer;backdrop-filter:blur(8px)}
-#soundHint.show{display:block;animation:fadeUp .3s ease}
 html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:0;z-index:340;pointer-events:none;box-shadow:inset 0 0 120px 30px rgba(0,0,0,.55)}
 
 /* Map UI: reserve screen space for the actual game, not settings labels. */
@@ -378,7 +379,7 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
     <span class="role-pill {{ me.role }}">
       <i class="fas {{ 'fa-crosshairs' if me.role=='hunter' else 'fa-person-running' }}"></i> {{ me.codename or me.user.username }}
     </span>
-    <button id="muteBtn" class="t-pill" style="cursor:pointer;margin-left:auto" onclick="VXSound.setMuted(!VXSound.isMuted())" title="Geluid aan/uit"><i class="fas fa-volume-high"></i></button>
+    <button id="muteBtn" class="t-pill" style="cursor:pointer;margin-left:auto" onclick="tapSoundButton(this)" title="Geluid aan/uit" aria-label="Geluid aan/uit"><i class="fas fa-volume-high"></i></button>
     <div class="t-timers" style="margin-left:0">
       <div class="t-pill" style="color:var(--text2)"><i class="fas fa-stopwatch"></i><span id="tv-el">00:00</span></div>
       <div class="t-pill" id="tp-left" style="color:{{ 'var(--hunter)' if me.role=='hunter' else 'var(--runner)' }}"><i class="fas fa-flag-checkered"></i><span id="tv-left">--:--</span></div>
@@ -446,7 +447,6 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
     {% if me.role == 'hunter' %}
     <button class="mab" id="btnCatch" onclick="catchAction()" title="Vangen"><i class="fas fa-circle-notch" id="catchIcon"></i><span class="mab-label" id="catchLabel" style="display:none"></span></button>
     {% endif %}
-    <div id="soundHint" onclick="VXSound.unlock()"><i class="fas fa-volume-high"></i> Tik ergens om het geluid aan te zetten</div>
 
     <!-- Notification popup -->
     <div id="notifPop"><div class="notif-box" id="notifTxt"></div></div>
@@ -788,7 +788,7 @@ const SOUND_THEME = {{ sound_theme|tojson }};
 const GAME_STATUS = '{{ game.status }}';
 const ZONE_ENABLED={{ shrinking_zone|default(false)|tojson }};
 // Theme is embedded in the page (no extra request, works with a bad connection).
-VXSound.init({theme: SOUND_THEME});
+VXSound.init({theme: SOUND_THEME, compactHint:true});
 let sawHeadstart = !{{ 'true' if game.is_headstart_over else 'false' }}, goPlayed = false, wasOutside = false, introHandled = false;
 function playGoOnce() { if (goPlayed || !sawHeadstart) return; goPlayed = true; VXSound.play('go'); }
 // The intro music started when the lobby countdown began (5s before the game clock), so a page that
@@ -1401,14 +1401,14 @@ function confettiBurst(parent) {
 function closeLootReveal() { clearTimeout(lootTimer); const el = document.getElementById('lootReveal'); if (el) el.classList.remove('show'); }
 
 // ---- Role markers: a pin with the role icon (or your own transparent icon from Admin > Afbeeldingen) ----
-function mkRoleIcon(role, label, pulse, personaImg) {
+function mkRoleIcon(role, label, pulse, personaImg, sighted=false) {
   const own = GAME_ICONS['marker_' + role];
   const faIcon = role === 'hunter' ? 'fa-crosshairs' : role === 'runner' ? 'fa-person-running' : 'fa-skull';
   const inner = personaImg ? '' : (own ? `<img src="${own}" alt="">` : `<i class="fas ${faIcon}"></i>`);
   const style = personaImg ? `style="background-image:url('${personaImg}')"` : '';
   const hot = pulse && role === 'runner' && window.__hunterNear ? ' hot' : '';
   return L.divIcon({className: '', iconSize: [0, 0], iconAnchor: [0, 0],
-    html: `<div class="rm ${role}${own && !personaImg ? ' sys' : ''}">${pulse ? `<i class="radar${hot}"></i><i class="radar r2${hot}"></i>` : ''}<div class="rm-b" ${style}>${inner}</div><i class="rm-t"></i>${label ? `<div class="rm-l">${label}</div>` : ''}</div>`});
+    html: `<div class="rm ${role}${own && !personaImg ? ' sys' : ''}${sighted ? ' sighted' : ''}">${pulse ? `<i class="radar${hot}"></i><i class="radar r2${hot}"></i>` : ''}<div class="rm-b" ${style}>${inner}</div><i class="rm-t"></i>${label ? `<div class="rm-l">${label}</div>` : ''}</div>`});
 }
 function mkIcon(col, label, pulse, img) {
   const sz = img ? 34 : 22, h = sz / 2;
@@ -2035,17 +2035,33 @@ function locationAge(record){
   const sec=Math.max(0,Math.floor((Date.now()-t)/1000));
   return sec<60 ? sec+' s geleden' : Math.floor(sec/60)+' min geleden';
 }
+function liveBotSighting(p){
+  const sight=p?.bot_sighting;
+  if(!sight||!headstartOver||p.is_caught||p.is_paused||p.is_offline)return null;
+  const age=Date.now()-parseServerTime(sight.observed_at);
+  return Number.isFinite(age)&&age<=12000 ? sight : null;
+}
+function runnerLocationText(p){
+  if(!p)return 'Locatie onbekend';
+  if(p.is_caught)return 'Gepakt';
+  const sight=liveBotSighting(p);
+  if(sight)return 'In zicht · '+Math.round(sight.distance)+' m';
+  if(p.is_bot&&!p.gps&&!p.is_offline&&!p.is_paused)return 'Wacht op loopkaart'+(p.last_visible?' · ping '+locationAge(p.last_visible):'');
+  if(p.last_visible)return (p.location_live&&!p.is_offline&&!p.is_paused&&p.gps_age!=null&&p.gps_age<=25?'Live: ':'Laatste ping: ')+locationAge(p.last_visible);
+  return 'Nog geen vrijgegeven locatie';
+}
 function updateMarkers(players) {
   if(!map || MY_ROLE!=='hunter')return;
   const visibleRunners=[], keep=new Set(), keepDecoy=new Set();
   for(const p of players||[]){
-    if(p.role!=='runner'||p.id===MY_ID||p.is_caught||!headstartOver||(mapTargetId!==null&&p.id!==mapTargetId))continue;
-    const record=p.last_visible || (Number.isFinite(p.lat)&&Number.isFinite(p.lon)?{lat:p.lat,lon:p.lon,observed_at:p.location_observed_at,alt:p.alt}:null);
+    const sight=liveBotSighting(p);
+    if(p.role!=='runner'||p.id===MY_ID||p.is_caught||!headstartOver||(!sight&&mapTargetId!==null&&p.id!==mapTargetId))continue;
+    const record=sight || p.last_visible || (Number.isFinite(p.lat)&&Number.isFinite(p.lon)?{lat:p.lat,lon:p.lon,observed_at:p.location_observed_at,alt:p.alt}:null);
     if(!record||!Number.isFinite(record.lat)||!Number.isFinite(record.lon))continue;
-    const stale=p.is_offline||p.is_paused||!p.location_live||p.gps_age>30;
+    const stale=!sight&&(p.is_offline||p.is_paused||!p.location_live||p.gps_age==null||p.gps_age>30);
     runnerStore[p.id]=p;
     const markerName=''; // Names and observation age are available in the runner list and action sheet.
-    const icon=mkRoleIcon('runner',markerName,false,p.persona&&p.persona.image);
+    const icon=mkRoleIcon('runner',markerName,false,p.persona&&p.persona.image,!!sight);
     if(!runnerMarkers[p.id]){
       runnerMarkers[p.id]=L.marker([record.lat,record.lon],{icon,opacity:stale ? .72 : 1})
         .addTo(map).on('click',()=>{if(runnerMarkers[p.id]?._vxOverlap>1)toggleRunnerPanel(true);else openActionModal(p.id);});
@@ -2076,7 +2092,7 @@ function refreshRunnerOverlap(){
     const group=groups.find(g=>point.distanceTo(g.point)<30);
     if(group){group.markers.push(marker);el.style.visibility='hidden';}
     else groups.push({point,markers:[marker]});
-    const p=runnerStore[id];el.setAttribute('aria-label',(p?.codename||'Runner')+' · '+(p?.last_visible?locationAge(p.last_visible):'locatie'));
+    const p=runnerStore[id];el.setAttribute('aria-label',(p?.codename||'Runner')+' · '+runnerLocationText(p));
   }
   for(const g of groups){
     if(g.markers.length<2)continue;
@@ -2159,7 +2175,7 @@ function buildRunnerPanel(players) {
         ${r.tracked_left > 0 ? `<span style="color:#fca5a5"><i class="fas fa-crosshairs"></i> Tracker live ${r.tracked_left}s</span><br>` : ''}
         ${r.location_delayed ? '<span style="color:#5eead4"><i class="fas fa-house-chimney"></i> Locatie komt later</span><br>' : ''}
         <span style="color:var(--warn)">${fmtPts(r.points||0)}pt</span>
-        ${r.last_visible ? `<br>Locatie: ${locationAge(r.last_visible)}` : '<br>Nog geen vrijgegeven locatie'}
+        ${!r.is_caught?`<br><span${liveBotSighting(r)?' style="color:#86efac;font-weight:700"':''}>${escHtml(runnerLocationText(r))}</span>`:''}
       </div>
     </button>`;
   }).join('');
@@ -2173,7 +2189,7 @@ function openActionModal(r) {
   actionRunnerId   = r.id;
   actionRunnerName = r.codename || r.username;
   document.getElementById('am-name').textContent = actionRunnerName;
-  document.getElementById('am-sub').textContent = (r.real_revealed ? 'Echte naam: '+r.username : 'Echte naam onbekend')+' · '+(r.last_visible?'Locatie: '+locationAge(r.last_visible):'Nog geen vrijgegeven locatie');
+  document.getElementById('am-sub').textContent = (r.real_revealed ? 'Echte naam: '+r.username : 'Echte naam onbekend')+' · '+runnerLocationText(r);
   document.getElementById('am-target').style.display = r.is_caught ? 'none' : '';
   const catchBtn = document.getElementById('am-catch');
   if (r.is_caught) {
@@ -2888,17 +2904,24 @@ function playSuccess() { VXSound.play('lootbox_open', {cooldown: 500}); }
 function playWarning() { VXSound.play('speed_warning', {cooldown: 20000}); }
 function playBadge()   { VXSound.play('badge'); }
 
-// Mute button + "tap for sound" hint (browsers need one tap before any sound can play)
+// A small indicator on the existing sound button replaces both full-width hints.
 function syncMuteIcon() {
-  const b = document.getElementById('muteBtn'); if (b) b.innerHTML = '<i class="fas fa-volume-' + (VXSound.isMuted() ? 'xmark' : 'high') + '"></i>';
+  const b=document.getElementById('muteBtn');if(!b)return;
+  const muted=VXSound.isMuted(), locked=!muted&&!VXSound.isUnlocked();
+  const state=muted?'muted':locked?'locked':'on';
+  if(b.dataset.soundState===state)return;
+  b.dataset.soundState=state;
+  b.innerHTML='<i class="fas fa-volume-'+(muted?'xmark':'high')+'"></i>';
+  const label=locked?'Tik om geluid te activeren':muted?'Geluid inschakelen':'Geluid uitschakelen';
+  b.title=label;b.setAttribute('aria-label',label);
 }
-document.addEventListener('vx:mute', syncMuteIcon); syncMuteIcon();
-(function soundHint() {
-  const hint = document.getElementById('soundHint');
-  if (!hint || VXSound.isMuted()) return;
-  setTimeout(() => { if (!VXSound.isUnlocked()) hint.classList.add('show'); }, 1500);
-  const iv = setInterval(() => { if (VXSound.isUnlocked()) { hint.classList.remove('show'); clearInterval(iv); } }, 400);
-})();
+function tapSoundButton(b){
+  if(b.dataset.soundState==='locked')VXSound.unlock();
+  else VXSound.setMuted(!VXSound.isMuted());
+  syncMuteIcon();
+}
+document.addEventListener('vx:mute',syncMuteIcon);
+syncMuteIcon();setInterval(syncMuteIcon,500);
 
 // Speed warning
 let lastSpeedWarn = 0;
@@ -3407,7 +3430,19 @@ if (MY_CLASS && GAME_STATUS === 'active') {
 }
 initMap();
 loadFeed();
-setInterval(pollState, 10000);
+// Faster state refresh only when virtual runners are in play. A stale live sighting
+// becomes a normal delayed ping even when a network response is missed.
+let botPollCounter=0;
+setInterval(()=>{
+  if(endScreenShown||outShown)return;
+  const hasRunnerBots=MY_ROLE==='hunter'&&headstartOver&&lastStatePlayers.some(p=>p.is_bot&&p.role==='runner'&&!p.is_caught);
+  if(hasRunnerBots){
+    let expired=false;
+    for(const p of lastStatePlayers)if(p.bot_sighting&&!liveBotSighting(p)){delete p.bot_sighting;expired=true;}
+    if(expired){updateMarkers(lastStatePlayers);buildRunnerPanel(lastStatePlayers);}
+  }
+  if(++botPollCounter%4===0||(hasRunnerBots&&document.visibilityState==='visible'))pollState();
+},2500);
 pollState();
 </script>
 {% endblock %}

@@ -4,7 +4,7 @@
  * - Caches theme sounds + static assets so game sounds also play on a bad connection.
  * Pages and API calls are never cached: the game always talks to the live server.
  */
-const VERSION = 'vx-gps-autostart-v13';
+const VERSION = 'vx-gps-sight-v14';
 const ASSETS = VERSION + '-assets';
 const SOUNDS = VERSION + '-sounds';
 
@@ -56,7 +56,7 @@ self.addEventListener('push',e=>{
   if(!d||!/^[_A-Z0-9-]{4,16}$/.test(d.code||''))return;
   e.waitUntil(self.registration.showNotification('VenTrax GPS',{
     body:String(d.body||'Open VenTrax om het spel te controleren.').slice(0,200),
-    icon:'/static/img/icon-192.png',tag:'vx-'+d.code+'-'+String(d.tag||'zone'),
+    icon:'/static/img/logo_round.png',tag:'vx-'+d.code+'-'+String(d.tag||'zone'),
     data:{url:'/game/'+d.code},renotify:true,vibrate:[400,150,400]
   }));
 });

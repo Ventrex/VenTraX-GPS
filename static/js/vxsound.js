@@ -14,7 +14,7 @@
   var ctx = null, master = null;
   var theme = null, buffers = {}, playing = {}, lastPlayed = {};
   var themeEpoch=0, initEpoch=0, eventEpoch={};
-  var unlocked = false, pending = [];
+  var unlocked = false, pending = [], compactHint = false;
   var muted = false, ambientMuted=false, testHook = null;
   try { muted = localStorage.getItem('vx_muted') === '1'; ambientMuted=localStorage.getItem('vx_ambient_muted')==='1'; } catch (e) {}
 
@@ -48,7 +48,7 @@
       flush();
       if (musicWanted) startMusicNow();
     };
-    if (c.state === 'suspended') c.resume().then(go, go); else go();
+    if (c.state !== 'running') c.resume().then(function(){ if(c.state==='running')go(); }, function(){}); else go();
   }
   var unlockEvents = ['touchstart', 'touchend', 'pointerdown', 'click', 'keydown'];
   function removeUnlockListeners() { unlockEvents.forEach(function (e) { document.removeEventListener(e, unlock, true); }); }
@@ -66,7 +66,7 @@
   // A new page starts "locked" again (browser rule). Tell the player once, instead of staying silent.
   var hintEl = null;
   function showTapHint() {
-    if (hintEl || !document.body || muted) return;
+    if (compactHint || hintEl || !document.body || muted) return;
     hintEl = document.createElement('div');
     hintEl.setAttribute('role', 'button');
     hintEl.textContent = '\uD83D\uDD0A Tik op het scherm voor geluid en trillen';
@@ -425,6 +425,7 @@
 
   function init(opts) {
     opts = opts || {};
+    compactHint=!!opts.compactHint;if(compactHint)hideTapHint();
     var requestId=++initEpoch;
     var url = opts.theme ? null : (opts.code ? '/api/sound_theme/' + encodeURIComponent(opts.code) : '/api/sound_theme');
     var done = function (t) {
@@ -448,7 +449,7 @@
     init: init, play: play, stop: stop, stopAll: stopAll, isPlaying: isPlaying, has: has,
     nearby: nearby, startMusic: startMusic, stopMusic: stopMusic, startAmbient: startAmbient, stopAmbient: stopAmbient,
     setAmbientMuted:setAmbientMuted,isAmbientMuted:function(){return ambientMuted;},
-    setMuted: setMuted, isMuted: function () { return muted; }, isUnlocked: function () { return unlocked; },
+    setMuted: setMuted, isMuted: function () { return muted; }, isUnlocked: function () { return unlocked && (!ctx || ctx.state==='running'); },
     unlock: unlock, theme: function () { return theme; }, __test_hook: function (fn) { testHook = fn; },
     skin: function () { return (theme && theme.skin) || 'classic'; }
   };

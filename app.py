@@ -2205,6 +2205,30 @@ def player_max_lives(player):
 def lives_remaining(player):
     return 0 if player.is_caught else (player.lives_left if player.lives_left is not None else player_max_lives(player))
 
+# Virtual runners must be visible nearby, just as a physical runner would be.
+# This is a distance-based approximation, not line-of-sight through buildings.
+BOT_SIGHT_RADIUS_M = 75
+
+def nearby_bot_sighting(game, observer, runner, paused=False):
+    """Viewer-private live position, never a shared hunter snapshot."""
+    if (game.status != 'active' or game.is_finished or not game.is_headstart_over
+            or observer.role != 'hunter' or observer.is_caught or observer.is_paused
+            or paused or runner.role != 'runner' or not runner.user.is_bot
+            or runner.is_caught or runner.is_offline or runner.is_paused):
+        return None
+    age, bot_age = gps_age(observer), gps_age(runner)
+    if (not observer.gps_enabled or not runner.gps_enabled
+            or age is None or age > 25 or bot_age is None or bot_age > 12):
+        return None
+    coords = (observer.last_lat, observer.last_lon, runner.last_lat, runner.last_lon)
+    if any(v is None or not math.isfinite(v) for v in coords):
+        return None
+    distance = haversine(*coords)
+    if distance > BOT_SIGHT_RADIUS_M:
+        return None
+    return {'lat': runner.last_lat, 'lon': runner.last_lon,
+            'observed_at': utc_iso(runner.last_gps_at), 'distance': round(distance)}
+
 def gps_age(player):
     if not player.last_gps_at:
         return None
@@ -4732,6 +4756,11 @@ def api_state(code):
                 released[key] = record
             if key in released and not p.is_caught:
                 pd['last_visible'] = released[key]
+            # Do NOT put this private sighting in 'lat' or the shared last_visible.
+            # Seeing a bot in person must not reveal it to all other hunters.
+            sight = nearby_bot_sighting(game, me, p, pause_active)
+            if sight:
+                pd['bot_sighting'] = sight
         players.append(pd)
     if me.role == 'hunter' and released != previous_released:
         SiteSetting.set(visible_key, json.dumps(released))
@@ -7167,8 +7196,8 @@ def web_manifest():
         'display': 'standalone', 'orientation': 'portrait',
         'background_color': theme_ui(get_default_sound_theme())['bg_color'], 'theme_color': theme_ui(get_default_sound_theme())['bg_color'],
         'icons': [
-            {'src': '/static/img/icon-192.png', 'sizes': '192x192', 'type': 'image/png', 'purpose': 'any maskable'},
-            {'src': '/static/img/icon-512.png', 'sizes': '512x512', 'type': 'image/png', 'purpose': 'any maskable'},
+            {'src': '/static/img/logo_round.png', 'sizes': '640x640', 'type': 'image/png', 'purpose': 'any'},
+            {'src': '/static/img/icon-512.png', 'sizes': '512x512', 'type': 'image/png', 'purpose': 'maskable'},
         ],
     })
     resp.mimetype = 'application/manifest+json'
