@@ -27,6 +27,10 @@
         <div><strong style="color:var(--text)">Uploader:</strong> {{ p.author.username }}{% if p.author.email %} · {{ p.author.email }}{% endif %}</div>
         <div><strong style="color:var(--text)">Spel:</strong> {{ p.game.name if p.game else 'Onbekend' }}</div>
         <div><strong style="color:var(--text)">Datum:</strong> {{ p.created_at.strftime('%d-%m-%Y %H:%M') }}</div>
+        {% if p.mission_id and photo_mission_by_id.get(p.mission_id) %}
+        <div style="margin-top:8px;color:var(--text);font-weight:700"><i class="fas fa-camera"></i> {{ photo_mission_by_id[p.mission_id].desc }}</div>
+        <div>{{ photo_mission_by_id[p.mission_id].pts }} basispunten{% if p.points_awarded %} · {{ '%.2f'|format(p.points_awarded) }} toegekend{% endif %}</div>
+        {% endif %}
         {% if p.caption %}<div style="margin-top:8px">{{ p.caption }}</div>{% endif %}
       </div>
       <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
@@ -42,7 +46,7 @@
 <script>
 function moderatePhoto(id, approved){
   fetch('/post/'+id+'/approve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({approved})})
-    .then(r=>r.json()).then(d=>{if(d.success){showToast(approved?'Goedgekeurd':'Afgewezen','success');const el=document.getElementById('photo-'+id);if(el)el.remove();}});
+    .then(r=>r.json()).then(d=>{if(d.success){showToast(approved?'Goedgekeurd':'Afgewezen','success');const el=document.getElementById('photo-'+id);if(el)el.remove();}else showToast(d.error||'Beoordelen mislukt','error');});
 }
 function deletePhoto(id){
   if(!confirm('Foto verwijderen?')) return;

@@ -141,10 +141,10 @@
       <div style="width:58px;height:58px;border-radius:50%;display:grid;place-items:center;margin:0 auto 14px;background:rgba(59,130,246,.14);color:var(--hunter);font-size:26px"><i class="fas fa-camera"></i></div>
       <h2 style="font-family:var(--hfont);font-size:22px;font-weight:800;margin-bottom:8px">Camera toestaan</h2>
       <p style="color:var(--text2);font-size:14px;line-height:1.5;margin-bottom:16px">
-        {% if game.feat_photo_missions %}In dit spel zijn foto-opdrachten. Sta de camera nu toe, dan hoef je dat tijdens het spel niet meer te doen.{% else %}Voor de foto-feed in het spel. Je kunt dit ook overslaan.{% endif %}
+        {% if game.feat_photo_missions %}In dit spel zijn foto-opdrachten. Je kunt de camera nu toestaan of later zelf een foto maken of uploaden.{% else %}Voor de foto-feed in het spel. Je kunt dit ook overslaan.{% endif %}
       </p>
       <button id="camGateBtn" class="btn btn-primary btn-lg btn-full" onclick="requestCamera()"><i class="fas fa-camera"></i> Camera toestaan</button>
-      {% if not game.feat_photo_missions %}<button class="btn btn-ghost btn-full" style="margin-top:8px" onclick="camGateClose(true)">Nu niet</button>{% endif %}
+      <button class="btn btn-ghost btn-full" style="margin-top:8px" onclick="camGateClose(true)">Nu niet</button>
     </div>
   </div>
 
@@ -202,7 +202,7 @@
 
         <div style="border-top:1px solid var(--border);padding-top:14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
           <div>
-            <div style="font-weight:600;font-size:15px"><span id="camIcon">{{ 'AAN' if me.camera_enabled else 'UIT' }}</span> Camera <span id="camReqTxt" style="font-size:11px;color:var(--text2);font-weight:400">{{ '(verplicht voor foto opdrachten)' if game.feat_photo_missions else '(optioneel)' }}</span></div>
+            <div style="font-weight:600;font-size:15px"><span id="camIcon">{{ 'AAN' if me.camera_enabled else 'UIT' }}</span> Camera <span id="camReqTxt" style="font-size:11px;color:var(--text2);font-weight:400">{{ '(handig voor foto-opdrachten)' if game.feat_photo_missions else '(optioneel)' }}</span></div>
             <div style="font-size:12px;color:var(--text2);margin-top:3px" id="camTxt">{{ 'Toegang verleend' if me.camera_enabled else 'Voor foto feed' }}</div>
           </div>
           <button id="btnCam" class="btn btn-ghost btn-sm" onclick="requestCamera()" {% if me.camera_enabled %}style="display:none"{% endif %}><i class="fas fa-camera"></i> Toestaan</button>
@@ -694,7 +694,7 @@ async function requestCamera(silent) {
       body: JSON.stringify({gps: myGps, camera: true})
     });
     if (!silent) showToast('Camera toegang verleend!', 'success');
-  } catch { camGateClose(true); showToast('Camera geweigerd - foto feed niet beschikbaar', 'warn'); }
+  } catch { camGateClose(true); showToast('Camera niet toegestaan. Je kunt nog wel een foto uploaden.', 'warn'); }
 }
 
 // â”€â”€ Role switch â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

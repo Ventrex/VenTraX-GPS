@@ -11,6 +11,7 @@ from flask import (Flask, render_template, request, redirect, url_for,
                    flash, jsonify, send_from_directory, send_file, session)
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import text as sql_text
+from sqlalchemy.exc import IntegrityError
 from flask_login import (LoginManager, UserMixin, login_user, logout_user,
                          login_required, current_user)
 from flask_mail import Mail, Message
@@ -1168,6 +1169,7 @@ def purge_game_state(game_id):
     """Per-game settings (zone state, life bars, missions ...) are stored under the game id. SQLite hands out the
     id of a deleted game again, so a new game must never inherit what an old game left behind."""
     SiteSetting.query.filter(SiteSetting.key.in_(game_state_keys(game_id))).delete(synchronize_session=False)
+    SiteSetting.query.filter(SiteSetting.key.like(f'photo_award:{game_id}:%')).delete(synchronize_session=False)
 
 def get_game_pause_state(game):
     try:
@@ -2803,6 +2805,7 @@ def game_to_template(game):
         'max_pause_sec': game.max_pause_sec,
         'team_mode': game.team_mode,
         'points_multiplier': game.points_multiplier,
+        'feat_photo_missions': game.feat_photo_missions,
         'extras': extras,
         'playfield': pf,
     }
@@ -3135,6 +3138,11 @@ def serialize_post(p, uid):
         'can_edit':   p.user_id == uid or current_user.is_admin,
         'approved': p.approved,
         'points': p.points_awarded,
+        'mission_id': p.mission_id,
+        'mission_desc': (PHOTO_MISSION_BY_ID.get(p.mission_id) or {}).get('desc'),
+        'own': p.user_id == uid,
+        'can_approve': bool(p.mission_id and p.image_filename and p.approved is None and
+                            (current_user.is_admin or (p.game and p.game.creator_id == uid))),
     }
 
 DIFFICULTY_PRESETS = {
@@ -3200,6 +3208,89 @@ PHOTO_MISSIONS = [
     {'id':14, 'role': 'both',    'desc': 'Foto van een brievenbus',       'pts': 4},
     {'id':15, 'role': 'both',    'desc': 'Foto bij water (sloot/vijver)',  'pts': 6},
 ]
+
+# Stable, disjoint IDs: old photo posts keep their original meaning.
+# The tasks can be completed using decorations, drawings and public objects;
+# nobody needs to enter private property or photograph an unknown person.
+PHOTO_THEME_TASKS = {
+    'kerst': (100, [
+        ('Maak een foto van een kerstboom', 5), ('Zoek een versierde kerstster', 4),
+        ('Maak een foto van een rendier (versiering of afbeelding)', 7),
+        ('Zoek een sneeuwpop (echt of als versiering)', 7),
+        ('Vind kerstlichtjes', 4), ('Zoek een ingepakt kerstcadeau', 5)]),
+    'sinterklaas': (200, [
+        ('Zoek een Piet als versiering, figuurtje of afbeelding', 7),
+        ('Maak een foto van een mijter (of afbeelding)', 6),
+        ('Vind pepernoten of kruidnoten', 4), ('Zoek een ingepakt pakje', 5),
+        ('Vind een afbeelding van de stoomboot', 7), ('Zoek een schoen met een wortel', 6)]),
+    'koningsdag': (300, [
+        ('Maak een foto van een Nederlandse vlag', 5), ('Vind iets oranje', 4),
+        ('Zoek een kroon (versiering of afbeelding)', 6), ('Vind rood-wit-blauwe versiering', 5),
+        ('Zoek oranje slingers', 5), ('Vind een feestelijk lintje', 4)]),
+    'pasen': (400, [
+        ('Zoek een paashaas als versiering', 6), ('Vind een gekleurd paasei', 5),
+        ('Zoek een gele bloem', 4), ('Maak een foto van een kuiken als afbeelding', 6),
+        ('Vind een paasmandje', 6), ('Zoek een lentebloesem', 4)]),
+    'halloween': (500, [
+        ('Zoek een versierde pompoen', 5), ('Vind een spookversiering', 6),
+        ('Zoek een nep-spinnenweb', 5), ('Vind een vleermuis als afbeelding', 7),
+        ('Zoek een griezelige lantaarn', 6), ('Vind iets paars en oranje bij elkaar', 4)]),
+    'oudennieuw': (600, [
+        ('Vind een feestelijke klok of klokversiering', 5),
+        ('Zoek een gouden ster', 4), ('Vind glinsterende slingers', 4),
+        ('Maak een foto van een papieren feesthoed', 6), ('Zoek een afbeelding van vuurwerk', 6),
+        ('Vind een nieuwjaarswens op een kaart', 6)]),
+    'zomer': (700, [
+        ('Vind een zonnebril', 4), ('Zoek een parasol', 5), ('Maak een foto van een bloem', 4),
+        ('Zoek een afbeelding van een ijsje', 5), ('Vind iets met een strandpatroon', 6),
+        ('Zoek een zomerse ansichtkaart', 6)]),
+    'neon': (800, [
+        ('Zoek een felgekleurde lichtreclame', 5), ('Vind iets neonroze', 4),
+        ('Zoek een bliksemsymbool', 6), ('Vind een futuristisch patroon', 6),
+        ('Zoek iets dat groen oplicht', 6), ('Vind een stervorm', 4)]),
+    'gaming': (900, [
+        ('Zoek een gamesymbool of controller als afbeelding', 6),
+        ('Vind een ster of power-up als vorm', 5), ('Zoek een pixelachtig patroon', 5),
+        ('Vind een munt of munt-afbeelding', 4), ('Zoek een dobbelsteen', 4),
+        ('Vind iets met een racevlagpatroon', 7)]),
+    'film': (1000, [
+        ('Zoek een filmposter of afbeelding', 5), ('Vind een stervorm', 4),
+        ('Zoek een afbeelding van een camera', 5), ('Vind een filmklapper als afbeelding', 7),
+        ('Zoek een popcornverpakking of afbeelding', 6), ('Vind iets met rood tapijt als afbeelding', 6)]),
+}
+PHOTO_THEME_MISSIONS = {
+    slug: [{'id': base+i, 'role': 'both', 'desc': desc, 'pts': pts}
+           for i, (desc, pts) in enumerate(tasks)]
+    for slug, (base, tasks) in PHOTO_THEME_TASKS.items()
+}
+PHOTO_MISSION_BY_ID = {m['id']: m for m in PHOTO_MISSIONS}
+for _tasks in PHOTO_THEME_MISSIONS.values():
+    PHOTO_MISSION_BY_ID.update({m['id']: m for m in _tasks})
+
+
+def photo_missions_for_game(game, role=None):
+    if not game.feat_photo_missions:
+        return []
+    theme = get_game_sound_theme(game)
+    slug = 'kerst' if theme_skin(theme) == 'christmas' else (theme.slug if theme else 'klassiek')
+    tasks = PHOTO_THEME_MISSIONS.get(slug, PHOTO_MISSIONS)
+    return [m for m in tasks if role is None or m['role'] in ('both', role)]
+
+
+def _photo_award_key(game_id, user_id, mission_id):
+    return f'photo_award:{game_id}:{user_id}:{mission_id}'
+
+
+def photo_task_status(game, user_id, mission_id):
+    if SiteSetting.get(_photo_award_key(game.id, user_id, mission_id)) is not None:
+        return 'done'
+    posts = Post.query.filter_by(game_id=game.id, user_id=user_id, mission_id=mission_id)
+    if posts.filter(Post.approved.is_(True)).first():
+        return 'done'
+    if posts.filter(Post.approved.is_(None)).first():
+        return 'pending'
+    return 'open'
+
 
 # â”€â”€ Mail helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 # -- Registration abuse protection --------------------------------------------
@@ -3915,6 +4006,7 @@ def new_game():
                            'font_url': font_url, 'font_faces': font_faces, 'font_head': head, 'font_body': body,
                            'logo': ui['logo'], 'radius': ui['radius'],
                            'card': site_image(f'img_soundtheme_{th.id}', th.id, theme=th, settings=image_settings),
+                           'photo_tasks': PHOTO_THEME_MISSIONS.get('kerst' if theme_skin(th)=='christmas' else th.slug, PHOTO_MISSIONS),
                            'sound': sound_theme_payload(th),
                            'accent': ui['accent'], 'bg_color': ui['bg_color'],
                            'bg_image': ui['bg_image'], 'bg_overlay': ui['bg_overlay'],
@@ -4306,7 +4398,7 @@ def game_dashboard(code):
     if not me: return redirect(url_for('join'))
     if game.status == 'lobby':
         return redirect(url_for('lobby', code=code))
-    missions = PHOTO_MISSIONS if game.feat_photo_missions else []
+    missions = photo_missions_for_game(game, me.role)
     sound_ctx=game_sound_ctx(game)
     return render_template('game_dashboard.html', game=game, me=me, missions=missions, game_icons=game_icons(),
                            playfield=get_playfield(game),
@@ -5304,6 +5396,13 @@ def create_post(code):
     lon          = request.form.get('lon')
     share_loc    = request.form.get('share_location') == '1'
     mission_id   = request.form.get('mission_id', type=int)
+    if mission_id is not None:
+        if game.status != 'active' or me.is_caught or not any(m['id'] == mission_id for m in photo_missions_for_game(game, me.role)):
+            return jsonify(error='Deze foto-opdracht is niet beschikbaar.'), 400
+        if not request.files.get('image') or not request.files['image'].filename:
+            return jsonify(error='Voeg een foto toe voor de opdracht.'), 400
+        if photo_task_status(game, current_user.id, mission_id) != 'open':
+            return jsonify(error='Deze opdracht is al ingestuurd of voltooid.'), 409
     filename = None
     if 'image' in request.files:
         f2 = request.files['image']
@@ -5346,15 +5445,30 @@ def create_post(code):
 @login_required
 def api_posts(code):
     game  = Game.query.filter_by(code=code).first_or_404()
+    if not current_user.is_admin and not GamePlayer.query.filter_by(game_id=game.id, user_id=current_user.id).first():
+        return jsonify(error='Niet in spel'), 403
     posts = (Post.query.filter_by(game_id=game.id)
              .order_by(Post.created_at.desc())
              .all())
     return jsonify([serialize_post(p, current_user.id) for p in posts])
 
+@app.route('/api/game/<code>/photo_missions')
+@login_required
+def api_photo_missions(code):
+    game = Game.query.filter_by(code=code).first_or_404()
+    me = GamePlayer.query.filter_by(game_id=game.id, user_id=current_user.id).first()
+    if not me:
+        return jsonify(error='Niet in spel'), 403
+    return jsonify([dict(m, status=photo_task_status(game, me.user_id, m['id']))
+                    for m in photo_missions_for_game(game, me.role)])
+
+
 @app.route('/post/<int:pid>/like',   methods=['POST'])
 @login_required
 def like_post(pid):
     post = Post.query.get_or_404(pid)
+    if not current_user.is_admin and not GamePlayer.query.filter_by(game_id=post.game_id, user_id=current_user.id).first():
+        return jsonify(error='Niet in spel'), 403
     ex   = PostLike.query.filter_by(post_id=pid, user_id=current_user.id).first()
     if ex:
         db.session.delete(ex); post.likes = max(0, post.likes - 1); liked = False
@@ -5369,6 +5483,10 @@ def delete_post(pid):
     post = Post.query.get_or_404(pid)
     if post.user_id != current_user.id and not current_user.is_admin:
         return jsonify(error='Geen rechten'), 403
+    if post.mission_id and (post.points_awarded or 0) > 0:
+        key = _photo_award_key(post.game_id, post.user_id, post.mission_id)
+        if SiteSetting.get(key) is None:
+            db.session.add(SiteSetting(key=key, value=str(post.points_awarded)))
     if post.image_filename:
         try: os.remove(os.path.join(app.config['UPLOAD_FOLDER'], post.image_filename))
         except: pass
@@ -5376,21 +5494,43 @@ def delete_post(pid):
 
 @app.route('/post/<int:pid>/approve', methods=['POST'])
 @login_required
-@admin_required
 def approve_post(pid):
     post = Post.query.get_or_404(pid)
-    d    = request.get_json()
-    post.approved = d.get('approved', True)
-    if post.approved and post.mission_id:
-        m = next((x for x in PHOTO_MISSIONS if x['id'] == post.mission_id), None)
-        if m:
-            gp = GamePlayer.query.filter_by(game_id=post.game_id,
-                                             user_id=post.user_id).first()
-            if gp:
-                pts = m['pts'] * (post.game.multiplier_for(gp.role) if post.game else 1)
-                gp.points += pts; post.points_awarded = pts
-                post.author.total_points += pts
-    db.session.commit(); return jsonify(success=True)
+    if not current_user.is_admin and not (post.mission_id and post.game and post.game.creator_id == current_user.id):
+        return jsonify(error='Geen rechten'), 403
+    d = request.get_json(silent=True) or {}
+    approved = d.get('approved', True)
+    if not isinstance(approved, bool):
+        return jsonify(error='Ongeldige beoordeling'), 400
+    if post.mission_id and (post.points_awarded or 0) > 0:
+        if not approved:
+            return jsonify(error='De punten voor deze opdracht zijn al toegekend.'), 409
+        return jsonify(success=True, points=post.points_awarded)
+    if approved and post.mission_id:
+        m = PHOTO_MISSION_BY_ID.get(post.mission_id)
+        gp = GamePlayer.query.filter_by(game_id=post.game_id, user_id=post.user_id).first()
+        if not m or not gp or not post.image_filename or not post.game or m['role'] not in ('both', gp.role):
+            return jsonify(error='Geen geldige foto-opdracht.'), 400
+        key = _photo_award_key(post.game_id, post.user_id, post.mission_id)
+        if SiteSetting.get(key) is not None or Post.query.filter(
+                Post.game_id == post.game_id, Post.user_id == post.user_id,
+                Post.mission_id == post.mission_id, Post.id != post.id, Post.points_awarded > 0).first():
+            return jsonify(error='Deze opdracht heeft al punten opgeleverd.'), 409
+        pts = m['pts'] * post.game.multiplier_for(gp.role)
+        db.session.add(SiteSetting(key=key, value=str(pts)))
+        gp.points += pts
+        post.points_awarded = pts
+        post.author.total_points += pts
+    post.approved = approved
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify(error='Deze opdracht is al beoordeeld.'), 409
+    if post.mission_id and post.game:
+        hub.broadcast(post.game.code, 'photo_review', {'id': post.id})
+    return jsonify(success=True, points=post.points_awarded or 0)
+
 
 # â”€â”€ QR code â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 @app.route('/qr/<code>.png')
@@ -5613,7 +5753,7 @@ def admin_photos():
     elif status == 'rejected':
         q = q.filter(Post.approved.is_(False))
     photos = q.limit(300).all()
-    return render_template('admin_photos.html', photos=photos, status=status)
+    return render_template('admin_photos.html', photos=photos, status=status, photo_mission_by_id=PHOTO_MISSION_BY_ID)
 
 @app.route('/admin/reports/<int:rid>/update', methods=['POST'])
 @login_required

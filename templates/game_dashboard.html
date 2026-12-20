@@ -610,6 +610,18 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
   <button onclick="closePanel('feedPanel','bb-feed')" style="position:absolute;top:10px;right:12px;background:none;border:none;color:var(--text2);cursor:pointer;font-size:20px;z-index:1"><i class="fas fa-xmark"></i></button>
   <div class="panel-head"><i class="fas fa-images" style="color:var(--accent)"></i> Foto Feed</div>
   <div class="panel-body">
+    {% if missions %}
+    <details id="photoTasks" style="border:1px solid var(--border);border-radius:12px;margin:12px 14px 0;padding:12px;background:var(--bg3)">
+      <summary style="cursor:pointer;font-weight:700"><i class="fas fa-camera" style="color:var(--accent)"></i> Foto-opdrachten <span id="photoTaskCount" style="float:right;color:var(--text2);font-size:12px"></span></summary>
+      <label for="photoMissionSelect" style="display:block;margin:10px 0 5px;font-size:13px">Kies een opdracht</label>
+      <select id="photoMissionSelect" class="form-control" onchange="updatePhotoMissionChoice()">
+        <option value="">Gewone foto (geen opdracht)</option>
+        {% for task in missions %}<option value="{{ task.id }}">{{ task.desc }} · {{ task.pts }} basispts</option>{% endfor %}
+      </select>
+      <p id="photoMissionHint" style="font-size:12px;color:var(--text2);margin-top:8px">Kies iets uit het thema, maak een foto en verstuur die. De spelleider controleert de opdracht.</p>
+      <p style="font-size:12px;color:var(--text2);margin-top:6px">Blijf op veilige openbare plekken; fotografeer geen herkenbare mensen zonder toestemming.</p>
+    </details>
+    {% endif %}
     <div style="display:flex;gap:10px;padding:14px 14px 0">
       <button class="btn btn-primary" style="flex:1" onclick="openGrantedCamera()">
         <i class="fas fa-camera"></i> Foto Maken
@@ -686,6 +698,9 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
   <div class="panel-body" style="padding:14px;display:flex;flex-direction:column;gap:10px">
     {% if my_class %}
     <button class="btn btn-ghost btn-full" onclick="togglePanel('infoPanel','bb-info')"><i class="fas fa-bolt"></i> Mijn class &amp; power</button>
+    {% endif %}
+    {% if missions %}
+    <button class="btn btn-ghost btn-full" onclick="openPhotoTasks()"><i class="fas fa-camera"></i> Foto-opdrachten</button>
     {% endif %}
     <details class="menu-group" id="menuDisplay">
       <summary><i class="fas fa-sliders"></i> Beeld &amp; geluid</summary>
@@ -945,7 +960,7 @@ function updateLives(left,max){
 }
 function updateAmbientButton(){
   const b=document.getElementById('ambientBtn');if(!b)return;
-  b.innerHTML='<i class="fas fa-music"></i> Achtergrondgeluid: '+(VXSound.isAmbientMuted()?'uit':'aan');
+  b.innerHTML='<i class="fas fa-music"></i> Achtergrondgeluid: '+(VXSound.isAmbientMuted()?'uit':batteryMode?'gepauzeerd':'aan');
   b.setAttribute('aria-pressed',String(!VXSound.isAmbientMuted()));
 }
 function toggleAmbient(){
@@ -959,7 +974,7 @@ function toggleBatteryMode(){
   if(batteryMode)VXSound.stopAmbient();else if(GAME_STATUS==='active'&&!endScreenShown&&!outShown)VXSound.startAmbient();
   const btn=document.getElementById('batteryModeBtn');
   btn.innerHTML='<i class="fas fa-moon"></i> Minder animaties: '+(batteryMode?'aan':'uit');
-  btn.setAttribute('aria-pressed',String(batteryMode));
+  btn.setAttribute('aria-pressed',String(batteryMode));updateAmbientButton();
 }
 let gpsKind='searching', gpsAccuracy=null;
 function gpsStatus(kind,detail){
@@ -2659,8 +2674,9 @@ function clearPhoto() {
 }
 
 // â”€â”€ Audio recording â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-async function openGrantedCamera(){
-  if(await VXTracking.permission('camera')!=='granted'){showToast('Camera niet vooraf toegestaan. Gebruik Uploaden voor een bestaande foto.','info');return;}
+function openGrantedCamera(){
+  // Native file capture is directly user-initiated. Safari does not have to
+  // report a persistent getUserMedia permission to open a camera/file chooser.
   document.getElementById('photoCamIn').click();
 }
 async function toggleAudioRecording() {
@@ -2707,13 +2723,46 @@ function clearAudio() {
   document.getElementById('audioPreviewPlayer').src = '';
 }
 
+function openPhotoTasks(){
+  openPanel('feedPanel');document.getElementById('bb-feed').classList.add('active-btn');
+  const tasks=document.getElementById('photoTasks');if(tasks){tasks.open=true;tasks.scrollIntoView({block:'nearest'});}
+}
+function updatePhotoMissionChoice(){
+  const sel=document.getElementById('photoMissionSelect'),hint=document.getElementById('photoMissionHint');
+  if(!sel||!hint)return;
+  hint.textContent=sel.value?'Maak een passende foto en tik op Versturen. Bonuspunten volgen na goedkeuring.':'Kies een opdracht of verstuur een gewone foto.';
+}
+function refreshPhotoMissions(){
+  const sel=document.getElementById('photoMissionSelect');if(!sel)return;
+  fetch('/api/game/'+CODE+'/photo_missions').then(r=>r.json()).then(tasks=>{
+    if(!Array.isArray(tasks))return;
+    const previous=sel.value;
+    sel.replaceChildren(new Option('Gewone foto (geen opdracht)',''));
+    for(const task of tasks){
+      const suffix=task.status==='done'?' · Voltooid':task.status==='pending'?' · Ingestuurd':' · '+task.pts+' basispts';
+      const opt=new Option(task.desc+suffix,String(task.id));opt.disabled=task.status!=='open';sel.add(opt);
+    }
+    const option=Array.from(sel.options).find(o=>o.value===previous&&!o.disabled);
+    if(option)sel.value=previous;
+    document.getElementById('photoTaskCount').textContent=tasks.filter(t=>t.status==='done').length+'/'+tasks.length;
+    updatePhotoMissionChoice();
+  }).catch(()=>{});
+}
+function moderateMissionPhoto(id,approved){
+  fetch('/post/'+id+'/approve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({approved})})
+    .then(r=>r.json()).then(d=>{if(d.success){showToast(approved?'Opdracht goedgekeurd!':'Opdracht afgewezen','success');loadFeed();pollState();}else showToast(d.error||'Beoordelen mislukt','error');})
+    .catch(()=>showToast('Beoordelen mislukt','error'));
+}
 function submitPost() {
   const cap = (document.getElementById('captionIn').value||'').trim();
+  const mission=document.getElementById('photoMissionSelect')?.value;
+  if(mission&&!photoFile){showToast('Maak of upload eerst een foto voor deze opdracht','warn');return;}
   if (!photoFile && !audioFile && !cap) { showToast('Voeg foto, geluid of tekst toe','error'); return; }
   const btn = document.getElementById('postBtn');
   btn.disabled=true; btn.innerHTML='<span class="spinner"></span>';
   const fd=new FormData();
   if(photoFile) fd.append('image',photoFile);
+  if(mission) fd.append('mission_id',mission);
   if(audioFile) fd.append('audio',audioFile,'voice.webm');
   if(cap)       fd.append('caption',cap);
   if(lastLat)   {fd.append('lat',lastLat);fd.append('lon',lastLon);}
@@ -2721,14 +2770,16 @@ function submitPost() {
   fetch('/game/'+CODE+'/post',{method:'POST',body:fd})
     .then(r=>r.json()).then(d=>{
       btn.disabled=false; btn.innerHTML='<i class="fas fa-paper-plane"></i> Posten';
-      if(d.success){clearPhoto();clearAudio();document.getElementById('captionIn').value='';loadFeed();showToast('Gepost!','success');}
+      if(d.success){clearPhoto();clearAudio();document.getElementById('captionIn').value='';if(document.getElementById('photoMissionSelect'))document.getElementById('photoMissionSelect').value='';loadFeed();showToast(mission?'Opdracht ingestuurd!':'Gepost!','success');}
       else showToast(d.error||'Fout bij posten','error');
     }).catch(()=>{btn.disabled=false;btn.innerHTML='<i class="fas fa-paper-plane"></i> Posten';showToast('Fout bij uploaden','error');});
 }
 
 function loadFeed() {
+  refreshPhotoMissions();
   fetch('/api/game/'+CODE+'/posts').then(r=>r.json()).then(posts=>{
     const el=document.getElementById('feedItems');
+    if(!Array.isArray(posts))return;
     if(!posts.length){el.innerHTML='<div style="text-align:center;color:var(--text2);padding:28px;font-size:13px"><i class="fas fa-camera" style="display:block;font-size:24px;opacity:.3;margin-bottom:8px"></i>Nog geen foto\'s</div>';return;}
     el.innerHTML=posts.map(p=>`
       <div style="border-top:1px solid var(--border);padding:11px 14px">
@@ -2740,9 +2791,12 @@ function loadFeed() {
         </div>
         ${p.image?`<img src="/uploads/${p.image}" style="width:100%;border-radius:8px;max-height:200px;object-fit:cover;margin-bottom:7px;cursor:pointer" onclick="openLB('/uploads/${p.image}')">`: ''}
         ${p.audio?`<audio controls src="/audio/${p.audio}" style="width:100%;height:32px;margin-bottom:7px"></audio>`: ''}
-        ${p.caption?`<div style="font-size:13px;margin-bottom:7px">${p.caption}</div>`:''}
-        ${p.approved===null?`<div style="font-size:11px;color:var(--warn);margin-bottom:7px"><i class="fas fa-hourglass-half"></i> Wacht op goedkeuring</div>`:''}
-        ${p.approved===false?`<div style="font-size:11px;color:var(--danger);margin-bottom:7px"><i class="fas fa-xmark"></i> Afgewezen</div>`:''}
+        ${p.caption?`<div style="font-size:13px;margin-bottom:7px">${escHtml(p.caption)}</div>`:''}
+        ${p.mission_desc?`<div style="font-size:13px;font-weight:700;margin-bottom:5px"><i class="fas fa-camera"></i> ${escHtml(p.mission_desc)}</div>`:''}
+        ${p.mission_id&&p.approved===null?`<div style="font-size:11px;color:var(--warn);margin-bottom:7px"><i class="fas fa-hourglass-half"></i> Wacht op goedkeuring</div>`:''}
+        ${p.mission_id&&p.approved===false?`<div style="font-size:11px;color:var(--danger);margin-bottom:7px"><i class="fas fa-xmark"></i> Afgewezen</div>`:''}
+        ${p.mission_id&&p.approved===true?`<div style="font-size:12px;color:var(--runner);margin-bottom:7px"><i class="fas fa-check"></i> Voltooid · +${fmtPts(p.points||0)} pt</div>`:''}
+        ${p.can_approve?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0"><button class="btn btn-ghost btn-sm" onclick="moderateMissionPhoto(${p.id},true)"><i class="fas fa-check"></i> Goedkeuren</button><button class="btn btn-ghost btn-sm" onclick="moderateMissionPhoto(${p.id},false)"><i class="fas fa-xmark"></i> Afwijzen</button></div>`:''}
         <button onclick="toggleLike(${p.id},this)" style="background:none;border:none;color:${p.liked?'var(--danger)':'var(--text2)'};cursor:pointer;font-size:13px;display:flex;align-items:center;gap:5px;padding:0">
           <i class="fas fa-heart"></i><span id="lc-${p.id}">${p.likes}</span>
         </button>
@@ -2998,6 +3052,9 @@ function connectWS() {
         if (activePanel !== 'feedPanel') {
           showNotif('<i class="fas fa-image"></i> Nieuwe foto geplaatst! Tik om te bekijken.', 6000, () => togglePanel('feedPanel', 'bb-feed'));
         }
+        break;
+      case 'photo_review':
+        if(activePanel==='feedPanel')loadFeed();
         break;
       case 'chat':
         if (d.user_id === MY_ID) break;

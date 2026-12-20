@@ -156,7 +156,8 @@ details.more summary::-webkit-details-marker{display:none}
 .wz-setting-body .panel-h{margin-top:0}
 .wz-question{font-size:18px;font-weight:800;margin:0 0 12px}
 .wz-question-sub{font-size:13px;color:var(--text2);margin:-4px 0 14px;line-height:1.45}
-@media(max-width:440px){.wz-setting>summary{padding:10px 12px;gap:9px;font-size:15px}.wz-setting-body{padding:13px}.wz-state{font-size:11px}}
+@media(max-width:600px){.wz{padding-top:18px}.wz-sub{display:none}.wz-prog{margin-top:16px}.wz-step{margin-bottom:15px}}
+@media(max-width:440px){.wz-setting.panel{margin-bottom:8px}.wz-setting>summary{min-height:54px;padding:8px 12px;gap:9px;font-size:15px}.wz-setting>summary .panel-ic{width:34px;height:34px}.wz-setting-body{padding:13px}.wz-state{font-size:11px}}
 </style>
 {% endblock %}
 
@@ -551,6 +552,20 @@ details.more summary::-webkit-details-marker{display:none}
           <div class="pts-note">Met een speelveld vallen de dropboxes binnen het veld. Zonder speelveld gelden de afstanden rond de spelers.</div>
         </div>
       </div></details>
+      <details class="panel wz-setting" id="photoMissionsPanel">
+        <summary><span class="panel-ic" style="--c:var(--runner)"><i class="fas fa-camera"></i></span><span class="setting-name">Foto-opdrachten</span><span class="wz-state" id="photoMissionState">Uit</span></summary>
+        <div class="wz-setting-body">
+          <div class="set" style="border-top:none;padding-top:0">
+            <div class="set-tx"><div class="set-t">Foto-opdrachten aan</div><div class="set-s">Hunters en runners zoeken voorwerpen uit het gekozen thema. De spelleider keurt de foto's goed voor bonuspunten.</div></div>
+            <label class="switch"><input type="checkbox" name="feat_photo_missions" id="photoMissionsOn" onchange="tog('photoMissionOpts',this)" aria-label="Foto-opdrachten aan"><span class="slider"></span></label>
+          </div>
+          <div id="photoMissionOpts" style="display:none">
+            <div class="grp-h">Voorbeelden voor jouw thema</div>
+            <ul id="photoMissionExamples" style="font-size:14px;line-height:1.55;padding-left:22px;margin-top:8px"></ul>
+            <p class="pts-note">Fotografeer voorwerpen vanaf openbare, veilige plekken. Geen herkenbare mensen zonder toestemming. Elke opdracht levert maximaal één keer punten op.</p>
+          </div>
+        </div>
+      </details>
       <details class="panel wz-setting" id="missionsPanel" data-feat="missions">
         <summary><span class="panel-ic" style="--c:#a78bfa"><i class="fas fa-flag"></i></span><span class="setting-name">Opdrachten / missies</span><span class="wz-state" id="missionsState"></span></summary>
         <div class="wz-setting-body">
@@ -720,6 +735,8 @@ function previewSelectedTheme(){
   const selected=document.getElementById('soundThemeSelect')?.value;
   const preview=THEME_PREVIEWS[selected];
   if(!preview)return;
+  const list=document.getElementById('photoMissionExamples');
+  if(list){list.replaceChildren();(preview.photo_tasks||[]).slice(0,6).forEach(task=>{const li=document.createElement('li');li.textContent=task.desc;list.appendChild(li);});}
   const root=document.documentElement;
   root.dataset.skin=preview.skin;
   root.dataset.themeSlug=preview.slug;
@@ -926,6 +943,7 @@ function refreshFeatureStates(){
   const isOn=n=>!!document.querySelector('[name='+n+']')?.checked;
   const state=(id,on,label)=>{const el=document.getElementById(id);if(el){el.textContent=label||(on?'Aan':'Uit');el.classList.toggle('enabled',on);}};
   state('missionsState',isOn('missions'));
+  state('photoMissionState',isOn('feat_photo_missions'));
   state('zoneState',isOn('shrinking_zone'));
   state('classesState',isOn('classes_enabled'));
   const count=['extra_dropboxes',...ALL_EXTRAS].filter(isOn).length;
@@ -1053,6 +1071,7 @@ function applyGameTemplate(idx){
   setFormValue('offline_uses', t.offline_uses);
   setFormValue('max_offline', t.max_offline_sec);
   setFormValue('pause_allowed', t.pause_allowed);
+  setFormValue('feat_photo_missions', !!t.feat_photo_missions);tog('photoMissionOpts',document.getElementById('photoMissionsOn'));
   setFormValue('team_mode', t.team_mode ? 'on' : '');
   const e=t.extras||{};
   setFormValue('extra_dropboxes', e.dropboxes);
@@ -1398,7 +1417,7 @@ function buildSummary(){
       <div class="sum-sec">Extra's</div>
       <div class="chips">${extras.map(([n,l])=>chip(l,'',nm(n))).join('')}</div>
       <div class="sum-sec">Speelveld en sfeer</div>
-      <div class="chips" style="margin-bottom:10px">${chip('Krimpende zone','',nm('shrinking_zone'))}${chip('Missies','',nm('missions'))}</div>
+      <div class="chips" style="margin-bottom:10px">${chip('Krimpende zone','',nm('shrinking_zone'))}${chip('Missies','',nm('missions'))}${chip('Foto-opdrachten','',nm('feat_photo_missions'))}</div>
       <div class="sum-grid">
         ${box('Speelveld',pfPoints.length>=3?pfPoints.length+' punten'+(pfForb.length?' · '+pfForb.length+' verboden':''):'Niet ingesteld')}
         ${box('Geluid & sfeer',e(theme))}
