@@ -129,3 +129,16 @@ assert.match(status.textContent,/Klassiek/);
 """
     path=tmp_path/'preview-toggle.cjs';path.write_text(js+mock)
     subprocess.run(['node',str(path)],check=True,capture_output=True)
+
+
+def test_gps_and_class_help_are_in_flow(appmodule,client):
+    m=appmodule;gid,hid,rids=setup_game(m,{"classes_enabled":True})
+    with m.app.app_context():
+        game=m.db.session.get(m.Game,gid)
+        m.assign_game_classes(game)
+        m.db.session.commit()
+    login(client,hid)
+    html=client.get(f"/game/{CODE}").get_data(as_text=True)
+    assert html.index('id="classIntro"') < html.index('class="map-wrap"') < html.index('id="gpsStrip"') < html.index('class="bbar"')
+    assert "Mijn class &amp; power" in html and 'id="gpsRetry"' in html
+    assert "Locatie staat niet permanent op Toestaan" not in html

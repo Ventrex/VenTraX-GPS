@@ -217,3 +217,43 @@ def test_hunter_bot_reaches_a_standing_runner_within_tagging_range():
         if bots.haversine(hunter.lat, hunter.lon, *prey) <= 6:
             break
     assert bots.haversine(hunter.lat, hunter.lon, *prey) <= 6
+
+
+def test_difficulty_changes_route_not_just_speed():
+    t=terrain([])
+    start,goal=ll(150,30),ll(150,250)
+    direct=bots.route_latlon(t,start,goal,"hard")
+    easy=bots.route_latlon(t,start,goal,"easy",random.Random(1))
+    def distance(route):
+        return sum(bots.haversine(a[0],a[1],b[0],b[1]) for a,b in zip(route,route[1:]))
+    assert distance(easy)>distance(direct)*1.1
+    assert all(t.at(*t.to_xy(a,b)) for a,b,_ in easy)
+    assert bots.Bot(1,"runner",*start,"hard",pace="slow").speed < bots.Bot(2,"hunter",*start,"easy",pace="jog").speed
+
+def test_live_map_sticks_to_mapped_paths_and_explicit_bridge():
+    elements=[
+        way(rect(120,0,150,300),natural="water"),
+        way([ll(20,40),ll(20,270),ll(100,270)],highway="footway"),
+        way([ll(100,270),ll(170,270)],highway="footway",bridge="yes"),
+        way([ll(170,270),ll(280,270),ll(280,40)],highway="footway"),
+        # An inaccessible, straight road must not be used as a shortcut.
+        way([ll(20,40),ll(280,40)],highway="service",access="private"),
+    ]
+    t=bots.build_terrain(elements,BBOX,mapped_only=True)
+    assert cell(t,80,150)==BLOCKED  # unknown land is not magically walkable
+    assert cell(t,135,270)==NORMAL
+    assert cell(t,135,40)==BLOCKED
+    route=bots.route_latlon(t,ll(20,56),ll(280,56),"hard")
+    assert route and max(lon for _,lon,_ in route)>ll(0,250)[1]
+    assert all(t.at(*t.to_xy(a,b))!=BLOCKED for a,b,_ in route)
+
+def test_mapped_fence_and_private_area_are_not_walkable():
+    t=terrain([way([ll(20,100),ll(280,100)],barrier="fence"),
+               way(rect(100,160,200,220),landuse="grass",access="private")])
+    assert cell(t,150,100)==BLOCKED
+    assert cell(t,150,190)==BLOCKED
+
+
+def test_tag_cannot_cross_wall():
+    t=terrain([way([ll(0,150),ll(300,150)],barrier="wall")])
+    assert not bots.segment_clear(t,ll(150,144),ll(150,156))

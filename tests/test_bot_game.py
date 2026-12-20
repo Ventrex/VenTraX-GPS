@@ -79,7 +79,7 @@ def test_bots_cannot_log_in_and_stay_off_the_leaderboard(appmodule, client):
 def run_loop(appmodule, monkeypatch, seconds, difficulty="hard", runner_role="runner"):
     monkeypatch.setattr(appmodule, "BOT_TICK", 0.02)
     monkeypatch.setattr(appmodule, "BOT_TIME_SCALE", 100)          # 1 tick = 2 simulated seconds
-    monkeypatch.setattr(botlib, "load_terrain", lambda bbox, url, pf=None, cache=None, http_post=None, forbidden=None: botlib.open_terrain(bbox, pf, forbidden))
+    monkeypatch.setattr(botlib, "load_terrain", lambda bbox, url, pf=None, cache=None, http_post=None, forbidden=None: botlib.build_terrain([],bbox,pf,forbidden=forbidden))
     g = gevent.spawn(appmodule._bot_loop, "BOT123")
     gevent.sleep(seconds)
     return g
@@ -159,3 +159,35 @@ def test_lobby_shows_bots_panel_to_the_maker_only(appmodule, client):
     client.post("/api/game/BOT123/bots", json={"role": "hunter"})
     html = client.get("/lobby/BOT123").get_data(as_text=True)
     assert "addBots()" in html and "removeBot(" in html and "Bot Kees" in html and "fa-robot" in html
+
+
+def test_bot_level_and_pace_are_independent(appmodule,client):
+    setup_lobby(appmodule,client)
+    endpoint="/api/game/BOT123/bots"
+    assert client.post(endpoint,json={"role":"runner","difficulty":"easy","pace":"jog"}).get_json()["success"]
+    assert client.post(endpoint,json={"role":"hunter","difficulty":"hard","pace":"slow"}).get_json()["success"]
+    assert client.post(endpoint,json={"role":"hunter","difficulty":"impossible"}).status_code==400
+    assert client.post(endpoint,json={"role":"hunter","pace":"teleport"}).status_code==400
+    players=[p for p in client.get("/api/game/BOT123/lobby_state").get_json()["players"] if p["is_bot"]]
+    assert {(p["bot_difficulty"],p["bot_pace"]) for p in players}=={("easy","jog"),("hard","slow")}
+    html=client.get("/lobby/BOT123").get_data(as_text=True)
+    assert 'id="botDifficulty"' in html and 'id="botPace"' in html and "Makkelijk" in html
+
+
+def test_unavailable_map_does_not_move_bot(appmodule,client,monkeypatch):
+    setup_lobby(appmodule,client)
+    client.post("/api/game/BOT123/bots",json={"role":"runner"})
+    with appmodule.app.app_context():
+        game=appmodule.Game.query.filter_by(code="BOT123").first()
+        game.status="active";game.started_at=datetime.utcnow()-timedelta(minutes=10)
+        appmodule.db.session.commit()
+    monkeypatch.setattr(botlib,"load_terrain",lambda bbox,*args:botlib.open_terrain(bbox))
+    loop=gevent.spawn(appmodule._bot_loop,"BOT123")
+    try:
+        gevent.sleep(.3)
+        with appmodule.app.app_context():
+            game=appmodule.Game.query.filter_by(code="BOT123").first()
+            bot=appmodule.bot_players(game)[0]
+            assert bot.distance==0 and bot.last_lat is None and not bot.gps_enabled
+    finally:
+        loop.kill()

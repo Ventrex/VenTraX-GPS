@@ -497,6 +497,8 @@ class GamePlayer(db.Model):
     last_shot_at     = db.Column(db.DateTime, nullable=True)
     last_gps_at      = db.Column(db.DateTime, nullable=True)   # time of the last real location update
     joined_at        = db.Column(db.DateTime, default=datetime.utcnow)
+    bot_difficulty   = db.Column(db.String(8), nullable=True)
+    bot_pace         = db.Column(db.String(8), nullable=True)
     persona_id       = db.Column(db.Integer, nullable=True)     # chosen ThemePersona (looks only, no effect on play)
 
     # Offline system
@@ -4178,6 +4180,8 @@ def api_lobby_state(code):
             'is_ready':  p.is_ready,
             'is_creator': p.user_id == game.creator_id,
             'is_bot': bool(p.user.is_bot),
+            'bot_difficulty': (p.bot_difficulty or game.difficulty or 'medium') if p.user.is_bot else None,
+            'bot_pace': p.bot_pace if p.user.is_bot else None,
             'persona': persona_of(p),
         })
     return jsonify(
@@ -7671,6 +7675,14 @@ def api_add_bots(code):
     role = d.get('role')
     if role not in ('hunter', 'runner'):
         return jsonify(error='Kies Hunter of Runner'), 400
+    difficulty = d.get('difficulty') or game.difficulty or 'medium'
+    if difficulty == 'custom': difficulty='medium'
+    if difficulty not in ('easy','medium','hard'):
+        return jsonify(error='Kies een geldige bot-moeilijkheid'),400
+    pace = d.get('pace') or 'auto'
+    if pace not in ('auto','slow','walk','jog'):
+        return jsonify(error='Kies een geldig bot-tempo'),400
+    pace = botlib.DEFAULT_PACE[difficulty] if pace=='auto' else pace
     try:
         count = max(1, min(3, int(d.get('count', 1))))
     except (TypeError, ValueError):
@@ -7694,10 +7706,10 @@ def api_add_bots(code):
         gp = GamePlayer(game_id=game.id, user_id=u.id, role=role, codename=assign_codename(role, game.id),
                         is_ready=True, gps_enabled=True, camera_enabled=True, last_lat=me.last_lat,
                         last_lon=me.last_lon, last_accuracy=5.0, last_seen=datetime.utcnow(),
-                        offline_uses_left=game.offline_uses)
+                        offline_uses_left=game.offline_uses, bot_difficulty=difficulty, bot_pace=pace)
         db.session.add(gp); db.session.commit()
         added.append(gp)
-        hub.broadcast(code, 'player_joined', {'user_id': u.id, 'username': u.username, 'codename': gp.codename, 'role': role})
+        hub.broadcast(code, 'player_joined', {'user_id': u.id, 'username': u.username, 'codename': gp.codename, 'role': role, 'is_bot': True, 'bot_difficulty': difficulty, 'bot_pace': pace})
     log_activity('bots_added', f'{len(added)}x {role} in {code}', user_id=current_user.id, game_id=game.id)
     return jsonify(success=True, added=len(added))
 
@@ -7761,7 +7773,7 @@ def _bot_loop(code):
     try:
         with app.app_context():
             game = Game.query.filter_by(code=code).first()
-            if not game or not bot_players(game):
+            if not game or game.status!='active' or not bot_players(game):
                 return
             pf = get_playfield(game)
             pf_pts = [(p['lat'], p['lng']) for p in pf['points']] if pf else None
@@ -7773,9 +7785,30 @@ def _bot_loop(code):
                 return
             bbox = botlib.bbox_of(pts, margin_m=250 if pf_pts else 700)
             difficulty = game.difficulty or 'medium'
+            for gp in bot_players(game):
+                gp.gps_enabled=False;gp.last_lat=gp.last_lon=None
+            db.session.commit()
         terrain = pool.spawn(botlib.load_terrain, bbox, OVERPASS_URL, pf_pts, TERRAIN_CACHE_DIR, None, forbidden).get()
-        if terrain.degraded:
-            hub.broadcast(code, 'bot_notice', {'message': 'Kaartdata niet beschikbaar: de bots lopen zonder water- en bosregels.'})
+        while terrain.degraded:
+            hub.broadcast(code, 'bot_notice', {'message': 'Loopkaart tijdelijk niet beschikbaar. Bots wachten op kaartdata.'})
+            with app.app_context():
+                game=Game.query.filter_by(code=code).first()
+                if not game or game.status!='active': return
+                for gp in bot_players(game):
+                    gp.gps_enabled=False
+                    gp.last_lat=gp.last_lon=None
+                db.session.commit()
+            gevent.sleep(30)
+            with app.app_context():
+                game=Game.query.filter_by(code=code).first()
+                if not game or game.status!='active': return
+                pf=get_playfield(game)
+                pf_pts=[(p['lat'],p['lng']) for p in pf['points']] if pf else None
+                forbidden=(pf or {}).get('forbidden') or []
+                humans=[(p.last_lat,p.last_lon) for p in game.players.all() if not p.user.is_bot and p.last_lat is not None and p.last_lon is not None]
+                pts=(pf_pts or [])+humans
+                if pts: bbox=botlib.bbox_of(pts,margin_m=250 if pf_pts else 700)
+            terrain=pool.spawn(botlib.load_terrain,bbox,OVERPASS_URL,pf_pts,TERRAIN_CACHE_DIR,None,forbidden).get()
 
         states = {}
         field_sig = None
@@ -7787,12 +7820,18 @@ def _bot_loop(code):
             for gp in bot_players(game):
                 cell = terrain.random_walkable(rng, near=centre, min_m=120, max_m=400) if centre else None
                 cell = cell or terrain.random_walkable(rng)
+                if not cell: # sparse paths: choose any mapped cell without guessing open ground
+                    choices=[i for i,c in enumerate(terrain.cost) if c]
+                    if choices:
+                        i=rng.choice(choices);cell=(i%terrain.w,i//terrain.w)
                 if not cell:
+                    gp.gps_enabled=False;gp.last_lat=gp.last_lon=None
                     continue
                 lat, lon = terrain.to_latlon(*cell)
                 gp.last_lat, gp.last_lon, gp.last_seen = lat, lon, datetime.utcnow()
                 gp.last_gps_at = gp.last_seen
-                states[gp.user_id] = botlib.Bot(gp.user_id, gp.role, lat, lon, difficulty)
+                gp.gps_enabled=True
+                states[gp.user_id] = botlib.Bot(gp.user_id, gp.role, lat, lon, gp.bot_difficulty or difficulty, pace=gp.bot_pace)
             db.session.commit()
 
         while True:
@@ -7804,11 +7843,13 @@ def _bot_loop(code):
                 if get_game_pause_state(game).get('active'):
                     continue
                 pf_now = get_playfield(game)
-                sig = (len(pf_now['points']), pf_now['points'][0]['lat'], pf_now['points'][0]['lng']) if pf_now else None
+                sig = json.dumps(pf_now, sort_keys=True) if pf_now else None
                 if sig != field_sig:                                   # the zone shrank: bots must stay inside the new one
                     field_sig = sig
-                    if pf_now:
-                        botlib.apply_field(terrain, [(p['lat'], p['lng']) for p in pf_now['points']], pf_now.get('forbidden'))
+                    botlib.apply_field(terrain, [(p['lat'], p['lng']) for p in pf_now['points']] if pf_now else None, (pf_now or {}).get('forbidden'))
+                    for state in states.values():
+                        state.set_route([])
+                        state.replan_at=0
                 now = time.time() * BOT_TIME_SCALE
                 players = game.players.all()
                 hunters = [(p.last_lat, p.last_lon) for p in players
@@ -7822,20 +7863,30 @@ def _bot_loop(code):
                     if not bot or gp.is_caught:
                         continue
                     if gp.role == 'hunter' and not headstart_over:
-                        gp.last_seen = datetime.utcnow()          # hunters wait for the head start to end
+                        gp.last_seen = gp.last_gps_at = datetime.utcnow()          # hunters wait for the head start to end
                         continue
                     others = [ll for _, ll in prey] if gp.role == 'hunter' else [h for h in hunters if h != (bot.lat, bot.lon)]
-                    if now >= bot.replan_at or bot.arrived:
+                    if not terrain.at(*terrain.to_xy(bot.lat, bot.lon)):
+                        # A shrinking field can strand a bot. Snap only to mapped walkable ground,
+                        # never award distance or a catch for this corrective relocation.
+                        cell=terrain.nearest_walkable(*terrain.to_xy(bot.lat,bot.lon))
+                        if not cell: continue
+                        bot.lat,bot.lon=terrain.to_latlon(*cell)
+                        bot.set_route([]);bot.replan_at=0
+                        gp.last_lat,gp.last_lon=bot.lat,bot.lon
+                        gp.last_seen=gp.last_gps_at=datetime.utcnow()
+                        continue
+                    if now >= bot.replan_at:
                         pool.spawn(botlib.plan, terrain, bot, others, now).get()
                     moved = bot.walk(BOT_TICK * BOT_TIME_SCALE)
                     gp.last_lat, gp.last_lon = bot.lat, bot.lon
                     gp.last_accuracy, gp.last_speed_ms = 5.0, bot.last_speed
-                    gp.last_seen = datetime.utcnow()
+                    gp.last_seen = gp.last_gps_at = datetime.utcnow()
                     gp.gps_enabled = True
                     gp.distance = (gp.distance or 0) + moved
                     if gp.role == 'hunter' and game.progress_pct >= CATCH_MIN_PROGRESS_PCT:
                         for runner, ll in prey:
-                            if botlib.haversine(bot.lat, bot.lon, ll[0], ll[1]) <= max(CATCH_MAX_DISTANCE_M, BOT_CATCH_M) and not runner.is_caught:
+                            if botlib.haversine(bot.lat, bot.lon, ll[0], ll[1]) <= max(CATCH_MAX_DISTANCE_M, BOT_CATCH_M) and not runner.is_caught and botlib.segment_clear(terrain,(bot.lat,bot.lon),ll):
                                 db.session.commit()
                                 bot_catch(game, gp, runner)
                                 break
@@ -7917,6 +7968,8 @@ def init_db():
         ensure_column('game', 'runner_multiplier', 'FLOAT')
         ensure_column('game_player', 'persona_id', 'INTEGER')
         ensure_column('game_player', 'last_gps_at', 'DATETIME')
+        ensure_column('game_player', 'bot_difficulty', 'VARCHAR(8)')
+        ensure_column('game_player', 'bot_pace', 'VARCHAR(8)')
         ensure_column('theme_persona', 'kind', 'VARCHAR(8)')
         ensure_column('theme_persona', 'gender', 'VARCHAR(8)')
         for col, typ in (('accent', 'VARCHAR(9)'), ('bg_color', 'VARCHAR(9)'), ('font_head', 'VARCHAR(40)'),

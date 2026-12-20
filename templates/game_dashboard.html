@@ -562,6 +562,7 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
     <div class="info-stat"><span class="is-lbl">Pauze</span><strong id="ip-pause">{{ 'Actief' if game.pause_allowed else 'Uit' }}</strong></div>
     {% endif %}
     <div style="padding:12px 14px;font-weight:700;font-size:13px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid var(--border)">Spelers</div>
+    <div id="botNavStatus" role="status" style="display:none;padding:10px 14px;font-size:14px;color:var(--warn)"></div>
     <div id="ip-players"></div>
   </div>
 </div>
@@ -1845,6 +1846,10 @@ function pollState() {
     .then(r => r.json())
     .then(d => {
       if (!d || d.error) return;
+      const navStatus=document.getElementById('botNavStatus');
+      const waitingBots=(d.players||[]).filter(p=>p.is_bot&&!p.gps&&!p.is_caught).length;
+      navStatus.style.display=waitingBots?'block':'none';
+      navStatus.textContent=waitingBots?'Bots wachten op een begaanbare loopkaart ('+waitingBots+').':'';
       if(Number.isFinite(d.my_lives)&&d.my_lives<currentLives&&!outShown){VXSound.play('life_hit');showToast('Je hebt een leven verloren! '+d.my_lives+'/'+d.max_lives,'warn',7000);}
       updateLives(d.my_lives,d.max_lives);shotUntil=Math.max(shotUntil,Date.now()+(d.snowball_cooldown||0)*1000);updateSnowballBtn();
       if ((d.is_finished || d.status === 'finished') && d.status !== 'lobby') {

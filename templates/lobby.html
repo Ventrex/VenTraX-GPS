@@ -76,7 +76,7 @@
   <div style="flex:1;min-width:0">
     <div style="font-weight:600;font-size:14px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
       {{ p.user.username }}{% if p.codename %} <span style="font-size:11px;color:var(--text2);font-weight:500">· {{ p.codename }}</span>{% endif %}
-      {% if p.user.is_bot %}<span style="font-size:10px;background:rgba(124,58,237,.15);color:#a78bfa;padding:1px 7px;border-radius:10px;border:1px solid rgba(124,58,237,.3)"><i class="fas fa-robot"></i> Bot</span>{% if me.user_id == game.creator_id %}<button class="btn btn-ghost btn-xs" style="margin-left:auto" title="Bot verwijderen" onclick="removeBot({{ p.user_id }})"><i class="fas fa-xmark"></i></button>{% endif %}{% endif %}
+      {% if p.user.is_bot %}<span style="font-size:10px;background:rgba(124,58,237,.15);color:#a78bfa;padding:1px 7px;border-radius:10px;border:1px solid rgba(124,58,237,.3)"><i class="fas fa-robot"></i> Bot · {{ {'easy':'Makkelijk','medium':'Normaal','hard':'Moeilijk'}.get(p.bot_difficulty or game.difficulty, 'Normaal') }}{% if p.bot_pace %} · {{ {'slow':'Rustig','walk':'Wandelen','jog':'Joggen'}.get(p.bot_pace, '') }}{% endif %}</span>{% if me.user_id == game.creator_id %}<button class="btn btn-ghost btn-xs" style="margin-left:auto" title="Bot verwijderen" onclick="removeBot({{ p.user_id }})"><i class="fas fa-xmark"></i></button>{% endif %}{% endif %}
       {% if p.user_id == game.creator_id %}<span style="font-size:10px;background:rgba(245,158,11,.15);color:var(--warn);padding:1px 7px;border-radius:10px;border:1px solid rgba(245,158,11,.3)"><i class="fas fa-crown"></i> Maker</span>{% endif %}
     </div>
     <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:5px">
@@ -351,18 +351,17 @@
       {% if me.user_id == game.creator_id %}
       <div class="card" style="margin-bottom:16px">
         <div class="card-title"><i class="fas fa-robot"></i> Bots</div>
-        <p style="font-size:13px;color:var(--text2);line-height:1.6;margin-bottom:12px">
-          Computerspelers om een groep aan te vullen. Ze starten in de buurt van jou, lopen over paden en
-          bruggen, <b>niet door water</b>, door bosjes met <b>halve snelheid</b>, en volgen de moeilijkheid van dit spel
-          (makkelijk = langzaam, gemiddeld = normaal, moeilijk = vlot wandelen). Hunter-bots tikken onder dezelfde regels als jij.
-        </p>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          <select id="botRole" class="form-control" style="width:auto;flex:1;min-width:120px"><option value="runner">Runner-bot</option><option value="hunter">Hunter-bot</option></select>
-          <select id="botCount" class="form-control" style="width:auto"><option>1</option><option>2</option><option>3</option></select>
-          <button class="btn btn-primary btn-sm" id="btnBot" onclick="addBots()"><i class="fas fa-plus"></i> Toevoegen</button>
+        <p style="font-size:14px;color:var(--text2);line-height:1.5;margin-bottom:12px">Kies per groep bots hoe slim en hoe snel ze zijn. Ze volgen bekende wandelroutes, bruggen en openbare terreinen en wachten als de kaartdata ontbreekt.</p>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px">
+          <label>Rol<select id="botRole" class="form-control"><option value="runner">Runner-bot</option><option value="hunter">Hunter-bot</option></select></label>
+          <label>Aantal<select id="botCount" class="form-control"><option>1</option><option>2</option><option>3</option></select></label>
+          <label>Moeilijkheid<select id="botDifficulty" class="form-control" onchange="botDifficultyHint()"><option value="easy">Makkelijk</option><option value="medium" selected>Normaal</option><option value="hard">Moeilijk</option></select></label>
+          <label>Tempo<select id="botPace" class="form-control"><option value="auto" selected>Automatisch bij niveau</option><option value="slow">Rustige kinderstap (~3 km/u)</option><option value="walk">Wandelen (~5 km/u)</option><option value="jog">Joggen (~8,6 km/u)</option></select></label>
         </div>
+        <p id="botHint" style="font-size:13px;color:var(--text2);margin:10px 0">Normaal: slimme routes, normale wandelsnelheid.</p>
+        <button class="btn btn-primary btn-full" id="btnBot" onclick="addBots()"><i class="fas fa-plus"></i> Bots toevoegen</button>
         <div id="botErr" style="font-size:12px;color:var(--danger);margin-top:8px;display:none"></div>
-        <div class="form-hint" style="margin-top:10px">Let op: tuinen en hekken staan niet op de kaart, dus bots kunnen daar soms doorheen lopen. Ze weten altijd waar iedereen is en gebruiken geen offline-knop.</div>
+        <div class="form-hint" style="margin-top:10px">Bots mijden bekend water, gebouwen, spoor, verboden gebieden en bekende hekken. Bruggen en toegestane doorgangen zijn begaanbaar. OpenStreetMap kan obstakels missen; de kaart is geen garantie. Bots gebruiken geen offline-knop.</div>
       </div>
       {% endif %}
 
@@ -493,13 +492,16 @@ function addPlayerToDOM(d) {
   el.innerHTML = `
     <div class="p-av" id="pav-${d.user_id}" style="background:${col}">${safeLobby((d.username||'?')[0].toUpperCase())}</div>
     <div style="flex:1;min-width:0">
-      <div style="font-weight:600;font-size:14px">${safeLobby(d.username)}</div>
+      <div style="font-weight:600;font-size:14px">${safeLobby(d.username)}${d.is_bot?` <span class="badge"><i class="fas fa-robot"></i> Bot · ${({easy:'Makkelijk',medium:'Normaal',hard:'Moeilijk'})[d.bot_difficulty]||'Normaal'} · ${({slow:'Rustig',walk:'Wandelen',jog:'Joggen'})[d.bot_pace]||'Auto'}</span>`:''}</div>
       <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:5px">
         <span class="badge badge-${d.role}" id="roleBadge-${d.user_id}"><i class="fas fa-${d.role==='hunter'?'crosshairs':'person-running'}"></i> ${d.role==='hunter'?'Hunter':'Runner'}</span>
         <span id="gpsBadge-${d.user_id}" class="badge" style="background:rgba(239,68,68,.12);color:var(--danger);border:1px solid rgba(239,68,68,.25)"><i class="fas fa-satellite-dish"></i> GPS UIT</span>
         <span id="readyBadge-${d.user_id}" class="badge" style="background:rgba(245,158,11,.12);color:var(--warn);border:1px solid rgba(245,158,11,.25)"><i class="fas fa-clock"></i> Wacht...</span>
       </div>
     </div>`;
+  if (d.is_bot && IS_MAKER) {
+    const remove=document.createElement('button');remove.type='button';remove.className='btn btn-ghost btn-xs';remove.textContent='Verwijder';remove.onclick=()=>removeBot(d.user_id);el.appendChild(remove);
+  }
   list.appendChild(el);
   const cnt = document.querySelectorAll('[id^="pc-"]').length;
   document.getElementById('pCount').textContent = `(${cnt})`;
@@ -619,20 +621,24 @@ function enableGPS(fromGate=false, allowPrompt=true) {
 window.addEventListener('pagehide',()=>lobbyTracker?.stop());
 window.addEventListener('pageshow',()=>{if(lobbyTracker)lobbyTracker.start(false);});
 
+function botDifficultyHint(){
+  const hints={easy:'Makkelijk: loopt waar mogelijk bewust om en reageert trager. Automatisch tempo: rustig lopen (~3 km/u).',medium:'Normaal: slimme routes, normale wandelsnelheid (~5 km/u).',hard:'Moeilijk: neemt de kortste begaanbare route en reageert sneller. Automatisch tempo: joggen (~8,6 km/u).'};
+  document.getElementById('botHint').textContent=hints[document.getElementById('botDifficulty').value];
+}
 function addBots() {
   const btn = document.getElementById('btnBot'), err = document.getElementById('botErr');
   err.style.display = 'none'; btn.disabled = true;
   fetch('/api/game/' + CODE + '/bots', {method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({role: document.getElementById('botRole').value, count: parseInt(document.getElementById('botCount').value, 10)})})
+    body: JSON.stringify({role: document.getElementById('botRole').value, count: parseInt(document.getElementById('botCount').value, 10),difficulty:document.getElementById('botDifficulty').value,pace:document.getElementById('botPace').value})})
     .then(r => r.json()).then(d => {
       btn.disabled = false;
       if (d.error) { err.textContent = d.error; err.style.display = ''; return; }
-      location.reload();
+      syncLobby();
     }).catch(() => { btn.disabled = false; err.textContent = 'Toevoegen mislukt'; err.style.display = ''; });
 }
 function removeBot(uid) {
   fetch('/api/game/' + CODE + '/bots/remove', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({user_id: uid})})
-    .then(r => r.json()).then(d => { if (d.success) location.reload(); else showToast(d.error || 'Mislukt', 'error'); });
+    .then(r => r.json()).then(d => { if (d.success) {removePlayerFromDOM(uid);syncLobby();} else showToast(d.error || 'Mislukt', 'error'); });
 }
 function disableGPS() {
   lobbyTracker?.forget(); lobbyTracker?.stop(); lobbyTracker=null;

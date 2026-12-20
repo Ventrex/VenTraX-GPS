@@ -32,15 +32,15 @@ Open `http://localhost:5001` in je browser. De eerste persoon die zich registree
 - **Admin > Geluiden**: maak thema's (bijv. Halloween) en zet per gebeurtenis een of meer geluidjes (start, echte start, einde, lootbox, Hunter in de buurt, buiten de zone, offline, target, ...). Zonder upload speelt een ingebouwd geluid. Het standaardthema bepaalt ook het uiterlijk van de site; de spelmaker kan bij Nieuw Spel een ander thema kiezen.
 - **Admin > Pagina's** en **Teksten**: eigen pagina's (`/p/naam`) en teksten op home, menu en handleiding aanpassen zonder code.
 - Geüploade geluiden staan in `static/audio/themes` (volume-mount in `docker-compose.yml`).
-- Telefoons: eenmalige setup (locatie + geluid) en "installeer als app" (PWA) zodat toestemmingen onthouden worden.
+- Telefoons: geluid instellen, locatie in de lobby controleren en eventueel installeren als app. De browser bepaalt hoe lang de toestemming geldig blijft.
 
 ## Bots
 
-Creator kan in de lobby bots toevoegen (Runner of Hunter, max 8 per spel) om alleen te testen of een groep aan te vullen.
-- Kaartdata komt van OpenStreetMap via de Overpass API (`OVERPASS_URL`, standaard de publieke server; resultaten worden 7 dagen gecachet in `instance/terrain`). Op een eigen Overpass-server kan ook.
-- Water, gebouwen, spoor en snelwegen zijn geblokkeerd; bosjes/struiken half zo snel; paden, wegen en bruggen altijd begaanbaar (dus ook tunnels en bruggen over water/spoor).
-- Snelheid volgt de moeilijkheid: makkelijk 1,0 m/s, gemiddeld 1,4 m/s, moeilijk 2,0 m/s (wandelen, niet rennen).
-- Beperkingen: tuinen en hekken staan niet op de kaart; OSM kan fout of verouderd zijn; bots weten waar iedereen is, gebruiken geen offline/pauze, en tikken binnen 6 m (de kaart heeft 6 m-cellen). Zonder kaartdata lopen ze over open terrein en krijgen spelers een melding.
+- Voeg in de lobby runner- of hunter-bots toe met een eigen moeilijkheid en tempo, onafhankelijk van de spelmoeilijkheid.
+- Makkelijk loopt waar mogelijk om; normaal gebruikt loopkosten; moeilijk neemt de kortste route op de begaanbare rasterkaart.
+- Tempo: rustig lopen (~3 km/u), wandelen (~5 km/u) of joggen (~8,6 km/u).
+- Bots gebruiken openbare paden/terreinen uit OpenStreetMap (Overpass API, optioneel eigen server via `OVERPASS_URL`). Bekende obstakels en verboden gebieden worden gemeden. Kaartdata kan onvolledig zijn; bij ontbrekende data wachten bots.
+- Hunter-bots wachten op het einde van de voorsprong, volgen de vangregels en tellen niet mee voor menselijke highscores.
 
 ## Speelopties
 - **Krimpende zone**: het speelveld wordt in fases kleiner (aanpasbaar); iedereen krijgt vooraf een melding met aftelling en het nieuwe centrum. Schema en logica in `zone.py`.

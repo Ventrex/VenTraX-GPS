@@ -2,14 +2,14 @@ const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const fs=require('node:fs');
 let permission='prompt', watches=0, reads=0, cleared=0,wakes=0,fixes=0, clock=Date.now();
-let watcherCallback, watcherError, status;
+let watcherCallback, watcherError, status, watchOptions;
 const storage=new Map();
 const root={
   sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
   navigator:{
     permissions:{query: async()=>{if(permission==='unknown')throw Error('not supported');return {state:permission};}},
     geolocation:{
-      watchPosition:(ok,err)=>{watcherCallback=ok;watcherError=err;return ++watches;},
+      watchPosition:(ok,err,options)=>{watcherCallback=ok;watcherError=err;watchOptions=options;return ++watches;},
       clearWatch:()=>{cleared++;},
       getCurrentPosition:(ok)=>{reads++;ok(fix());}
     },
@@ -44,9 +44,11 @@ const create=(sessionKey)=>root.VXTracking.createTracker({sessionKey,onFix:()=>f
   assert.equal(watches,2,'Safari missing Permissions API can resume a recently verified game');
   watcherCallback(fix());assert.equal(status,'active');
   permission='prompt';await game.refresh();assert.equal(status,'active','ambiguous permission cannot kill live watch');
+  watcherError({code:3});game.start(true);await tick();assert.equal(watchOptions.enableHighAccuracy,false,'timeout switches to network location');
+  watcherCallback(fix());
   watcherError({code:1});assert.equal(status,'permission');assert.ok(cleared>=2);
   assert.equal(root.VXTracking.recentlyVerified('a'),false,'denial invalidates previous verification');
   game.stop();
-  const other=create('b');permission='unknown';other.start();await tick();assert.equal(watches,2,'unknown permission without a fix does not prompt');
+  const other=create('b');permission='unknown';other.start();await tick();assert.equal(watches,3,'unknown permission without a fix does not prompt');
   other.stop();
 })().catch(err=>{console.error(err);process.exit(1)});

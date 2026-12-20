@@ -47,7 +47,7 @@
   function iosTipHtml() {
     return '<b>Safari blijft om toestemming vragen?</b> Zet het één keer vast: tik op <b>aA</b> in de adresbalk → ' +
            '<b>Websiteinstellingen</b> → zet <b>Locatie</b>, <b>Camera</b> en <b>Microfoon</b> op <b>Toestaan</b>. ' +
-           'Daarna vraagt Safari het niet meer. Nog beter: <b>Deel</b> <i class="fas fa-arrow-up-from-bracket"></i> → ' +
+           'Dat voorkomt meestal extra vragen. Je kunt ook: <b>Deel</b> <i class="fas fa-arrow-up-from-bracket"></i> → ' +
            '<b>Zet op beginscherm</b> en open VenTrax als app.';
   }
   function showIosTip(el) {

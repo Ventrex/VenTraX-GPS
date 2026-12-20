@@ -47,7 +47,7 @@
   function createTracker({onFix, onStatus, onWake, lobby = false, sessionKey = null}) {
     let running = false, watcher = null, wake = null, wakePending = false, startPending = false;
     let last = 0, startAt = 0, lastRecovery = 0, ticker = null, generation = 0;
-    let fixPending = null, permissionLost = false, lastFix = null, verifiedHere = false, waitingForFirstFix = false;
+    let fixPending = null, permissionLost = false, lastFix = null, verifiedHere = false, waitingForFirstFix = false, coarseMode = false;
     const visible = () => document.visibilityState === 'visible';
     const status = (kind, detail) => onStatus?.(kind, detail);
     async function acquireWake() {
@@ -85,11 +85,17 @@
       if (err?.code === 1) {
         clearWatch(); permissionLost = true; verifiedHere = false; remember(sessionKey, 0);
         status('permission', 'Locatie niet toegestaan. Tik op Herstel locatie.');
-      } else { waitingForFirstFix = false; if (Date.now() - last > 15000) status('searching'); }
+      } else {
+        waitingForFirstFix = false;
+        // A Wi-Fi-only tablet or indoor phone may not deliver a high-accuracy
+        // fix. Retry with the network location provider instead of stalling.
+        coarseMode = true;
+        if (Date.now() - last > 15000) status('searching');
+      }
     }
     async function canRead() {
       const state = await permission('geolocation');
-      return state === 'granted' || (state === 'unknown' && (verifiedHere || recentlyVerified(sessionKey)));
+      return state === 'granted' || (state !== 'denied' && verifiedHere) || (state === 'unknown' && recentlyVerified(sessionKey));
     }
     async function startWatch(allowPrompt = false) {
       if (!running || !visible() || startPending || fixPending || !n.geolocation) return;
@@ -103,7 +109,7 @@
           status('permission'); return;
         }
         // A user may explicitly retry even during play. Unknown Safari status is not a denial.
-        if (!allowPrompt && !(state==='granted' || (state==='unknown' && (verifiedHere || recentlyVerified(sessionKey))))) {
+        if (!allowPrompt && !(state==='granted' || verifiedHere || (state==='unknown' && recentlyVerified(sessionKey)))) {
           if (watcher !== null) return; // a working watch is better evidence than an ambiguous query
           permissionLost = true; status('permission'); return;
         }
@@ -112,7 +118,7 @@
         waitingForFirstFix = true; status('searching');
         const gen = generation;
         watcher = n.geolocation.watchPosition(p => accept(p, gen), e => error(e, gen),
-          {enableHighAccuracy: true, timeout: 20000, maximumAge: 10000});
+          {enableHighAccuracy: !coarseMode, timeout: 20000, maximumAge: 10000});
         lastRecovery = Date.now();
       } catch (_) { waitingForFirstFix=false; status('searching'); }
       finally { startPending = false; }
@@ -134,7 +140,7 @@
           n.geolocation.getCurrentPosition(p=>{
             accept(p,gen);
             resolve(gen===generation && Date.now()-p.timestamp<=25000 ? p : null);
-          },e=>{error(e,gen);resolve(null);},{enableHighAccuracy:true,timeout:10000,maximumAge:5000});
+          },e=>{error(e,gen);resolve(null);},{enableHighAccuracy:!coarseMode,timeout:10000,maximumAge:0});
         });
       })().finally(()=>{fixPending=null;});
       return fixPending;
