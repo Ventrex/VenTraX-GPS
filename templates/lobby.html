@@ -578,10 +578,10 @@ async function enableZonePush(){
   }catch(e){status.textContent=e.message||'Meldingen niet beschikbaar.';button.disabled=false;}
 }
 function enableGPS(fromGate=false, allowPrompt=true) {
-  if ((GAME_STATUS !== 'lobby'||countdownStarted) && allowPrompt) {showGpsErr('Spel gestart. Stel locatie in via je browserinstellingen.');return;}
+  if ((GAME_STATUS !== 'lobby'||countdownStarted) && allowPrompt) {location.href='/game/'+CODE;return;}
   if (!navigator.geolocation) { showGpsErr('GPS niet ondersteund.'); return; }
   VXSound.unlock();
-  if (!lobbyTracker) lobbyTracker=VXTracking.createTracker({lobby:true,
+  if (!lobbyTracker) lobbyTracker=VXTracking.createTracker({lobby:true,sessionKey:CODE+'-'+MY_ID,
     onWake:state=>{},
     onStatus:(kind,detail)=>{
       if(kind==='active')return;
@@ -591,7 +591,7 @@ function enableGPS(fromGate=false, allowPrompt=true) {
         document.getElementById('btnReady').disabled=true;
         document.getElementById('btnReady').style.display='';
         document.getElementById('btnNotReady').style.display='none';
-        setGpsGate(true,'Locatie: kies permanent Toestaan in de browserinstellingen en druk opnieuw.');
+        setGpsGate(true,kind==='permission'?'Locatie is niet beschikbaar. Tik op Locatie toestaan. Controleer zo nodig Safari-instellingen.':'Er is nog geen actuele locatie. Blijf op dit scherm en probeer opnieuw.');
         fetch('/api/game/'+CODE+'/gps_status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({gps:false,temporary:true})}).catch(()=>{});
       }
     },
@@ -635,7 +635,7 @@ function removeBot(uid) {
     .then(r => r.json()).then(d => { if (d.success) location.reload(); else showToast(d.error || 'Mislukt', 'error'); });
 }
 function disableGPS() {
-  lobbyTracker?.stop(); lobbyTracker=null;
+  lobbyTracker?.forget(); lobbyTracker?.stop(); lobbyTracker=null;
   myGps = false; myReady = false;
   document.getElementById('gpsIcon').textContent     = 'UIT';
   document.getElementById('gpsAccTxt').textContent   = 'Uitgeschakeld';
@@ -716,10 +716,6 @@ function switchRole(newRole) {
 // â”€â”€ Ready â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function setReady(r) {
   if(r){
-    const state=await VXTracking.permission('geolocation');
-    if(state!=='granted'){
-      showToast('Zet Locatie permanent op Toestaan in de browserinstellingen. Dan kunnen we zonder toestemmingsvraag starten.', 'warn', 12000);return;
-    }
     if(!lobbyFix||Date.now()-lobbyFix.timestamp>25000){showToast('Wacht op een actuele GPS-positie.', 'warn');return;}
   }
   if (r && !myGps) { showToast('Schakel eerst GPS in!', 'error'); return; }
@@ -936,8 +932,8 @@ syncLobby(); // immediate first call
 // â”€â”€ Auto-redirect if game already active â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 (async function requireLocationInLobby(){
   const state=await VXTracking.permission('geolocation');
-  if(state==='granted') enableGPS(false,false);
-  else {myGps=false;myReady=false;setGpsGate(true,'Sta locatie permanent toe om tijdens het spel geen nieuwe vraag te krijgen.');document.getElementById('btnReady').disabled=true;fetch('/api/game/'+CODE+'/gps_status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({gps:false,temporary:true})}).catch(()=>{});}
+  if(state==='granted'||(state==='unknown'&&VXTracking.recentlyVerified(CODE+'-'+MY_ID))) enableGPS(false,false);
+  else {myGps=false;myReady=false;setGpsGate(true,'Tik op Locatie toestaan om je actuele locatie op te halen.');document.getElementById('btnReady').disabled=true;fetch('/api/game/'+CODE+'/gps_status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({gps:false,temporary:true})}).catch(()=>{});}
 })();
 </script>
 

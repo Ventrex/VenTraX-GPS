@@ -148,7 +148,15 @@ body.vx-low-power #dangerPulse.on{animation:none!important;box-shadow:inset 0 0 
 #btnCameraRunner{top:8px;right:8px;background:rgba(10,10,15,.85);color:var(--text);border:1px solid var(--border)}
 
 /* GPS badge */
-#gpsBadge{position:absolute;bottom:68px;left:50%;transform:translateX(-50%);z-index:300;background:rgba(10,10,15,.8);border-radius:20px;padding:4px 12px;font-size:11px;color:var(--text2);white-space:nowrap}
+#gpsStrip{flex-shrink:0;display:flex;align-items:center;justify-content:center;gap:8px;min-height:32px;padding:4px 10px;background:var(--bg2);border-top:1px solid var(--border);font-size:13px;color:var(--text2)}
+#gpsBadge{min-width:0;color:var(--text2);background:none;border:0;font:inherit;cursor:pointer}
+#gpsBadge[data-state="active"]{color:var(--runner)}
+#gpsBadge[data-state="permission"],#gpsBadge[data-state="stale"]{color:var(--warn)}
+#gpsRetry{font-size:13px;padding:6px 9px}
+#classIntro{flex-shrink:0;display:flex;align-items:flex-start;gap:10px;padding:10px 14px;background:var(--bg2);border-bottom:1px solid var(--border);font-size:14px;line-height:1.35;max-height:24dvh;overflow:auto}
+#classIntro[hidden],#gpsRetry[hidden]{display:none}
+#classIntro .class-intro-copy{flex:1;min-width:0}
+#classIntro button{flex-shrink:0;background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:9px;padding:8px;cursor:pointer}
 #speedWarn{position:absolute;left:50%;bottom:112px;transform:translateX(-50%);z-index:360;background:rgba(239,68,68,.95);color:#fff;border-radius:14px;padding:10px 16px;font-family:var(--hfont);font-weight:800;font-size:16px;display:none;text-align:center;box-shadow:0 4px 24px rgba(239,68,68,.45)}
 #speedWarn.show{display:block;animation:screenShake .35s linear 2}
 @keyframes screenShake{0%,100%{transform:translateX(-50%)}25%{transform:translateX(calc(-50% - 5px))}75%{transform:translateX(calc(-50% + 5px))}}
@@ -338,6 +346,13 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
     </div>
   </div>
 
+  {% if my_class %}
+  <div id="classIntro" hidden>
+    <div class="class-intro-copy"><strong>Jouw class: {{ my_class.name }} · {{ my_class.power }}</strong><div>{{ my_class.desc or 'Gebruik deze power op de kaart zodra de knop groen is.' }} Gebruik de powerknop links onderaan zodra de voorsprong voorbij is.</div></div>
+    <button type="button" aria-label="Uitleg sluiten" onclick="dismissClassIntro()"><i class="fas fa-xmark"></i></button>
+  </div>
+  {% endif %}
+
   <!-- MAP WRAP -->
   <div class="map-wrap">
     <div id="map"></div>
@@ -378,7 +393,7 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
       <button id="batteryModeBtn" class="btn btn-ghost btn-sm" style="background:#071410;min-height:39px" onclick="toggleBatteryMode()"><i class="fas fa-moon"></i> Rustig</button>
       </div><span id="wakeBadge" style="font-size:11px;background:#071410;border-radius:8px;padding:5px;color:#f8eab9">Schermstatus...</span>
     </div>
-    <div id="gpsRecovery" role="alert" style="display:none;position:absolute;bottom:150px;left:10px;right:10px;z-index:490;background:#312315;color:#fff4d4;border:1px solid #d5a846;padding:12px;border-radius:12px;font-size:13px">GPS heeft aandacht nodig.</div>
+
 
     <div id="zoneBanner"></div>
     <div id="missionBar"></div>
@@ -465,12 +480,14 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
     </button>
     {% endif %}
 
-    <!-- GPS accuracy -->
-    <div id="gpsBadge"><i class="fas fa-satellite-dish"></i> GPS ophalen...</div>
     <!-- Speed warning -->
     <div id="speedWarn">Te snel! Punten gaan omlaag</div>
   </div>
 
+  <div id="gpsStrip">
+    <button id="gpsBadge" type="button" onclick="togglePanel('menuPanel','bb-menu')" aria-live="polite" aria-label="Locatiestatus en hulp">Locatie zoeken…</button>
+    <button id="gpsRetry" class="btn btn-ghost btn-sm" onclick="retryGPS()" hidden>Herstel locatie</button>
+  </div>
   <!-- BOTTOM BAR -->
   <div class="bbar">
     <button class="bb" id="bb-info" onclick="togglePanel('infoPanel','bb-info')"><i class="fas fa-circle-info"></i>Info</button>
@@ -629,6 +646,15 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
   <button onclick="closePanel('menuPanel','bb-menu')" style="position:absolute;top:10px;right:12px;background:none;border:none;color:var(--text2);cursor:pointer;font-size:20px;z-index:1"><i class="fas fa-xmark"></i></button>
   <div class="panel-head"><i class="fas fa-bars" style="color:var(--accent)"></i> Menu</div>
   <div class="panel-body" style="padding:14px;display:flex;flex-direction:column;gap:10px">
+    {% if my_class %}
+    <button class="btn btn-ghost btn-full" onclick="togglePanel('infoPanel','bb-info')"><i class="fas fa-bolt"></i> Mijn class &amp; power</button>
+    {% endif %}
+    <details style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.5">
+      <summary style="cursor:pointer;font-weight:700">Locatie &amp; GPS</summary>
+      <p id="gpsRecovery" style="margin:8px 0">We zoeken je actuele locatie.</p>
+      <button class="btn btn-ghost btn-full" onclick="retryGPS()"><i class="fas fa-location-crosshairs"></i> Locatie opnieuw ophalen</button>
+      <p style="margin-top:8px;color:var(--text2)">Op iPad: controleer Safari bij Locatievoorzieningen en de website-instellingen. Een wifi-only iPad gebruikt wifi voor locatie; buiten wifi kan de locatie ontbreken of minder precies zijn.</p>
+    </details>
     <a href="/dashboard" class="btn btn-ghost btn-full"><i class="fas fa-home"></i> Dashboard</a>
     <button class="btn btn-danger btn-full" onclick="leaveGame()" style="margin-top:4px"><i class="fas fa-door-open"></i> Spel Verlaten</button>
     {% if game.pause_allowed %}
@@ -879,23 +905,40 @@ function toggleBatteryMode(){
   if(batteryMode)VXSound.stopAmbient();else if(GAME_STATUS==='active'&&!endScreenShown&&!outShown)VXSound.startAmbient();
   document.getElementById('batteryModeBtn').innerHTML='<i class="fas fa-moon"></i> '+(batteryMode?'Normaal':'Rustig');
 }
+let gpsKind='searching', gpsAccuracy=null;
 function gpsStatus(kind,detail){
-  const badge=document.getElementById('gpsBadge'), notice=document.getElementById('gpsRecovery');
-  if(kind==='active'){if(lastServerGps&&Date.now()-lastServerGps<20000){notice.style.display='none';gpsBadSince=0;}return;}
+  const badge=document.getElementById('gpsBadge'), notice=document.getElementById('gpsRecovery'), retry=document.getElementById('gpsRetry');
+  // Do not overwrite a real permission problem with an unrelated stale-server timer.
+  if(kind==='stale'&&gpsKind==='permission')return;
+  gpsKind=kind;
+  if(kind==='active'){
+    gpsAccuracy=detail; gpsBadSince=0;
+    badge.textContent='Locatie ±'+detail+' m'; badge.dataset.state='active';
+    notice.textContent='Locatie ontvangen. Nauwkeurigheid: ongeveer '+detail+' meter.';
+    retry.hidden=true;return;
+  }
   if(!gpsBadSince)gpsBadSince=Date.now();
-  badge.textContent=kind==='permission'?'GPS-toegang ontbreekt':'GPS zoekt...';
-  notice.textContent=kind==='permission'?'Locatie staat niet permanent op Toestaan. Pas dit aan in de browserinstellingen en keer terug. Er wordt hier geen toestemmingsvraag geopend.':'GPS onderbroken. Houd VenTrax zichtbaar en wacht op herstel.';
-  notice.style.display='';
-  if(Date.now()-gpsWarnAt>45000){gpsWarnAt=Date.now();VXSound.play('gps_lost');}
+  badge.dataset.state=kind;
+  const messages={
+    permission:['Locatie niet toegestaan','Tik op Herstel locatie. Als Safari locatie blokkeert, zet Locatie bij deze website op Toestaan en probeer opnieuw.'],
+    unsupported:['Locatie niet beschikbaar','Deze browser heeft geen toegang tot locatievoorzieningen.'],
+    searching:['Locatie zoeken…','We wachten op een actuele locatie van je apparaat.'],
+    stale:['Locatie verouderd','Er is geen actuele locatie. Houd VenTrax open en probeer opnieuw.']
+  };
+  const msg=messages[kind]||messages.searching;
+  badge.textContent=msg[0];notice.textContent=msg[1];
+  retry.hidden=kind==='unsupported';
+  if(kind!=='searching'&&Date.now()-gpsWarnAt>45000){gpsWarnAt=Date.now();VXSound.play('gps_lost');}
 }
-function startGPS(){
+function startGPS(allowPrompt=false){
   if(GAME_STATUS==='finished'||endScreenShown||outShown)return;
-  if(!tracker)tracker=VXTracking.createTracker({onFix:onGPS,onStatus:gpsStatus,onWake:state=>{
+  if(!tracker)tracker=VXTracking.createTracker({sessionKey:CODE+'-'+MY_ID,onFix:onGPS,onStatus:gpsStatus,onWake:state=>{
     const el=document.getElementById('wakeBadge');
     el.textContent=state==='active'?'Scherm blijft aan':state==='unsupported'?'Scherm zelf aanhouden':'Schermvergrendeling mogelijk';
   }});
-  tracker.start();
+  tracker.start(allowPrompt);
 }
+function retryGPS(){startGPS(true);}
 function stopTracking(){tracker?.stop();gpsLatest=null;}
 function gpsPayload(pos){
   const c=pos.coords;
@@ -1004,7 +1047,9 @@ function initMap() {
     document.getElementById('map').innerHTML='<div style="padding:80px 20px;text-align:center;color:#fff">Satellietkaart tijdelijk niet beschikbaar. GPS en zonewaarschuwingen blijven actief.</div>';
     startGPS();return;
   }
-  map = L.map('map', {zoomControl: false, attributionControl: false}).setView([52.15, 5.38], 15);
+  const lastKnown={{ [me.last_lat,me.last_lon]|tojson }};
+  const known=lastKnown.every(Number.isFinite);
+  map = L.map('map', {zoomControl: false, attributionControl: false}).setView(known?lastKnown:[52.15, 5.38], known?17:15);
   L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 19}).addTo(map);
   L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {maxZoom: 19, opacity: 0.6}).addTo(map);
   drawPlayfieldOnMap();
@@ -1611,7 +1656,7 @@ function onGPS(pos,force=false) {
   const {latitude: lat, longitude: lon, accuracy: acc, speed} = pos.coords;
   lastGpsAt = Date.now();
   lastLat = lat; lastLon = lon;
-  document.getElementById('gpsBadge').innerHTML = `<i class="fas fa-satellite-dish" style="color:var(--runner)"></i> +/-${Math.round(acc)}m`;
+  gpsStatus('active',Math.round(acc));
 
   try { if(map&&typeof L!=='undefined'){
   const col = MY_ROLE === 'hunter' ? '#3b82f6' : '#10b981';
@@ -1642,7 +1687,7 @@ function onGPS(pos,force=false) {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(gpsPayload(pos)), keepalive:true, signal:AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined
   }).then(r => r.json()).then(d => {
-    if(d.success){lastServerGps=Math.max(lastServerGps,pos.timestamp);document.getElementById('gpsRecovery').style.display='none';gpsBadSince=0;}
+    if(d.success){lastServerGps=Math.max(lastServerGps,pos.timestamp);gpsStatus('active',Math.round(acc));}else if(!d.eliminated&&d.status!=='finished'){gpsStatus('stale');}
     if (d.eliminated && d.status !== 'finished') showOutScreen(d.zone_pressure && d.zone_pressure.pct >= 100 ? (d.zone_pressure.forbidden ? 'Je stond te lang in een verboden gebied.' : 'Je was te lang buiten het speelveld.') : 'Je bent gepakt.');
     if (d.status === 'finished') { showEndScreen(d); return; }
     if (d.points !== undefined) {
@@ -3191,7 +3236,14 @@ function placeRunnerPanel(){
 setInterval(placeRunnerPanel, 1000);
 // â”€â”€ Init â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 if (GAME_STATUS === 'active') VXSound.startAmbient();
-if (MY_CLASS && GAME_STATUS === 'active') setTimeout(() => showToast(`Jouw class: ${MY_CLASS.name} · power ${MY_CLASS.power}. ${MY_CLASS.desc || ''} Gebruik de bliksemknop links onderaan zodra de voorsprong voorbij is.`, 'info', 14000), 2500);
+function dismissClassIntro(){
+  const el=document.getElementById('classIntro');if(!el)return;el.hidden=true;map?.invalidateSize();
+}
+if (MY_CLASS && GAME_STATUS === 'active') {
+  const key='vx-class-intro-'+CODE+'-'+MY_ID;
+  let seen=false;try{seen=sessionStorage.getItem(key)==='1';sessionStorage.setItem(key,'1');}catch(e){}
+  if(!seen){document.getElementById('classIntro').hidden=false;setTimeout(dismissClassIntro,10000);}
+}
 initMap();
 loadFeed();
 setInterval(pollState, 10000);

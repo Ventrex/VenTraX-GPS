@@ -9,8 +9,8 @@
 <meta name="apple-mobile-web-app-title" content="{{ site_name }}">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/manifest.webmanifest">
-<script src="/static/js/vxperm.js?v=christmas26-v4"></script>
-<script src="/static/js/vxtracking.js?v=christmas26-v4"></script>
+<script src="/static/js/vxperm.js?v=gps-recovery-v1"></script>
+<script src="/static/js/vxtracking.js?v=gps-recovery-v1"></script>
 <script src="/static/js/vxsound.js?v=christmas26-v7"></script>
 <link rel="icon" type="image/png" href="/static/img/icon-192.png">
 <link rel="apple-touch-icon" href="/static/img/icon-192.png">
@@ -532,11 +532,10 @@ html:is([data-theme-slug="pasen"],[data-theme-slug="koningsdag"],[data-theme-slu
 <div class="setup-overlay" id="vxSetup" role="dialog" aria-modal="true" aria-labelledby="vxSetupTitle">
   <div class="setup-sheet">
     <h3 id="vxSetupTitle"><span class="hw-only"><i class="fas fa-ghost" style="color:var(--accent);margin-right:8px"></i></span>Eenmalig instellen</h3>
-    <p class="lead">Doe dit één keer op deze telefoon. Daarna krijg je dit scherm en de locatie-popup <strong>niet meer</strong> te zien.</p>
+    <p class="lead">Stel geluid en de app één keer in. Locatietoegang regelen we in de lobby, vlak voor het spel.</p>
     <div class="setup-step" id="stepGeo">
       <div class="ic"><i class="fas fa-location-dot"></i></div>
-      <div class="tx"><b>Locatie</b><span id="geoTxt">Nodig om het spel te spelen.</span></div>
-      <button class="btn btn-primary btn-sm" id="btnGeo" onclick="vxSetupGeo()">Toestaan</button>
+      <div class="tx"><b>Locatie</b><span id="geoTxt">We controleren je locatie in de lobby.</span></div>
     </div>
     <div class="setup-step" id="stepSnd">
       <div class="ic"><i class="fas fa-volume-high"></i></div>
@@ -597,21 +596,8 @@ function fmtDist(m){return m>=1000?`${(m/1000).toFixed(1)}km`:`${Math.round(m)}m
   const sheet = document.getElementById('vxSetup');
   if (!sheet || !window.VXPerm) return;
   const $ = id => document.getElementById(id);
-  let geoOk = false;
   function markStep(id, ok){ $(id).classList.toggle('done', !!ok); }
   window.vxSetupClose = function(){ VXPerm.markDone(); sheet.classList.remove('open'); };
-  window.vxSetupGeo = async function(){
-    const b = $('btnGeo'); b.disabled = true; b.innerHTML = '<span class="spinner"></span>';
-    const r = await VXPerm.requestGeo();
-    b.disabled = false;
-    if (r === 'denied') {
-      $('geoDenied').style.display = 'block';
-      $('geoDenied').innerHTML = '<i class="fas fa-triangle-exclamation"></i><span>Locatie is geweigerd. Tik op het slotje naast het webadres, kies <b>Locatie → Toestaan</b> en probeer opnieuw.</span>';
-      b.textContent = 'Opnieuw'; return;
-    }
-    geoOk = true; $('geoDenied').style.display = 'none';
-    markStep('stepGeo', true); b.style.display = 'none'; $('geoTxt').textContent = 'Klaar. Dit wordt onthouden.';
-  };
   window.vxSetupSound = function(){
     VXSound.unlock();
     const currentTheme = VXSound.theme();
@@ -630,7 +616,7 @@ function fmtDist(m){return m>=1000?`${(m/1000).toFixed(1)}km`:`${Math.round(m)}m
     if (VXPerm.isStandalone()) { $('stepApp').style.display = 'none'; }
     if (st === 'granted') {              // nothing to ask: remember and stay silent
       if (VXPerm.isStandalone() || VXPerm.installDismissed()) { VXPerm.markDone(); return; }
-      markStep('stepGeo', true); $('btnGeo').style.display = 'none'; $('geoTxt').textContent = 'Al toegestaan.';
+      markStep('stepGeo', true); $('geoTxt').textContent = 'Al toegestaan.';
     }
     if (st === 'denied') {
       $('geoDenied').style.display = 'block';
