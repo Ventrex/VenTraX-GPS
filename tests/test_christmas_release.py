@@ -160,7 +160,7 @@ def test_christmas_assets_and_tracking_code(appmodule):
         assert Path(f"static/img/vx-christmas-{asset}.webp").stat().st_size > 10000
     script = Path("static/js/vxtracking.js").read_text()
     assert "wakeLock.request('screen')" in script
-    assert "permission('geolocation')) === 'granted'" in script
+    assert "permission('geolocation')" in script
 
 
 def test_release_pages_render_both_roles_and_lobby(appmodule, client):

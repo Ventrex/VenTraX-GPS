@@ -46,7 +46,7 @@
   // A web page cannot change that setting, so we show the (30 second) fix instead.
   function iosTipHtml() {
     return '<b>Safari blijft om toestemming vragen?</b> Zet het één keer vast: tik op <b>aA</b> in de adresbalk → ' +
-           '<b>Websiteinstellingen</b> → zet <b>Locatie</b>, <b>Camera</b> en <b>Microfoon</b> op <b>Toestaan</b>. ' +
+           '<b>Websiteinstellingen</b> → zet <b>Locatie</b> op <b>Toestaan</b>. ' +
            'Dat voorkomt meestal extra vragen. Je kunt ook: <b>Deel</b> <i class="fas fa-arrow-up-from-bracket"></i> → ' +
            '<b>Zet op beginscherm</b> en open VenTrax als app.';
   }

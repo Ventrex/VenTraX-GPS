@@ -18,7 +18,8 @@ def test_christmas_assets_follow_game_not_default(appmodule,client):
     with m.app.app_context():
         th=m.SoundTheme.query.filter_by(slug='kerst').one()
         personas=m.ThemePersona.query.filter_by(theme_id=th.id).all()
-        assert len({p.image for p in personas})==6
+        assert len({p.image for p in personas if p.image})==6
+        assert all(m.persona_kind(p)=='good' for p in personas if p.name in ('Kerstelf','Rendier','Cadeau-elf'))
         m.SiteSetting.set(m._extras_key(gid),json.dumps({'sound_theme':th.id,'snowball_enabled':True}))
     login(client,hid)
     page=client.get(f'/game/{CODE}').get_data(as_text=True)

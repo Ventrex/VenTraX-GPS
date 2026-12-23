@@ -37,7 +37,7 @@ const create=(sessionKey,lobby=false)=>root.VXTracking.createTracker({sessionKey
   watcherCallback(fix());await tick();
   assert.ok(fixes&&wakes);assert.equal(status,'active');
   assert.equal(await root.VXTracking.shouldStartLobby('future-game'),true);
-  await lobby.refresh();assert.equal(reads,1);
+  await lobby.refresh();assert.equal(reads,0,'ambiguous permission uses existing watch without another request');
   lobby.stop();
   // Same game after a page reload, new tracker, permission still prompt.
   const game=create('a');game.start();await tick();game.resume();game.start();
@@ -46,7 +46,7 @@ const create=(sessionKey,lobby=false)=>root.VXTracking.createTracker({sessionKey
   permission='denied';await game.refresh();assert.equal(status,'active','misleading query cannot defeat a real watch');
   document.visibilityState='hidden';const count=reads;
   game.resume();await game.refresh();assert.equal(reads,count);
-  document.visibilityState='visible';game.resume();await tick();assert.ok(reads>count);
+  document.visibilityState='visible';permission='granted';game.resume();await tick();assert.ok(reads>count);
   game.stop();
   // No session markers in a new tab; the prior activation is for the site, not a game.
   storage.clear();permission='unknown';
@@ -62,6 +62,6 @@ const create=(sessionKey,lobby=false)=>root.VXTracking.createTracker({sessionKey
   nextGame.start(true);await tick();assert.equal(watches,6);watcherCallback(fix());assert.equal(status,'active');nextGame.stop();
   // Even an ambiguous/denied API query on an already joined game cannot stop the actual geolocation call.
   persistent.clear();storage.clear();permission='denied';
-  const reload=create('c');reload.start();await tick();assert.equal(watches,7);watcherCallback(fix());assert.equal(status,'active');
+  const reload=create('c');reload.start();await tick();assert.equal(watches,6);assert.equal(status,'consent');reload.start(true);await tick();assert.equal(watches,7);watcherCallback(fix());assert.equal(status,'active');
   reload.stop();
 })().catch(err=>{console.error(err);process.exit(1)});

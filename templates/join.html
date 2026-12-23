@@ -26,7 +26,7 @@
         <label class="form-label" style="text-align:center;display:block">Spelcode</label>
         <input name="code" id="codeI" class="form-control"
                style="text-align:center;font-family:var(--hfont);font-size:34px;font-weight:700;letter-spacing:10px;text-transform:uppercase;padding:16px"
-               placeholder="ABCD12" maxlength="6" autocomplete="off" required autofocus>
+               placeholder="ABCD12" value="{{ prefill or '' }}" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
       </div>
       <button type="submit" class="btn btn-hunter btn-full btn-lg">
         <i class="fas fa-search"></i> Zoeken & Joinen
@@ -51,6 +51,10 @@ function showManual(){ document.getElementById('joinChoice').style.display='none
   const ch = document.getElementById('joinChoice'); ch.style.display = 'flex';
   if (!('BarcodeDetector' in window)) document.getElementById('scanNote').style.display = 'block';
 })();
+document.getElementById('codeI').addEventListener('paste',function(e){
+  const raw=e.clipboardData?.getData('text')||'';const m=raw.match(/[?&]code=([A-Z0-9]{6})/i)||raw.match(/\/join\/([A-Z0-9]{6})\/guest/i);
+  if(m){e.preventDefault();this.value=m[1].toUpperCase();}
+});
 document.getElementById('codeI').addEventListener('input',function(){
   this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'');
 });

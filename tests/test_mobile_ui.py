@@ -8,9 +8,10 @@ def test_theme_personas_stay_separate(appmodule):
         kerst=m.SoundTheme.query.filter_by(slug='kerst').one()
         sint=m.SoundTheme.query.filter_by(slug='sinterklaas').one()
         assert 'Pakjespiet' not in m.theme_codenames(kerst,'runner')
-        assert 'Cadeau-elf' in m.theme_codenames(kerst,'runner')
-        assert 'Pakjespiet' in m.theme_codenames(sint,'runner')
-        assert len(m.theme_codenames(sint,'hunter'))==3
+        assert 'Cadeau-elf' in m.theme_codenames(kerst,'hunter')
+        assert 'Kerstelf' not in m.theme_codenames(kerst,'runner')
+        assert 'Pakjespiet' in m.theme_codenames(sint,'hunter')
+        assert len(m.theme_codenames(sint,'hunter'))==6
         assert len(m.theme_codenames(sint,'runner'))==3
         m.init_db()
         assert len(m.theme_codenames(sint,'runner'))==3

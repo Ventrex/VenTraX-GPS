@@ -158,6 +158,7 @@ details.more summary::-webkit-details-marker{display:none}
 .wz-question-sub{font-size:13px;color:var(--text2);margin:-4px 0 14px;line-height:1.45}
 @media(max-width:600px){.wz{padding-top:18px}.wz-sub{display:none}.wz-prog{margin-top:16px}.wz-step{margin-bottom:15px}}
 @media(max-width:440px){.wz-setting.panel{margin-bottom:8px}.wz-setting>summary{min-height:54px;padding:8px 12px;gap:9px;font-size:15px}.wz-setting>summary .panel-ic{width:34px;height:34px}.wz-setting-body{padding:13px}.wz-state{font-size:11px}}
+.pf-quick{display:grid;gap:12px;padding:18px;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--border));background:var(--bg3);border-radius:16px;margin:12px 0}.pf-quick small{display:block;color:var(--text2);margin-top:5px}.pf-quick input{width:100%;accent-color:var(--accent)}.pf-quick label{display:flex;justify-content:space-between}.wz-setting[hidden]{display:none!important}.pick{transition:transform .18s ease,border-color .18s ease}.pick:active{transform:scale(.985)}.pick.sel{box-shadow:0 0 0 2px var(--accent),0 12px 28px #0005}.pick-t{letter-spacing:.015em} @media(prefers-reduced-motion:reduce){.pick{transition:none}}
 </style>
 {% endblock %}
 
@@ -282,6 +283,8 @@ details.more summary::-webkit-details-marker{display:none}
           <div class="pick" id="style-survival" onclick="selectGameStyle('survival')">
             <div class="{{ 'bg' if img('img_style_survival') else 'ph' }}" data-vx-picture="img_style_survival" {% if img('img_style_survival') %}style="background-image:url('{{ img('img_style_survival') }}')"{% endif %}><i class="fas fa-skull-crossbones" {% if img('img_style_survival') %}style="display:none"{% endif %}></i></div>
             <div class="pick-ck"><i class="fas fa-check"></i></div><div class="pick-body"><div class="pick-t">Survival</div><div class="pick-d">Verzamel loot, ontwijk vallen en blijf in de veilige zone.</div></div></div>
+          <div class="pick" id="style-zombie" onclick="selectGameStyle('zombie')">
+            <div class="ph"><i class="fas fa-biohazard"></i></div><div class="pick-ck"><i class="fas fa-check"></i></div><div class="pick-body"><div class="pick-t">Zombie Survival</div><div class="pick-d">Overleef de horde, verzamel voorraden en blijf binnen de veilige zone.</div></div></div>
           <div class="pick" id="style-custom" onclick="selectGameStyle('custom')">
             <div class="{{ 'bg' if img('img_style_custom') else 'ph' }}" data-vx-picture="img_style_custom" {% if img('img_style_custom') %}style="background-image:url('{{ img('img_style_custom') }}')"{% endif %}><i class="fas fa-sliders" {% if img('img_style_custom') %}style="display:none"{% endif %}></i></div>
             <div class="pick-ck"><i class="fas fa-check"></i></div><div class="pick-body"><div class="pick-t">Custom</div><div class="pick-d">Maak je eigen spel met alle opties.</div></div></div>
@@ -337,7 +340,8 @@ details.more summary::-webkit-details-marker{display:none}
         <div class="pts-c r"><small><i class="fas fa-person-running"></i> Runners</small><b id="multiR2">x1.25</b></div>
       </div>
 
-      <p class="wz-question">Welke regels wil je aanpassen?</p>
+      <p class="wz-question">Stel je speelveld in</p>
+        <label class="set" style="margin-bottom:12px"><span>Geavanceerde spelregels tonen</span><span class="switch"><input id="showRules" type="checkbox" onchange="applyStyleVisibility()"><span class="slider"></span></span></label>
         <details class="panel wz-setting">
         <summary><span class="panel-ic" style="--c:var(--warn)"><i class="fas fa-heart"></i></span><span class="setting-name">Deelname &amp; levens</span></summary>
         <div class="wz-setting-body">
@@ -350,7 +354,7 @@ details.more summary::-webkit-details-marker{display:none}
           </div>
           <p class="pts-note">Per telefoon / deelnemend team, 1–10 levens. In de lobby pas je dit per team aan. De bestaande zonebalk staat hier los van.</p>
         </div></details>
-      <details class="panel wz-setting">
+      <details class="panel wz-setting" data-advanced-rule>
         <summary><span class="panel-ic" style="--c:var(--hunter)"><i class="fas fa-crosshairs"></i></span><span class="setting-name">Hunter-regels</span></summary>
         <div class="wz-setting-body">
 
@@ -399,7 +403,7 @@ details.more summary::-webkit-details-marker{display:none}
         </div>
       </div></details>
 
-      <details class="panel wz-setting" id="customSettings">
+      <details class="panel wz-setting" id="customSettings" data-advanced-rule>
         <summary><span class="panel-ic" style="--c:var(--runner)"><i class="fas fa-person-running"></i></span><span class="setting-name">Runner-regels</span></summary>
         <div class="wz-setting-body">
 
@@ -475,6 +479,12 @@ details.more summary::-webkit-details-marker{display:none}
           <button type="button" class="btn btn-ghost btn-sm" onclick="loadByCode()"><i class="fas fa-download"></i> Laden</button>
         </div>
 
+        <div class="pf-quick">
+          <div><strong>Maak snel een rond speelveld</strong><small>Versleep de kaart naar het gewenste centrum, kies een straal en maak het veld.</small></div>
+          <label for="quickRadius">Straal <b id="quickRadiusLabel">300 m</b></label>
+          <input type="range" id="quickRadius" min="100" max="2000" step="50" value="300" oninput="document.getElementById('quickRadiusLabel').textContent=this.value+' m';previewQuickField()">
+          <button type="button" class="btn btn-primary btn-full" onclick="quickPlayfield()"><i class="fas fa-circle"></i> Maak rond speelveld</button>
+        </div>
         <div class="pf-modes" id="pfModes">
           <button type="button" class="on" data-m="field" onclick="setPfMode('field')"><img class="pf-ico" data-vx-img="img_pf_field" {% if img('img_pf_field') %}src="{{ img('img_pf_field') }}"{% else %}hidden{% endif %} alt=""><span data-vx-fallback="img_pf_field" {% if img('img_pf_field') %}hidden{% endif %}><i class="fas fa-draw-polygon"></i></span><span>Veld</span></button>
           <button type="button" data-m="circle" onclick="setPfMode('circle')"><img class="pf-ico" data-vx-img="img_pf_circle" {% if img('img_pf_circle') %}src="{{ img('img_pf_circle') }}"{% else %}hidden{% endif %} alt=""><span data-vx-fallback="img_pf_circle" {% if img('img_pf_circle') %}hidden{% endif %}><i class="fas fa-ban"></i></span><span>Verboden zone</span></button>
@@ -515,7 +525,8 @@ details.more summary::-webkit-details-marker{display:none}
     <!-- ===================== 4. STIJL & SFEER ===================== -->
     <div class="step" id="step5">
       <p class="wz-question">Wat wil je toevoegen?</p>
-      <p class="wz-question-sub">Open een onderdeel, zet het aan of uit en kies de instellingen. Je spelstijl vult alvast keuzes in.</p>
+      <p class="wz-question-sub">De gekozen spelstijl staat klaar. Pas alleen aan wat je nodig hebt.</p>
+      <label class="set" style="margin-bottom:12px"><span>Alle geavanceerde onderdelen tonen</span><span class="switch"><input type="checkbox" id="showAdvanced" onchange="applyStyleVisibility()"><span class="slider"></span></span></label>
       <details class="panel wz-setting" id="extrasPanel" data-feat="loot">
         <summary><span class="panel-ic" style="--c:var(--hunter)"><i class="fas fa-box-open"></i></span><span class="setting-name">Lootboxen &amp; extra’s</span><span class="wz-state" id="extraState"></span></summary>
         <div class="wz-setting-body">
@@ -680,8 +691,8 @@ function goStep(n){
   document.getElementById('btnNext').style.display=n<6?'':'none';
   document.getElementById('createBtn').style.display=n===6?'':'none';
   if(n===6) buildSummary();
-  if(n===4||n===5)refreshFeatureStates();
-  if(n===4) setTimeout(()=>{initPlayfieldMap();refreshFeatureStates();},80);
+  if(n===4||n===5)applyStyleVisibility();
+  if(n===4) setTimeout(()=>{document.getElementById('pfPanel').open=true;showPlayfieldMap();refreshFeatureStates();},80);
   window.scrollTo({top:0,behavior:'smooth'});
 }
 function classesOk(){
@@ -692,6 +703,7 @@ function classesOk(){
   return false;
 }
 function nextStep(){
+  if(currentStep===4 && document.getElementById('gameStyleInput').value==='zombie' && pfPoints.length<3){document.getElementById('pfPanel').open=true;showToast('Maak eerst een veilig speelveld voor Zombie Survival.','warn');return;}
   if(currentStep===5 && !classesOk()) return;
   if(currentStep===1){
     const nm=document.querySelector('[name=name]');
@@ -913,7 +925,8 @@ const STYLE_INFO={
   battlefield:{name:'Battlefield',loot:false,zone:true,missions:false,extras:['extra_landmine','extra_laser','extra_tripwire'],text:'Met krimpende zone en vallen (landmijn, laser, tripwire). De zone werkt het best met een getekend speelveld.'},
   stealth:{name:'Shadow Ops',loot:true,zone:true,missions:true,extras:['extra_tripwire','feat_hacker','feat_glitch','extra_echo','extra_shelter'],text:'Krimpende zone, missies voor runners, lootboxen en sluipextra\'s: tripwire, hacker, glitch, echo en schuilkelders.'},
   custom:{name:'Custom',custom:true,loot:true,zone:true,missions:true,extras:[],text:'Je stelt alle onderdelen zelf in.'},
-  survival:{name:'Survival',loot:true,zone:true,missions:false,extras:['extra_landmine','extra_laser'],text:'Krimpende zone, lootboxen en vallen (landmijn, laser).'}
+  survival:{name:'Survival',loot:true,zone:true,missions:false,extras:['extra_landmine','extra_laser'],text:'Krimpende zone, lootboxen en vallen (landmijn, laser).'},
+  zombie:{name:'Zombie Survival',loot:true,zone:true,missions:false,extras:['extra_shelter'],text:'Hunters zijn zombies; runners zijn overlevenden. Overleef tot de timer afloopt, gebruik voorraadkisten en schuilplaatsen. Voeg zombie-bots toe in de lobby.'}
 };
 const ALL_EXTRAS=['extra_landmine','extra_laser','extra_tripwire','feat_hacker','feat_glitch','extra_echo','extra_shelter'];
 function selectGameStyle(style, opts){
@@ -926,6 +939,12 @@ function selectGameStyle(style, opts){
   });
   if(opts.preset!==false && !STYLE_INFO[style].custom){
     const st=STYLE_INFO[style];
+    if(style==='zombie'){
+      const id=Object.keys(THEME_PREVIEWS).find(id=>THEME_PREVIEWS[id].slug==='zombiesurvival');
+      if(id){document.getElementById('soundThemeSelect').value=id;previewSelectedTheme();}
+      document.getElementById('runnerLives').value=3;
+      document.getElementById('hunterLives').value=1;
+    }
     // The style decides which features and extras are on; "Zelf alles aanpassen" lets you change everything.
     setNamedCheck('extra_dropboxes',st.loot);
     ALL_EXTRAS.forEach(n=>setNamedCheck(n,st.extras.includes(n)));
@@ -955,6 +974,13 @@ function refreshFeatureStates(){
 function applyStyleVisibility(){
   const st=STYLE_INFO[document.getElementById('gameStyleInput').value]||STYLE_INFO.classic;
   const sum=document.getElementById('styleSummary');if(sum)sum.innerHTML='<b>'+st.name+'</b>: '+st.text;
+  const showAll = st.custom || document.getElementById('showAdvanced')?.checked;
+  document.querySelectorAll('[data-advanced-rule]').forEach(el=>{el.hidden=!(st.custom||document.getElementById('showRules')?.checked);});
+  document.querySelectorAll('#step5 details[data-feat]').forEach(el=>{
+    const f=el.dataset.feat;
+    el.hidden=!(showAll || st[f] || (f==='loot' && st.extras.length));
+  });
+  document.querySelectorAll('#step5 details:not([data-feat])').forEach(el=>{el.hidden=!showAll;});
   refreshFeatureStates();
 }
 document.getElementById('gf').addEventListener('change',refreshFeatureStates);
@@ -1154,7 +1180,7 @@ function initPlayfieldMap(){
     pfMap=L.map('playfieldMap',{zoomControl:true,attributionControl:false}).setView([52.15,5.38],14);
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19}).addTo(pfMap);
     L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,opacity:.65}).addTo(pfMap);
-    pfMap.on('click', onMapClick);
+    pfMap.on('click', onMapClick);pfMap.on('moveend',previewQuickField);
     pfMap.on('zoomend', ()=>drawPlayfield(false));
     if(IMPORT_ZONE && IMPORT_ZONE.data){
       loadPlayfieldData(IMPORT_ZONE.data);
@@ -1174,6 +1200,25 @@ async function centerPlayfieldOnMe(allowPrompt=true){
   navigator.geolocation.getCurrentPosition(pos=>{
     pfCenteredOnGps=true; pfMap.setView([pos.coords.latitude,pos.coords.longitude],16);
   },()=>{ if(!pfCenteredOnGps) showToast('Kon je locatie niet ophalen', 'warn'); }, {enableHighAccuracy:true,timeout:7000,maximumAge:15000});
+}
+let quickPreview=null;
+function previewQuickField(){
+  if(!pfMap||typeof L==='undefined'||pfPoints.length)return;
+  const radius=Number(document.getElementById('quickRadius').value);
+  if(!quickPreview)quickPreview=L.circle(pfMap.getCenter(),{radius,color:'#a3e635',weight:2,dashArray:'6 5',fillOpacity:.08,interactive:false}).addTo(pfMap);
+  else quickPreview.setLatLng(pfMap.getCenter()).setRadius(radius);
+}
+function quickPlayfield(){
+  if(!pfMap){showPlayfieldMap();return;}
+  if(pfPoints.length && !confirm('Huidige veldgrens vervangen? Verboden zones blijven behouden.'))return;
+  const c=pfMap.getCenter(), radius=Number(document.getElementById('quickRadius').value), R=6371000;
+  const rad=Math.PI/180, lat=c.lat*rad, lon=c.lng*rad, d=radius/R;
+  pfPoints=Array.from({length:24},(_,i)=>{
+    const a=2*Math.PI*i/24, y=Math.asin(Math.sin(lat)*Math.cos(d)+Math.cos(lat)*Math.sin(d)*Math.cos(a));
+    const x=lon+Math.atan2(Math.sin(a)*Math.sin(d)*Math.cos(lat),Math.cos(d)-Math.sin(lat)*Math.sin(y));
+    return {lat:y/rad,lng:((x/rad+540)%360)-180};
+  });
+  if(quickPreview){pfMap.removeLayer(quickPreview);quickPreview=null;}setPfMode('field');drawPlayfield();pfMap.fitBounds(L.latLngBounds(pfPoints.map(p=>[p.lat,p.lng])),{padding:[25,25],maxZoom:17});
 }
 function onMapClick(e){
   const lat=e.latlng.lat, lng=e.latlng.lng;
@@ -1213,7 +1258,7 @@ function placeRadiusHandle(){
   const f=pfForb[pfSel]; if(!f||f.type!=='circle'||!pfSelLayers.handle) return;
   pfSelLayers.handle.setLatLng([f.lat, f.lng+f.radius/(111320*Math.cos(f.lat*Math.PI/180))]);
 }
-function addPlayfieldPoint(lat,lng){pfPoints.push({lat,lng});drawPlayfield();}
+function addPlayfieldPoint(lat,lng){if(quickPreview){pfMap.removeLayer(quickPreview);quickPreview=null;}pfPoints.push({lat,lng});drawPlayfield();}
 function finishLine(){
   if(pfDraft.length<2){ showToast('Tik minimaal 2 punten voor een lijn.','warn'); return; }
   pfForb.push({type:'line',points:pfDraft,width:parseInt(document.getElementById('pfWid').value,10)});
