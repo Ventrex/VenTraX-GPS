@@ -455,7 +455,42 @@ let gpsRequesting = false;
 
 // â”€â”€ WebSocket â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 let ws, wsRetry = 500, wsRetryTimer=null;
+let gameFrame = null;
+function enterGame() {
+  if (gameFrame) return;
+  const url = '/game/' + CODE;
+  if (!lobbyTracker || !lobbyTracker.handoff) return location.replace(url);
+  // Keep the document that owns watchPosition alive. Only the matching
+  // same-origin dashboard may take over the location callbacks.
+  const frame = gameFrame = document.createElement('iframe');
+  frame.title = 'VenTrax';
+  frame.allow = 'geolocation; camera; microphone; screen-wake-lock; fullscreen';
+  frame.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483647;background:#101018';
+  let claimed = false;
+  window.takeGameTracker = (source, callbacks) => {
+    if (source !== frame.contentWindow || source.location.pathname !== url) return null;
+    const active = lobbyTracker.handoff(callbacks);
+    claimed = true;
+    return active;
+  };
+  clearTimeout(wsRetryTimer);
+  if (ws) { ws.onclose = ws.onmessage = null; ws.close(); }
+  clearInterval(countdownTimer);
+  clearInterval(lobbyPoll);
+  clearInterval(lobbyPing);
+  lobbyTracker.handoff({sessionKey:CODE+'-'+MY_ID});
+  history.replaceState(null, '', url);
+  frame.onload = () => {
+    const path = frame.contentWindow.location;
+    if (!claimed && path.href !== "about:blank") lobbyTracker.stop();
+    if (path.pathname !== url && path.href !== 'about:blank') location.replace(path.href);
+  };
+  frame.src = url;
+  document.body.appendChild(frame);
+  for (const el of document.body.children) if (el !== frame) el.inert = true;
+}
 function connectWS() {
+  if(gameFrame)return;
   if(ws&&ws.readyState<=1)return;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   ws = new WebSocket(`${proto}://${location.host}/ws/${CODE}`);
@@ -469,7 +504,7 @@ function connectWS() {
       case 'player_role_change': updateRoleBadge(d.user_id, d.role); break;
       case 'settings_updated':   onSettingsUpdate(d); break;
       case 'countdown_start':    triggerCountdown(d); break;
-      case 'game_started': window.location.href='/game/'+CODE; break;
+      case 'game_started': enterGame(); break;
       case 'player_joined':      addPlayerToDOM(d); break;
       case 'player_left':        removePlayerFromDOM(d.user_id); break;
     }
@@ -478,7 +513,7 @@ function connectWS() {
 }
 // Connect immediately, with one heartbeat even after reconnects.
 connectWS();
-setInterval(()=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({event:'ping'}));},25000);
+const lobbyPing=setInterval(()=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({event:'ping'}));},25000);
 window.addEventListener('online',connectWS);
 
 // â”€â”€ Add new player to DOM â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -580,7 +615,8 @@ async function enableZonePush(){
   }catch(e){status.textContent=e.message||'Meldingen niet beschikbaar.';button.disabled=false;}
 }
 function enableGPS(fromGate=false, allowPrompt=true) {
-  if ((GAME_STATUS !== 'lobby'||countdownStarted) && allowPrompt) {location.href='/game/'+CODE;return;}
+  if(gameFrame)return;
+  if ((GAME_STATUS !== 'lobby'||countdownStarted) && allowPrompt) {enterGame();return;}
   if (!navigator.geolocation) { showGpsErr('GPS niet ondersteund.'); return; }
   VXSound.unlock();
   if (!lobbyTracker) lobbyTracker=VXTracking.createTracker({lobby:true,sessionKey:CODE+'-'+MY_ID,
@@ -612,14 +648,14 @@ function enableGPS(fromGate=false, allowPrompt=true) {
         document.getElementById('btnGpsOn').style.display='none';document.getElementById('btnGpsOff').style.display='';
         document.getElementById('btnReady').disabled=false;
         updateGpsBadge(MY_ID,true);
-        if(GAME_STATUS==='active')location.href='/game/'+CODE;
+        if(GAME_STATUS==='active')enterGame();
       }catch(e){showGpsErr(e.message||'Verbinding verbroken');}
       finally{lobbyBusy=false;}
     }});
   lobbyTracker.start(allowPrompt);
 }
 window.addEventListener('pagehide',()=>lobbyTracker?.stop());
-window.addEventListener('pageshow',()=>{if(lobbyTracker)lobbyTracker.start(false);});
+window.addEventListener('pageshow',()=>{if(!gameFrame&&lobbyTracker)lobbyTracker.start(false);});
 
 function botDifficultyHint(){
   const hints={easy:'Makkelijk: loopt waar mogelijk bewust om en reageert trager. Automatisch tempo: rustig lopen (~3 km/u).',medium:'Normaal: slimme routes, normale wandelsnelheid (~5 km/u).',hard:'Moeilijk: neemt de kortste begaanbare route en reageert sneller. Automatisch tempo: joggen (~8,6 km/u).'};
@@ -852,7 +888,7 @@ function triggerCountdown(d) {
     countdownTimer = null;
     numEl.textContent = 'GO!';
     overlay.classList.remove('show');
-    setTimeout(() => { window.location.href = '/game/' + CODE; }, 450);
+    setTimeout(() => { enterGame(); }, 450);
   };
   const render = () => {
     const sec = Math.ceil((deadline - Date.now()) / 1000);
@@ -893,17 +929,17 @@ function leaveLobby() {
 // This ensures players appear even if WS packet was missed
 let lobbySyncBusy=false;
 function syncLobby() {
-  if(lobbySyncBusy)return;lobbySyncBusy=true;
+  if(gameFrame||lobbySyncBusy)return;lobbySyncBusy=true;
   fetch('/api/game/' + CODE + '/lobby_state',{signal:AbortSignal.timeout?AbortSignal.timeout(10000):undefined})
     .then(r => r.json())
     .then(d => {
-      if (!d || d.error) return;
+      if (gameFrame || !d || d.error) return;
       if (d.countdown_remaining > 0) {
         triggerCountdown({seconds: d.countdown_remaining, countdown_until: d.countdown_until, headstart_minutes: d.headstart_minutes});
         return;
       }
       if (d.status === 'active') {
-        location.href='/game/'+CODE;
+        enterGame();
         return;
       }
       // Add any missing players
@@ -932,7 +968,7 @@ function syncLobby() {
     .catch(() => {}).finally(()=>{lobbySyncBusy=false;});
 }
 // Poll every 3 seconds â€” reliable fallback for missed WS events
-setInterval(syncLobby, 3000);
+const lobbyPoll=setInterval(syncLobby, 3000);
 syncLobby(); // immediate first call
 
 // â”€â”€ Auto-redirect if game already active â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

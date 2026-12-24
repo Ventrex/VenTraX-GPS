@@ -202,3 +202,42 @@ def test_announcement_comes_halfway_the_interval():
     pts = zone.regular_polygon(LAT, LON, 600, 16)
     state, ev = zone.step({"phase": 1}, 300 + 600 + 480 - 240, cfg, pts, random.Random(8))
     assert ev and ev[0][0] == "warn" and ev[0][1]["in_sec"] == 240
+
+
+def test_warning_centres_outline_and_marker_on_all_players_and_freezes_target():
+    points = zone.regular_polygon(LAT, LON, 1000)
+    players = [{'lat': LAT, 'lng': LON + x / zone._kx(LAT)} for x in (-100, 200, 260)]
+    cfg = dict(headstart_sec=0, first_sec=120, interval_sec=240, warning_sec=60, factor=.7)
+    state, events = zone.step({}, 60, cfg, points, players=players)
+    kind, warning = events[0]
+    assert kind == 'warn'
+    for pos in (warning['center'], dict(zip(('lat', 'lng'), zone.centroid(warning['points'])))):
+        assert abs((pos['lng']-LON)*zone._kx(LAT)-120) < .1
+    _, events = zone.step(state, 120, cfg, points, players=players[:1])
+    assert events[0][1]['center'] == warning['center']
+    assert events[0][1]['points'] == warning['points']
+
+
+def test_average_in_red_circle_or_strip_moves_to_nearby_playable_ground():
+    points = zone.regular_polygon(LAT, LON, 1000)
+    players = [{'lat': LAT, 'lng': LON + x / zone._kx(LAT)} for x in (-200, 200)]
+    for obstacle in [dict(type='circle', lat=LAT, lng=LON, radius=60),
+                     dict(type='line', width=40, points=[dict(lat=LAT+d, lng=LON) for d in (-.01,.01)])]:
+        outline, c = zone.shrink_polygon(points, forbidden=[obstacle], players=players)
+        assert outline != points
+        assert zone.point_in_polygon(c['lat'], c['lng'], outline)
+        dx = (c['lng']-LON)*zone._kx(LAT)
+        dy = (c['lat']-LAT)*zone.M_LAT
+        if obstacle['type'] == 'circle':
+            assert 60 < (dx**2+dy**2)**.5 < 65
+        else:
+            assert 20 < abs(dx) < 25
+
+
+def test_edge_group_keeps_outline_inside_old_field():
+    field = zone.regular_polygon(LAT, LON, 900)
+    player = dict(lat=LAT+.007, lng=LON)
+    outline, c = zone.shrink_polygon(field, players=[player])
+    assert outline != field and zone.centroid(outline)[0] > LAT+.002
+    assert all(zone.point_in_polygon(p['lat'], p['lng'], field) for p in outline)
+    assert zone.point_in_polygon(c['lat'], c['lng'], outline)
