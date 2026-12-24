@@ -44,7 +44,7 @@ def _scaled(points, center, factor):
             for p in points]
 
 
-def shrink_polygon(points, factor=0.7, rng=None, forbidden=None):
+def shrink_polygon(points, factor=0.7, rng=None, forbidden=None, players=None):
     """Retain the requested fraction of *playable* area, including irregular fields.
 
     Work in local metres rather than lat/lon degrees. Never replace a concave field
@@ -53,8 +53,8 @@ def shrink_polygon(points, factor=0.7, rng=None, forbidden=None):
     If no safe contiguous outline meets the area target, keep the current field.
     """
     from shapely.geometry import Polygon, Point, LineString, box
-    from shapely.ops import unary_union
-    from shapely.affinity import scale, rotate
+    from shapely.ops import unary_union, nearest_points
+    from shapely.affinity import scale, rotate, translate
     rng = rng or random.Random()
     c0 = centroid(points)
     kx = max(1e-6, _kx(c0[0]))
@@ -69,7 +69,7 @@ def shrink_polygon(points, factor=0.7, rng=None, forbidden=None):
     for f in forbidden or []:
         try:
             if f['type'] == 'circle':
-                obstacles.append(Point(xy(f)).buffer(float(f['radius']), quad_segs=12))
+                obstacles.append(Point(xy(f)).buffer(float(f['radius']), quad_segs=32))
             elif f['type'] == 'line':
                 obstacles.append(LineString([xy(p) for p in f['points']]).buffer(float(f['width']) / 2))
         except (ValueError, KeyError, TypeError):
@@ -84,6 +84,17 @@ def shrink_polygon(points, factor=0.7, rng=None, forbidden=None):
     inner = old.buffer(-0.15)
     if inner.is_empty:
         return points, ll(playable.representative_point().coords[0])
+    # Freeze the equal-weight player mean at announcement time. Keep a
+    # clearance for rounding, buffered curves and differences in map scale.
+    spots = [xy(p) for p in players or [] if all(isinstance(p.get(k), (int, float))
+             and math.isfinite(p[k]) for k in ('lat', 'lng'))]
+    aim = None
+    if spots:
+        avg = Point(sum(x for x, _ in spots)/len(spots), sum(y for _, y in spots)/len(spots))
+        allowed = playable.buffer(-3)
+        if allowed.is_empty:
+            return points, ll(playable.representative_point().coords[0])
+        aim = nearest_points(avg, allowed)[1]
     best = None
     def consider(poly):
         nonlocal best
@@ -96,21 +107,54 @@ def shrink_polygon(points, factor=0.7, rng=None, forbidden=None):
         if ratio < factor ** 2 - .015 or ratio > .995 or safe.is_empty:
             return False
         score = abs(safe.area - target) / playable.area
-        if best is None or score < best[0]:
-            best = (score, poly, safe)
+        if score > .03:
+            return False
+        rank = (score,)
+        if aim is not None:
+            # Favour a zone around the group, including for concave outlines.
+            rank = (not poly.covers(aim), max(0, score-.006), poly.centroid.distance(aim), score)
+        if best is None or rank < best[3]:
+            best = (score, poly, safe, rank)
         return score <= .006
     # Preserve the shape and move the centre in ordinary convex playfields.
     radius = mean_radius_m(points)
-    for off_factor in (.25, .12, 0):
-        for _ in range(8 if off_factor else 1):
-            angle = rng.uniform(0, 2 * math.pi)
-            off = rng.uniform(0, off_factor * radius)
-            origin = (math.cos(angle)*off, math.sin(angle)*off)
-            candidate = scale(old, xfact=factor, yfact=factor, origin=origin)
-            if consider(candidate):
+    if aim is not None:
+        # Translate the actual outline, not only the marker. When players are
+        # near an edge, move only as far as containment permits.
+        origin = old.centroid
+        def placed(f):
+            shape = scale(old, xfact=f, yfact=f, origin=origin)
+            dx, dy = aim.x-origin.x, aim.y-origin.y
+            def move(t):
+                return translate(shape, xoff=dx*t, yoff=dy*t)
+            full = move(1)
+            if inner.covers(full) or not inner.covers(shape):
+                return full
+            lo, hi = 0., 1.
+            for _ in range(14):
+                mid = (lo+hi)/2
+                if inner.covers(move(mid)): lo = mid
+                else: hi = mid
+            return move(lo)
+        if not consider(placed(factor)):
+            lo, hi = 0., 1.
+            for _ in range(15):
+                f = (lo+hi)/2
+                candidate = placed(f)
+                consider(candidate)
+                if candidate.difference(blocked).area < target: lo = f
+                else: hi = f
+    else:
+        for off_factor in (.25, .12, 0):
+            for _ in range(8 if off_factor else 1):
+                angle = rng.uniform(0, 2 * math.pi)
+                off = rng.uniform(0, off_factor * radius)
+                origin = (math.cos(angle)*off, math.sin(angle)*off)
+                candidate = scale(old, xfact=factor, yfact=factor, origin=origin)
+                if consider(candidate):
+                    break
+            if best and best[0] <= .006:
                 break
-        if best and best[0] <= .006:
-            break
     def tune(builder, lo, hi):
         # builder retains more geometry as parameter grows.
         for _ in range(24):
@@ -137,11 +181,16 @@ def shrink_polygon(points, factor=0.7, rng=None, forbidden=None):
     if best is None or best[0] > .03:
         c = playable.representative_point()
         return points, ll(c.coords[0])
-    _, poly, safe = best
+    _, poly, safe, _ = best
     # An excluded railway may split the zone. Announce a point in the largest safe part, not on the tracks.
     if safe.geom_type == 'MultiPolygon':
         safe = max(safe.geoms, key=lambda g: g.area)
     c = safe.representative_point()
+    if aim is not None:
+        inset = poly.buffer(-0.2).intersection(allowed)
+        if inset.is_empty:
+            return points, ll(aim.coords[0])
+        c = nearest_points(aim, inset)[1]
     result = [ll(p) for p in list(poly.exterior.coords)[:-1]]
     # Rounding and slivers are never allowed to push the new boundary outside the old one.
     if len(result) < 3 or not old.covers(Polygon([xy(p) for p in result])):
@@ -305,7 +354,7 @@ def step(state, elapsed, cfg, points, rng=None, forbidden=None, players=None):
                 events.append(('final', {'phase': state['phase']}))
                 return state, events
             factor = max(cfg['factor'], min_r / cur)      # never below the minimum: the last step is smaller
-            new_pts, center = shrink_polygon(points, factor, rng, forbidden=forbidden)
+            new_pts, center = shrink_polygon(points, factor, rng, forbidden=forbidden, players=players)
             if new_pts == points or mean_radius_m(new_pts) < min_r * .95:
                 state['final'] = True
                 events.append(('final', {'phase': state['phase']}))
