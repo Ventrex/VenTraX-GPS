@@ -25,8 +25,8 @@
         <div class="role-pick hunter-art {% if img('img_role_hunter') %}has-art{% endif %}" id="rh">
           {% if img('img_role_hunter') %}<div class="role-art" style="background-image:url('{{ img('img_role_hunter') }}')"></div>{% endif %}
           {% if not img('img_role_hunter') %}<div class="role-icon"><i class="fas fa-crosshairs" style="color:var(--hunter)"></i></div>{% endif %}
-          <div class="role-name" style="color:var(--hunter)">Hunter</div>
-          <div class="role-desc" style="font-size:13px;color:var(--text2);margin-top:4px">Jij jaagt op runners</div>
+          <div class="role-name" style="color:var(--hunter)">{{ 'Zombie' if zombie_mode else 'Hunter' }}</div>
+          <div class="role-desc" style="font-size:13px;color:var(--text2);margin-top:4px">{{ 'Jij jaagt op de overlevenden' if zombie_mode else 'Jij jaagt op runners' }}</div>
           <div style="margin-top:12px">
             <span class="badge badge-hunter"><i class="fas fa-users"></i> {{ hunters }} aanwezig</span>
           </div>
@@ -37,8 +37,8 @@
         <div class="role-pick runner-art {% if img('img_role_runner') %}has-art{% endif %}" id="rr">
           {% if img('img_role_runner') %}<div class="role-art" style="background-image:url('{{ img('img_role_runner') }}')"></div>{% endif %}
           {% if not img('img_role_runner') %}<div class="role-icon"><i class="fas fa-person-running" style="color:var(--runner)"></i></div>{% endif %}
-          <div class="role-name" style="color:var(--runner)">Runner</div>
-          <div class="role-desc" style="font-size:13px;color:var(--text2);margin-top:4px">Jij ontsnapt!</div>
+          <div class="role-name" style="color:var(--runner)">{{ 'Overlevende' if zombie_mode else 'Runner' }}</div>
+          <div class="role-desc" style="font-size:13px;color:var(--text2);margin-top:4px">{{ 'Jij overleeft de uitbraak!' if zombie_mode else 'Jij ontsnapt!' }}</div>
           <div style="margin-top:12px">
             <span class="badge badge-runner"><i class="fas fa-users"></i> {{ runners }} aanwezig</span>
           </div>
@@ -57,7 +57,7 @@ function selR(inp){
   rr.classList.toggle('selected-runner',inp.value==='runner');
   const btn=document.getElementById('subBtn');
   btn.disabled=false;
-  btn.innerHTML=`<i class="fas fa-arrow-right"></i> Ga als ${inp.value==='hunter'?'Hunter 🎯':'Runner 🏃'} naar de Lobby`;
+  btn.innerHTML=`<i class="fas fa-arrow-right"></i> Ga als ${inp.value==='hunter'?{{ ('Zombie' if zombie_mode else 'Hunter')|tojson }}:{{ ('Overlevende' if zombie_mode else 'Runner')|tojson }}} naar de Lobby`;
   btn.className='btn btn-'+(inp.value==='hunter'?'hunter':'runner')+' btn-full btn-lg';
 }
 </script>

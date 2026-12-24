@@ -34,13 +34,15 @@
   // This is a preference to start automatically, not proof of OS/browser consent.
   // Safari may report "prompt" or "unknown" although actual location reads work.
   const GEO_KEY = 'vx-geo-activated-v3';
+  const DENIED_KEY = 'vx-geo-denied-v1';
+  function deniedBefore(){try{return root.localStorage.getItem(DENIED_KEY)==='1';}catch(_){return false;}}
   function verifiedAt(key) {
     try { return Number(root.sessionStorage.getItem('vx-geo-'+key)) || 0; } catch (_) { return 0; }
   }
   function remember(key, time) {
     try {
-      if (time) root.localStorage.setItem(GEO_KEY, '1');
-      else root.localStorage.removeItem(GEO_KEY);
+      if (time) {root.localStorage.setItem(GEO_KEY, '1');root.localStorage.removeItem(DENIED_KEY);}
+      else {root.localStorage.removeItem(GEO_KEY);root.localStorage.setItem(DENIED_KEY,'1');}
     } catch (_) {}
     if (!key) return;
     try {
@@ -55,7 +57,7 @@
   }
   function recentlyVerified(key) { return previouslyActivated(key); }
   async function shouldStartLobby(key) {
-    return previouslyActivated(key) || (await permission('geolocation'))==='granted';
+    return (await permission('geolocation'))==='granted' || (!deniedBefore() && previouslyActivated(key));
   }
   function createTracker({onFix, onStatus, onWake, lobby = false, sessionKey = null}) {
     let running = false, watcher = null, wake = null, wakePending = false, startPending = false;
@@ -118,14 +120,14 @@
     }
     async function startWatch(allowPrompt = false) {
       if (!running || !visible() || startPending || fixPending || !n.geolocation) return;
-      if (watcher !== null && waitingForFirstFix) return;
+      if (watcher !== null && (waitingForFirstFix || !allowPrompt)) return;
       if(permissionLost&&!allowPrompt)return; // actual denial: no repeated dialogs
       startPending = true;
       try {
         // Joining the game is an explicit location-based activity; always try
         // the actual browser API on a fresh game document, even on refresh.
         // In the lobby, only auto-start with prior activation or real granted status.
-        if(lobby&&!allowPrompt&&!verifiedHere&&!(await shouldStartLobby(sessionKey))){
+        if(!allowPrompt&&!verifiedHere&&!(await shouldStartLobby(sessionKey))){
           status('consent');return;
         }
         if (!running || !visible()) return;
@@ -154,6 +156,9 @@
         // A confirmed fix on this document is the evidence. Never let a
         // misleading Permissions API status stop an already working watch.
         if(permissionLost||!verifiedHere)return null;
+        // A second geolocation API call can trigger another Safari permission prompt.
+        // Reuse the live watch unless the browser explicitly promises silent access.
+        if(await permission('geolocation')!=='granted')return lastFix;
         if(!running||!visible()||waitingForFirstFix)return null;
         const gen=generation;
         return new Promise(resolve=>{
@@ -172,8 +177,8 @@
       if(permissionLost)return; // don't repeatedly prompt after a real browser denial
       if (quiet > 35000) status('stale');
       if (waitingForFirstFix) return; // never create duplicate prompts
-      if (watcher === null || quiet > 25000) {
-        if (Date.now() - lastRecovery > (watcher===null ? 8000 : 20000)) {lastRecovery=Date.now();startWatch();}
+      if (watcher === null) {
+        if (Date.now() - lastRecovery > 8000) {lastRecovery=Date.now();startWatch();}
       } else if (quiet > 7000) refresh();
     }
     function resume() {
@@ -194,7 +199,7 @@
       onWake?.('released');
     }
     function start(allowPrompt = false) {
-      if (running) { if (allowPrompt) startWatch(true); return; }
+      if (running) { if (allowPrompt && (watcher===null || !lastFix || Date.now()-lastFix.timestamp>25000)) startWatch(true); return; }
       if (!n.geolocation) { status('unsupported'); return; }
       running = true; permissionLost=false; startAt = Date.now(); acquireWake(); startWatch(allowPrompt);
       ticker = setInterval(tick, 5000);

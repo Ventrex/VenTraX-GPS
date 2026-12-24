@@ -1321,7 +1321,7 @@ def save_game_extras(game, form):
         return ids or valid           # every side always has at least one class
 
     extras = {
-        'game_style': form.get('game_style') or 'classic',
+        'game_style': form.get('game_style') if form.get('game_style') in ('classic','adventure','battlefield','stealth','survival','zombie','custom') else 'classic',
         'classes_hunter': pick_classes('classes_hunter'),
         'classes_runner': pick_classes('classes_runner'),
         'dropboxes': form.get('extra_dropboxes') == 'on',
@@ -1359,6 +1359,12 @@ def save_game_extras(game, form):
         'zone_min_m': form_int('zone_min_m', 350, 50, 1000),
         'zone_transition_min': form_int('zone_transition_min', 3, 3, 15),
     }
+    if extras['game_style'] == 'zombie':
+        zombie = SoundTheme.query.filter_by(slug='zombiesurvival').first()
+        if zombie:
+            extras['sound_theme'] = zombie.id
+        extras.update(dropboxes=True, shrinking_zone=True, catch_mode='tag',
+                      runner_lives=form_int('runner_lives',3,1,10), hunter_lives=form_int('hunter_lives',1,1,10))
     SiteSetting.set(_extras_key(game.id), json.dumps(extras))
     return extras
 
@@ -1839,6 +1845,24 @@ def _random_lootbox_point(game):
         min_m, max_m = max_m, min_m
     return _destination_point(lat, lng, random.uniform(min_m, max_m), random.uniform(0, 360))
 
+THEMED_LOOT = {
+    'kerst': ('Cadeaupakket', 'Kerststerren', 'Sneeuwradar', 'Kerstmagie', 'Wintermantel', 'Sneeuwstorm', 'Warme chocolademelk'),
+    'sinterklaas': ('Pakjeszak', 'Chocolademunten', 'Pakjesspoor', 'Pepernotenboost', 'Magische mantel', 'Pepernotenwolk', 'Speculaas'),
+    'halloween': ('Griezelkist', 'Spookmunten', 'Geestenradar', 'Heksendrank', 'Spookmantel', 'Vloekgolf', 'Geneesdrank'),
+    'pasen': ('Paasmand', 'Gouden eieren', 'Eierspoor', 'Lentekracht', 'Beschermend ei', 'Lenteflits', 'Wortelsap'),
+    'koningsdag': ('Oranje verrassingskist', 'Oranjemunten', 'Feestradar', 'Koningsboost', 'Oranje schild', 'Confettigolf', 'EHBO-set'),
+    'oudennieuw': ('Feestpakket', 'Geluksmunten', 'Lichtsignaal', 'Nieuwjaarsboost', 'Feestschild', 'Lichtflits', 'EHBO-set'),
+    'zomer': ('Strandtas', 'Zonneschelpen', 'Strandradar', 'Zonneboost', 'Zonneschild', 'Watergolf', 'Verfrissing'),
+    'gaming': ('Power-up kist', 'XP', 'Minimap-scan', 'Overdrive', 'Forcefield', 'Stun pulse', 'Health pack'),
+    'film': ('Rekwisietenkoffer', 'Filmsterren', 'Spoorzoeker', 'Actieboost', 'Stuntschild', 'Lichtflits', 'EHBO-kit'),
+    'neon': ('Datakluis', 'Credits', 'Scanner', 'Overclock', 'Energieschild', 'EMP', 'Medkit'),
+    'zombiesurvival': ('Voorraadkist', 'Overlevingspunten', 'Infectiescanner', 'Adrenaline', 'Pantservest', 'Stoorzender', 'EHBO-kit'),
+}
+def loot_theme(game):
+    theme = get_game_sound_theme(game)
+    words = THEMED_LOOT.get(theme.slug if theme else '', ('Dropbox','Punten','Intel','Power','Schild','EMP','Medkit'))
+    return dict(zip(('box','points','intel','cooldown','shield','emp','medkit'), words))
+
 def get_game_lootboxes(game):
     extras = get_game_extras(game)
     if not extras.get('dropboxes'):
@@ -1871,6 +1895,8 @@ def get_game_lootboxes(game):
     teams = (['all'] * int(extras.get('dropboxes_global') or 0) +
              ['hunter'] * int(extras.get('dropboxes_per_team') or 0) +
              ['runner'] * int(extras.get('dropboxes_per_team') or 0))
+    if extras.get('game_style') == 'zombie':
+        teams = ['runner'] * total
     boxes = []
     for i, team in enumerate(teams[:total], start=1):
         lat, lng = _random_lootbox_point(game)
@@ -1892,8 +1918,13 @@ def api_claim_lootbox(code, box_id):
     me = GamePlayer.query.filter_by(game_id=game.id, user_id=current_user.id).first()
     if not me: return jsonify(error='Niet in spel'), 403
     if game.status != 'active': return jsonify(error='Spel niet actief'), 400
-    if me.last_lat is None or me.last_lon is None:
-        return jsonify(error='GPS nog niet klaar'), 400
+    if me.is_caught or me.is_offline or me.is_paused or get_game_pause_state(game).get('active'):
+        return jsonify(error='Nu niet beschikbaar'), 400
+    if me.last_lat is None or me.last_lon is None or gps_age(me) is None or gps_age(me) > 25:
+        return jsonify(error='Wacht op actuele GPS'), 400
+    words = loot_theme(game)
+    if get_game_extras(game).get('game_style') == 'zombie' and me.role != 'runner':
+        return jsonify(error='Alleen overlevenden kunnen voorraden verzamelen.'), 403
     boxes = get_game_lootboxes(game)
     box = next((b for b in boxes if int(b.get('id', -1)) == box_id), None)
     if not box: return jsonify(error='Dropbox niet gevonden'), 404
@@ -1968,7 +1999,15 @@ def api_claim_lootbox(code, box_id):
     if mission_pts:
         messages.append(f'missie gehaald +{_fmt_pts(mission_pts)}')
         details.append({'type': 'points_big', 'title': f'+{_fmt_pts(mission_pts)} punten', 'sub': 'Missie gehaald', 'rare': True})
-    msg = 'Dropbox geopend: ' + ', '.join(messages)
+    for detail in details:
+        kind = detail['type']
+        if kind.startswith('points_'):
+            detail['title'] = detail['title'].replace('punten', words['points'].lower())
+        elif kind in words:
+            detail['title'] = words[kind]
+    msg = words['box'] + ' geopend: ' + ', '.join(messages)
+    for old, new in (('EMP', words['emp']), ('Medkit', words['medkit']), ('intel:', words['intel']+':'), ('schild', words['shield'].lower())):
+        msg = msg.replace(old, new)
 
     new_lat, new_lng = _random_lootbox_point(game)
     box.update({'lat': new_lat, 'lng': new_lng, 'status': 'available', 'claimed_by': current_user.id})
@@ -1981,7 +2020,7 @@ def api_claim_lootbox(code, box_id):
         'message': msg,
     })
     return jsonify(success=True, message=msg, points=round(me.points, 2), lootboxes=boxes, rewards=details,
-                   items=items_view(effects, current_user.id), mission_done=mission_pts)
+                   items=items_view(effects, current_user.id, game), mission_done=mission_pts)
 
 def game_icons():
     """Pictures the admin uploaded for the game screen: map markers, lootbox rewards, class powers."""
@@ -2053,8 +2092,9 @@ def give_item(effects, user_id, item):
     inv[item] = int(inv.get(item, 0) or 0) + 1
     return True
 
-def items_view(effects, user_id):
-    return [{'id': k, 'count': n, **ITEM_INFO[k]} for k, n in player_items(effects, user_id).items()]
+def items_view(effects, user_id, game=None):
+    words = loot_theme(game) if game else {}
+    return [{'id': k, 'count': n, **ITEM_INFO[k], 'name': words.get(k, ITEM_INFO[k]['name'])} for k, n in player_items(effects, user_id).items()]
 
 @app.route('/api/game/<code>/item', methods=['POST'])
 @login_required
@@ -2112,7 +2152,7 @@ def api_use_item(code):
     effects['items'][str(current_user.id)][item] -= 1
     save_game_effects(game, effects)
     db.session.commit()
-    return jsonify(success=True, message=msg, items=items_view(effects, current_user.id),
+    return jsonify(success=True, message=msg, items=items_view(effects, current_user.id, game),
                    zone_pressure=get_zone_pressure(game, current_user.id))
 
 # ---- Schuilkelders: fixed spots everybody sees; inside one your location update comes later --------
@@ -2190,6 +2230,9 @@ def _shelter_delay(game, player, slot, interval, current):
     return since + SHELTER_PROTECT_SEC
 
 # ---- Ways of catching -------------------------------------------------------------------------
+def catch_min_progress(game):
+    return 0 if get_game_extras(game).get('game_style') == 'zombie' else CATCH_MIN_PROGRESS_PCT
+
 def catch_mode(game):
     m = get_game_extras(game).get('catch_mode') or 'tag'
     return m if m in CATCH_MODES else 'tag'
@@ -2438,8 +2481,8 @@ def api_catch_action(code):
     if game.status != 'active': return jsonify(error='Spel niet actief'), 400
     if get_game_pause_state(game).get('active'): return jsonify(error='Pauze actief'), 400
     if me.is_caught: return jsonify(error='Je bent af'), 400
-    if game.progress_pct < CATCH_MIN_PROGRESS_PCT:
-        return jsonify(error=f'Vangen kan pas vanaf {CATCH_MIN_PROGRESS_PCT}% van de speeltijd.'), 400
+    if not game.is_headstart_over or game.progress_pct < catch_min_progress(game):
+        return jsonify(error=f'Vangen kan pas vanaf {catch_min_progress(game)}% van de speeltijd.'), 400
     if me.last_lat is None or gps_age(me) is None or gps_age(me)>CATCH_GPS_FRESH_SEC:
         return jsonify(error='Wacht op actuele GPS'),400
     if playfield_status(game,me.last_lat,me.last_lon) in ('outside','forbidden'):
@@ -2979,7 +3022,7 @@ def theme_ui(theme):
     d = {**d, **CHRISTMAS_UI} if christmas else d
     bg_image = _existing_bg(theme.bg_image or '')
     # Seasonal backgrounds are built-ins, not replacements of a valid upload.
-    season_bg = seasonal_asset(theme.slug, 'town') if theme.slug in SEASONAL_PACKS else ''
+    season_bg = seasonal_asset(theme.slug, 'town') if theme.slug in SEASONAL_PACKS else seasonal_asset('halloween','town') if theme.slug=='zombiesurvival' else ''
     seasonal_default = bool(season_bg and not bg_image)
     if seasonal_default:
         bg_image = season_bg
@@ -4144,9 +4187,11 @@ def join_guest(code):
     _guest_attempts[ip] = (window, attempts + 1)
     name = ' '.join(request.form.get('name', '').split())
     # No markup / control characters in guest names (also used in live game markup).
-    if not 2 <= len(name) <= 35 or not all(c.isalnum() or c in " -_" for c in name):
-        return guest_form(game, 'Gebruik 2-35 letters, cijfers, spaties of een streepje.', 400)
-    role = request.form.get('role')
+    if not name:
+        name = 'Gast ' + secrets.token_hex(2).upper()
+    if not 1 <= len(name) <= 35 or not all(c.isalnum() or c in " -_" for c in name):
+        return guest_form(game, 'Gebruik maximaal 35 letters, cijfers, spaties of een streepje.', 400)
+    role = request.form.get('role') or 'runner'
     if role not in ('hunter', 'runner'):
         return guest_form(game, 'Kies Hunter of Runner.', 400)
     if game.players.count() >= GUEST_MAX_PER_GAME:
@@ -4157,7 +4202,12 @@ def join_guest(code):
         username = f'{name} - {secrets.token_hex(2)}'
     user = User(username=username, password_hash='!guest-no-password!', is_guest=True,
                 guest_game_id=game.id, is_admin=False, is_owner=False, email_verified=False)
-    db.session.add(user); db.session.flush()
+    db.session.add(user)
+    try:
+        db.session.flush()
+    except IntegrityError:
+        db.session.rollback()
+        return guest_form(game, 'Deze naam is net gekozen. Probeer opnieuw.', 409)
     codename = assign_codename(role, game.id)
     db.session.add(GamePlayer(game_id=game.id, user_id=user.id, role=role,
                               codename=codename, offline_uses_left=game.offline_uses))
@@ -4181,11 +4231,11 @@ def limit_guest_session():
     gp = GamePlayer.query.filter_by(game_id=g.id, user_id=current_user.id).first() if g else None
     if not gp:
         logout_user()
-        return redirect(url_for('join'))
+        return redirect(url_for('join', code=request.args.get('code')) if ep == 'join' else url_for('join'))
     if ep in ('dashboard', 'join', 'index', 'login'):
         if g.status == 'finished':
             logout_user()
-            return redirect(url_for('join'))
+            return redirect(url_for('join', code=request.args.get('code')) if ep == 'join' else url_for('join'))
         return redirect(game_url_for_player(gp))
     code = (request.view_args or {}).get('code')
     if code == g.code and (request.path.startswith(('/api/game/', '/game/', '/lobby/', '/ws/'))
@@ -4427,7 +4477,7 @@ def game_dashboard(code):
     return render_template('game_dashboard.html', game=game, me=me, missions=missions, game_icons=game_icons(),
                            playfield=get_playfield(game),
                            my_class=get_player_class(game, current_user.id),
-                           CATCH_MIN_PROGRESS_PCT=CATCH_MIN_PROGRESS_PCT,
+                           CATCH_MIN_PROGRESS_PCT=catch_min_progress(game),
                            snowball_enabled=bool(get_game_extras(game).get('snowball_enabled')),
                            shrinking_zone=bool(get_game_extras(game).get('shrinking_zone')),
                            max_lives=player_max_lives(me), lives=lives_remaining(me),
@@ -4514,6 +4564,8 @@ def api_start_game(code):
     game = Game.query.filter_by(code=code).first_or_404()
     if game.creator_id != current_user.id: return jsonify(error='Alleen maker'), 403
     if game.status != 'lobby' or game.countdown_until: return jsonify(error='Al gestart'), 400
+    if get_game_extras(game).get('game_style') == 'zombie' and not get_playfield(game):
+        return jsonify(error='Zombie Survival heeft een veilig speelveld nodig.'), 400
     f = request.get_json(silent=True) or {}
     force_start = bool(f.get('force_start'))
     players  = game.players.all()
@@ -4827,7 +4879,7 @@ def api_state(code):
         missions=missions_for_role(game, me.role),
         my_mission=my_mission,
         mission_note=pop_mission_note(game, current_user.id) if mission_config(game) else None,
-        items=items_view(effects, current_user.id),
+        items=items_view(effects, current_user.id, game),
         shelters=get_game_shelters(game),
         catch_mode=catch_mode(game),
         catch_cooldown=max(0, int(math.ceil(float((effects.get('catch_cd') or {}).get(str(current_user.id), 0) or 0) - _now_ts()))),
@@ -4883,6 +4935,8 @@ def finish_game(game, reason='manual', broadcast=True):
     elif active_total > 0 and hunters < 1:
         winner_role = 'runner'
         message = 'Er zijn geen actieve hunters meer. Runners hebben gewonnen.'
+    if get_game_extras(game).get('game_style') == 'zombie' and winner_role:
+        message = 'De overlevenden hebben de uitbraak doorstaan!' if winner_role == 'runner' else 'De zombiehorde heeft alle overlevenden uitgeschakeld.'
     game.status = 'finished'
     SiteSetting.query.filter_by(key=f'push_subscriptions:{game.id}').delete(synchronize_session=False)
     for key in list(_PUSH_PRESENCE):
@@ -5302,8 +5356,8 @@ def api_catch_runner(code):
     me   = GamePlayer.query.filter_by(game_id=game.id, user_id=current_user.id).first()
     if not me or me.role != 'hunter': return jsonify(error='Alleen hunters'), 403
     if game.status != 'active': return jsonify(error='Spel niet actief'), 400
-    if game.progress_pct < CATCH_MIN_PROGRESS_PCT:
-        return jsonify(error=f'Aantikken kan pas vanaf {CATCH_MIN_PROGRESS_PCT}% van de speeltijd.'), 400
+    if not game.is_headstart_over or game.progress_pct < catch_min_progress(game):
+        return jsonify(error=f'Aantikken kan pas vanaf {catch_min_progress(game)}% van de speeltijd.'), 400
     d = request.get_json()
     runner_id = d.get('runner_id')
     runner = GamePlayer.query.filter_by(game_id=game.id, user_id=runner_id,
@@ -6295,7 +6349,9 @@ def game_sound_ctx(game):
     from flask import g
     theme = get_game_sound_theme(game)
     g.theme_override = theme      # colours/fonts of this game's theme apply to the page
-    return {'page_skin': theme_skin(theme),
+    zombie = get_game_extras(game).get('game_style') == 'zombie'
+    return {'page_skin': theme_skin(theme), 'zombie_mode': zombie,
+            'loot_words': loot_theme(game),
             'sound_theme': sound_theme_payload(theme)}
 
 @app.route('/api/sound_theme')
@@ -6757,6 +6813,11 @@ def site_image(key, theme_id=None, *, theme=None, settings=None):
             name = _existing_bg(f'vx-christmas-{asset}.webp')
             if name:
                 return f'/backgrounds/{name}'
+    if slug == 'zombiesurvival':
+        if season_card in ('hunter','runner','town','survival','easy','medium','hard','custom'):
+            name = seasonal_asset('halloween', season_card)
+            if name: return f'/backgrounds/{name}'
+        return ''
     global_name = _existing_bg(read(key, '') or '')
     if slug == 'klassiek' and global_name:
         return f'/backgrounds/{global_name}'  # legacy neutral user uploads
@@ -6862,7 +6923,7 @@ def persona_of(gp):
     if getattr(gp, 'persona_id', None):
         chosen = db.session.get(ThemePersona, gp.persona_id)
         theme = get_game_sound_theme(gp.game)
-        if chosen and theme and chosen.theme_id == theme.id:
+        if chosen and theme and chosen.theme_id == theme.id and persona_kind(chosen)==persona_map(theme.id)[gp.role]:
             return persona_dict(chosen)
     if not gp.codename:
         return None
@@ -6871,7 +6932,7 @@ def persona_of(gp):
         row = ThemePersona.query.filter_by(theme_id=theme.id, name=gp.codename).first() if theme else None
     except Exception:
         row = None
-    return persona_dict(row) if row else None
+    return persona_dict(row) if row and persona_kind(row)==persona_map(theme.id)[gp.role] else None
 
 @app.route('/api/game/<code>/personas')
 @login_required
@@ -8053,7 +8114,7 @@ def _bot_loop(code):
                     gp.last_seen = gp.last_gps_at = datetime.utcnow()
                     gp.gps_enabled = True
                     gp.distance = (gp.distance or 0) + moved
-                    if gp.role == 'hunter' and game.progress_pct >= CATCH_MIN_PROGRESS_PCT:
+                    if gp.role == 'hunter' and game.progress_pct >= catch_min_progress(game):
                         for runner, ll in prey:
                             if botlib.haversine(bot.lat, bot.lon, ll[0], ll[1]) <= max(CATCH_MAX_DISTANCE_M, BOT_CATCH_M) and not runner.is_caught and botlib.segment_clear(terrain,(bot.lat,bot.lon),ll):
                                 db.session.commit()
@@ -8429,6 +8490,35 @@ def init_db():
                             icon=icon, image=f'vx-season-sinterklaas-{role}.webp', sort_order=order))
                         order += 1
             SiteSetting.set('migr_kerst_sinterklaas_personas_2026', '1')
+        # Add one built-in zombie theme, without changing the active default.
+        if not SiteSetting.get('migr_zombie_morality_v1'):
+            z = SoundTheme.query.filter_by(slug='zombiesurvival').first()
+            if not z:
+                z = SoundTheme(slug='zombiesurvival', name='Zombie Survival', description='Overleef de uitbraak: groene mist, verlaten stad en schaarse voorraden.', skin='classic', accent='#9fce48', bg_color='#10160d', font_head='Oxanium', font_body='DM Sans', is_default=False)
+                db.session.add(z); db.session.flush()
+            for kind, name, desc, icon in [
+                ('good','Veldarts','Beschermt andere overlevenden.','fa-kit-medical'),
+                ('good','Verkenner','Zoekt veilige routes en voorraden.','fa-compass'),
+                ('good','Reddingswerker','Helpt de groep overleven.','fa-shield-halved'),
+                ('bad','Besmette jager','Jaagt op de laatste overlevenden.','fa-skull'),
+                ('bad','Dwaalzombie','Dwaalt door de verlaten stad.','fa-biohazard'),
+                ('bad','Horde-aanvoerder','Leidt de besmette horde.','fa-skull-crossbones')]:
+                if not ThemePersona.query.filter_by(theme_id=z.id, name=name).first():
+                    db.session.add(ThemePersona(theme_id=z.id, kind=kind, role='hunter' if kind=='bad' else 'runner', name=name, blurb=desc, icon=icon))
+            SiteSetting.set(f'persona_map:{z.id}', json.dumps({'hunter':'bad'}))
+            for slug, names, villains in [
+                ('kerst', ('Pakjespiet','Cadeau-elf','Kerstelf','Rendier'), ('IJstiran','Pakjesrover','Schaduwmonster')),
+                ('sinterklaas', ('Pakjespiet','Pepernotenpiet','Schoorsteenpiet'), ('Pakjesdief','Schaduwrover','Nachtboef'))]:
+                th = SoundTheme.query.filter_by(slug=slug).first()
+                if not th: continue
+                for p in ThemePersona.query.filter_by(theme_id=th.id).all():
+                    if p.name in names:
+                        p.kind = 'good'
+                        p.role = 'hunter' if persona_map(th.id)['hunter']=='good' else 'runner'
+                for name in villains:
+                    if not ThemePersona.query.filter_by(theme_id=th.id,name=name).first():
+                        db.session.add(ThemePersona(theme_id=th.id,kind='bad',role='runner' if persona_map(th.id)['hunter']=='good' else 'hunter',name=name,blurb='Probeert het feest te saboteren.',icon='fa-mask'))
+            SiteSetting.set('migr_zombie_morality_v1','1')
         # themes made before colours were per theme: give them a look (Halloween keeps its orange)
         for th in SoundTheme.query.all():
             base = HALLOWEEN_UI if th.skin == 'halloween' else {}

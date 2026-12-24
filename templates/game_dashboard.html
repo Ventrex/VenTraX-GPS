@@ -537,7 +537,7 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
 
 <!-- End screen -->
 <div id="lootReveal" onclick="closeLootReveal()">
-  <div class="lr-title" id="lrTitle">Lootbox!</div>
+  <div class="lr-title" id="lrTitle">{{ loot_words.box }}!</div>
   <div class="lr-box" id="lrBox"></div>
   <div class="lr-list" id="lrList"></div>
   <button class="btn btn-primary btn-lg lr-ok" id="lrOk" style="display:none"><i class="fas fa-check"></i> Top!</button>
@@ -1421,6 +1421,7 @@ function mkIcon(col, label, pulse, img) {
 }
 
 // â”€â”€ GPS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+const LOOT_BOX_NAME = {{ loot_words.box|tojson }};
 function mkLootboxIcon(team) {
   const col = team === 'hunter' ? '#3b82f6' : team === 'runner' ? '#10b981' : '#f59e0b';
   return L.divIcon({
@@ -1439,7 +1440,7 @@ function updateLootboxes(boxes) {
         if (!lootboxMarkers[b.id]) {
           lootboxMarkers[b.id] = L.marker([b.lat, b.lng], {icon: mkLootboxIcon(b.team)})
             .addTo(map)
-            .bindTooltip(`Dropbox: ${label}`, {direction:'top'})
+            .bindTooltip(`${LOOT_BOX_NAME}: ${label}`, {direction:'top'})
             .on('click', () => claimLootbox(b.id));
         } else {
           lootboxMarkers[b.id].setLatLng([b.lat, b.lng]);
@@ -1462,7 +1463,7 @@ async function claimLootbox(id) {
       if (d.lootboxes) updateLootboxes(d.lootboxes);
       if (d.items) renderItems(d.items);
       if (d.mission_done) { setMyMission(null); VXSound.play('mission_done'); }
-      showToast(d.message || 'Dropbox geopend', 'success', 8000);
+      showToast(d.message || LOOT_BOX_NAME + ' geopend', 'success', 8000);
       VXSound.play('lootbox_open');
       showLootReveal(d.rewards);
     }).catch(() => showToast('Dropbox openen mislukt', 'error'));

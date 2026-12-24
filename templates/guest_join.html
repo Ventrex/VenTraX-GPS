@@ -9,14 +9,14 @@
     {% if allowed %}
     <form method="post">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label class="form-label" for="guestName">Naam of teamnaam</label>
-      <input class="form-control" id="guestName" name="name" maxlength="35" minlength="2" required autocomplete="nickname" placeholder="Bijv. Team Rendier">
+      <label class="form-label" for="guestName">Naam of teamnaam (optioneel)</label>
+      <input class="form-control" id="guestName" name="name" maxlength="35" autocomplete="nickname" value="{{ request.form.get('name', '') }}" placeholder="Laat leeg voor een gastnaam">
       <p style="font-size:13px;color:var(--text2);margin:10px 0 16px">Geen account of e-mailadres nodig. Je naam en locatie worden tijdens dit spel gebruikt; andere spelers zien spelinformatie volgens hun rol.</p>
       <div class="form-label">Ik speel als</div>
       <div class="role-art-grid">
-        {% for role, name, desc, icon in [('hunter','Hunter','Jij jaagt','fa-crosshairs'),('runner','Runner','Jij ontsnapt','fa-person-running')] %}
+        {% for role, name, desc, icon in ([('hunter','Zombie','Jaag op overlevenden','fa-biohazard'),('runner','Overlevende','Overleef de uitbraak','fa-shield-halved')] if zombie_mode else [('hunter','Hunter','Jij jaagt','fa-crosshairs'),('runner','Runner','Jij ontsnapt','fa-person-running')]) %}
         <label class="role-option">
-          <input type="radio" name="role" value="{{ role }}" {{ 'checked' if role == 'runner' }}>
+          <input type="radio" name="role" value="{{ role }}" {{ 'checked' if role == request.form.get('role', 'runner') }}>
           <div class="role-pick {{ role }}-art {{ 'has-art' if img('img_role_' ~ role) }}">
           {% if img('img_role_' ~ role) %}<div class="role-art" style="background-image:url('{{ img('img_role_' ~ role) }}')"></div>{% endif %}
             {% if not img('img_role_' ~ role) %}<div class="role-icon"><i class="fas {{ icon }}" style="color:var(--{{role}})"></i></div>{% endif %}

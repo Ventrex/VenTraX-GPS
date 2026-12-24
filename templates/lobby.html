@@ -96,7 +96,7 @@
 
   <div style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:20px">
     <div>
-      <h1 style="font-family:var(--hfont);font-size:26px;font-weight:800">{{ game.name }}</h1>
+      <h1 style="font-family:var(--hfont);font-size:26px;font-weight:800">{{ game.name }}</h1>{% if zombie_mode %}<p style="color:var(--accent);font-weight:700;margin:6px 0">ZOMBIE SURVIVAL · Zombies (Hunters) tegen Overlevenden (Runners)</p>{% endif %}
       <div style="color:var(--text2);font-size:13px;margin-top:4px">
         Gemaakt door <strong>{{ game.creator.username }}</strong> ·
         <span class="badge" style="background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.3);color:var(--warn);font-size:11px"><i class="fas fa-hourglass-half"></i> Lobby</span>

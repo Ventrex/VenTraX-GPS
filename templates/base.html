@@ -9,8 +9,8 @@
 <meta name="apple-mobile-web-app-title" content="{{ site_name }}">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/manifest.webmanifest">
-<script src="/static/js/vxperm.js?v=gps-autostart-v3"></script>
-<script src="/static/js/vxtracking.js?v=gps-autostart-v3"></script>
+<script src="/static/js/vxperm.js?v=gps-single-watch-v4"></script>
+<script src="/static/js/vxtracking.js?v=gps-single-watch-v4"></script>
 <script src="/static/js/vxsound.js?v=sound-compact-v8"></script>
 <link rel="icon" type="image/png" href="/static/img/logo_round.png">
 <link rel="apple-touch-icon" href="/static/img/logo_round.png">
@@ -24,7 +24,8 @@
 <link rel="preload" as="style" href="{{ site_font_url }}" onload="this.onload=null;this.rel='stylesheet'">
 <noscript><link rel="stylesheet" href="{{ site_font_url }}"></noscript>
 {% endif %}
-{% if site_font_faces %}<style>{{ site_font_faces|safe }}</style>{% endif %}
+{% if site_font_faces %}<style>{{ site_font_faces|safe }}
+</style>{% endif %}
 
 <!-- Icons: local fallback first, then CDN async -->
 <link rel="preload" as="style" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"
@@ -382,6 +383,15 @@ html:is([data-theme-slug="pasen"],[data-theme-slug="koningsdag"],[data-theme-slu
   color:#14212b;font-weight:800;border:1px solid color-mix(in srgb,var(--accent) 55%,#fff)
 }
 {% include '_christmas_skin.css' %}
+/* Shared game UI: readable, tactile controls and deliberate motion. */
+:where(button,a,input,select,textarea):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.btn{font-weight:700;letter-spacing:.015em;min-height:44px}
+.btn-primary{box-shadow:0 6px 22px color-mix(in srgb,var(--accent) 25%,transparent)}
+.btn:active{transform:translateY(1px)}
+[data-theme="dark"] .card{border-color:color-mix(in srgb,var(--border) 84%,var(--accent));box-shadow:0 12px 32px #0004}
+[data-theme-slug="zombiesurvival"] .site-bg::after{background:linear-gradient(180deg,#0c160ad9,#10170bea)}
+[data-theme-slug="zombiesurvival"]{--hunter:#c1df75;--runner:#73c9ef}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
 </style>
 <script>try{if(localStorage.getItem('vx_calm')==='1')document.documentElement.classList.add('calm')}catch(e){}</script>
 </head>
