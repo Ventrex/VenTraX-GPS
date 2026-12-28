@@ -26,3 +26,6 @@ static/audio/themes/*
 
 # Kaarttegels voor het missieverslag (cache)
 instance/tiles/
+
+# One2track-proef: login en uitslag (scripts/one2track-test.sh)
+instance/one2track/
