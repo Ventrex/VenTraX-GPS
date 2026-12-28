@@ -21,7 +21,7 @@ import urllib.parse
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -108,6 +108,7 @@ class Sample:
     age: Optional[float] = None       # how old the position was at that moment
     new: bool = False
     gap: Optional[float] = None       # time between this position and the one before
+    replaced: Optional[Tuple[float, float]] = None    # age of the one before: when first seen, and when this one came
     moved: float = 0.0
     kind: str = '?'
     battery: Optional[int] = None
@@ -127,6 +128,7 @@ class Run:
         self.samples, self.notes, self.technical = [], [], []
         self.status = 'loopt nog'
         self.last = None              # last position: only in memory, to work out the distance
+        self.first_age = None         # how old that position was when we first saw it
 
     def add(self, now, fix):
         sample = Sample(now)
@@ -137,7 +139,10 @@ class Run:
                 sample.new = True
                 known = fix.at is not None and self.last.at is not None
                 sample.gap = fix.at - self.last.at if known else now - self.samples[-1].t
+                sample.replaced = (self.first_age, max(self.first_age, now - self.last.at)) if known else None
                 sample.moved = one2track.distance_m(self.last, fix)
+            if self.last is None or sample.new:
+                self.first_age = sample.age
             self.last = fix
         self.samples.append(sample)
 
@@ -145,22 +150,25 @@ class Run:
         self.notes.append(f'{clock_time(now)}  {text}')
 
     def verdict(self, live, normal):
+        if not self.samples:
+            return 'Nog niets gemeten. Kijk over een paar minuten nog eens.'
         if not any(s.located for s in self.samples):
             return 'Geen positie ontvangen. Staat het horloge aan?'
         if not live and not normal:
             return 'Nog geen nieuwe positie gezien. Staat het horloge aan en is het buiten?'
-        if len(live) >= 3:
-            ages = [s.age for s in live if s.age is not None]
-            if not ages:
-                return 'Live-stand gezien, maar de tijdnotatie van One2track is onbekend. Dat moet eerst in one2track.py.'
-            mean = WALK_MS * (statistics.median(ages) + self.interval / 2)
-            worst = WALK_MS * (max(ages) + self.interval)
+        if 0 < len(live) < 3:
+            return 'De live-stand is te kort gezien voor een oordeel. Ververs tijdens de test vaker in de One2track-app.'
+        # The map keeps showing a position until the next one arrives, so that is how long it can get.
+        shown = [s.replaced for s in live or normal if s.replaced]
+        if not shown:
+            return 'Er komen posities binnen, maar de tijdnotatie van One2track is onbekend. Dat moet eerst in one2track.py.'
+        total = sum(old - young for young, old in shown) or 1
+        mean = WALK_MS * sum((old - young) * (old + young) / 2 for young, old in shown) / total
+        worst = WALK_MS * max(old for _, old in shown)
+        if live:
             word = 'Bruikbaar als runner' if worst <= 300 else 'Matig als runner'
             return (f'{word}, zolang de live-stand aan staat. Een wandelende runner is dan gemiddeld {about(mean)} '
                     f'verder dan de kaart laat zien, hooguit {about(worst)}.')
-        if live:
-            return 'De live-stand is te kort gezien voor een oordeel. Ververs tijdens de test vaker in de One2track-app.'
-        worst = WALK_MS * max(s.gap for s in normal)
         return (f'Alleen de gewone stand gezien. Een wandelende runner kan dan {about(worst)} verder zijn dan de kaart '
                 'laat zien. Ververs tijdens de test in de One2track-app om de live-stand te meten.')
 
@@ -179,7 +187,7 @@ class Run:
         lines = [
             '=== UITSLAG ONE2TRACK-TEST ===',
             f'Status:      {self.status}, {round((now - self.started) / 60)} van {self.minutes} min',
-            f'Opgevraagd:  {len(self.samples)}x, hooguit eens per {self.interval} s',
+            f'Opgevraagd:  {len(self.samples)}x de positie, hooguit eens per {self.interval} s',
             f'Live-stand:  {every(live)}',
             f'Gewoon:      {every(normal)}',
             f'Leeftijd:    meestal {span(statistics.median(ages))}, hooguit {span(max(ages))}' if ages
@@ -212,24 +220,30 @@ def write_report(run):
 
 
 def measure(client, watch, minutes=MINUTES, interval=one2track.MIN_INTERVAL_SEC, clock=time.time, sleep=time.sleep):
+    """One request per turn, at least `interval` apart. The first turns after the first position go to the pages with
+    the portal's own buttons; the normal mode has no news then anyway."""
     interval = max(interval, one2track.MIN_INTERVAL_SEC)
     run = Run(clock(), minutes, interval)
-    end, wait, failures = run.started + minutes * 60, interval, 0
+    end, wait, failures, buttons = run.started + minutes * 60, interval, 0, iter(())
+    write_report(run)
     try:
+        sleep(interval)               # the login step has just asked for the list of watches
         while True:
             now = clock()
             try:
-                mine = [w for w in client.watches() if watch_id(w) == watch]
-                if not mine:
-                    raise one2track.One2trackError('Het gekozen horloge staat niet meer in je One2track-account.')
+                if not next(buttons, False):
+                    mine = [w for w in client.watches() if watch_id(w) == watch]
+                    if not mine:
+                        raise one2track.One2trackError('Het gekozen horloge staat niet meer in je One2track-account.')
+                    if not run.samples:
+                        run.technical = fields(mine[0])
+                        buttons = find_buttons(client, mine[0], run.technical)
+                    run.add(now, one2track.read_fix(mine[0], now))
                 if client.logins > MAX_LOGINS:
                     raise one2track.One2trackError('One2track logt ons steeds opnieuw uit.')
-                if not run.samples:
-                    run.technical = technical(client, mine[0])
-                run.add(now, one2track.read_fix(mine[0], now))
                 wait, failures = interval, 0
             except one2track.SlowDown as brake:
-                wait = min(max(brake.wait, wait * 2), 900)
+                wait = max(brake.wait, min(wait * 2, 900))                  # never shorter than One2track asks
                 run.note(now, f'One2track remt ons af, wacht {span(wait)}')
             except one2track.Unreachable as problem:
                 failures += 1
@@ -308,15 +322,19 @@ def masker(client, watch):
     return lambda text: re.sub(hide, '<..>', ' '.join(text.split()), flags=re.IGNORECASE)
 
 
-def technical(client, watch):
-    """What the next step needs: field names, how times are written, and how the portal itself asks the watch for its
-    location. Opens at most three pages: the list of watches, the page of this watch and its list of functions. Only
-    those exact links are followed, so this can never press a button."""
+def fields(watch):
+    """The names of the fields and how times are written: what the next step needs to read this watch."""
     loc = watch.get('last_location') if isinstance(watch.get('last_location'), dict) else {}
     stamp = str(loc.get('last_location_update') or loc.get('last_communication') or '')
-    lines = ['velden horloge: ' + ', '.join(sorted(map(str, watch))),
-             'velden positie: ' + ', '.join(sorted(map(str, loc))),
-             'tijdnotatie: ' + (re.sub(r'\d', '9', stamp) or '-')]
+    return ['velden horloge: ' + ', '.join(sorted(map(str, watch))),
+            'velden positie: ' + ', '.join(sorted(map(str, loc))),
+            'tijdnotatie: ' + (re.sub(r'\d', '9', stamp) or '-')]
+
+
+def find_buttons(client, watch, lines):
+    """How does the portal itself ask the watch for its location? Adds what it finds to `lines` and opens one page per
+    step, three at most: the list of watches, the page of this watch and its list of functions. Only those exact links
+    are followed, so this can never press a button."""
     ids = '|'.join(re.escape(str(watch[k])) for k in ('uuid', 'id', 'serial_number') if watch.get(k))
     found, in_script, path = set(), False, None
     try:
@@ -328,13 +346,17 @@ def technical(client, watch):
             path = next((link for link in page.links if follow and ids and re.search(follow, link)), None)
             if path is None:
                 break
+            yield True
         lines += [f'knop {code} "{mask(label)}": {tag} {target} [{fields}]' for code, label, tag, target, fields in sorted(found)[:25]]
         known = any(code == ASK_LOCATION for code, *_ in found)
         lines.append(f'locatie opvragen ({ASK_LOCATION}): ' + ('staat op de website' if known else
                      'staat alleen in een script' if in_script else 'niet gevonden op de website'))
+    except one2track.Unreachable:     # also "slow down": measure() decides how long to wait
+        lines.append('knoppen: niet allemaal bekeken')
+        raise
     except Exception as problem:      # an unknown page must not spoil the measurement
         lines.append(f'knoppen bekijken lukte niet ({type(problem).__name__})')
-    return lines
+    yield True
 
 
 # ----------------------------------------------------------------------------------------- start
