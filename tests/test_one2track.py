@@ -175,6 +175,14 @@ def test_trouble_at_one2track_has_its_own_message(portal):
     with pytest.raises(one2track.SlowDown) as slow:
         client.watches()
     assert slow.value.wait == 120
+    portal.fail = (503, 'druk'), {'Retry_After': time.strftime('%a, %d %b %Y %H:%M:%S GMT', time.gmtime(time.time() + 1800))}
+    with pytest.raises(one2track.SlowDown) as slow:
+        client.watches()
+    assert 1790 <= slow.value.wait <= 1801
+    portal.fail = (429, 'rustig'), {'Retry_After': 'straks'}
+    with pytest.raises(one2track.SlowDown) as slow:
+        client.watches()
+    assert slow.value.wait == 300
     portal.fail = (503, 'storing'), {}
     with pytest.raises(one2track.Unreachable, match='503'):
         client.watches()
@@ -230,20 +238,44 @@ def every(seconds, delay=8):
     return lambda now: START + (now - START - delay) // seconds * seconds
 
 
-def test_live_mode_is_usable_and_we_ask_at_most_once_a_minute(tool, portal):
+def test_live_mode_is_usable(tool, portal):
     normal, live = every(600), every(20)
     result, text = run(tool, portal, lambda now: live(now) if now - START > 600 else normal(now))
     assert result.status == 'klaar' and 'Status:      klaar, 29 van 30 min' in text
-    asked = [t for t, path, accept in portal.seen if accept == 'application/json']
-    assert len(asked) == 28 and min(b - a for a, b in zip(asked, asked[1:])) >= 65
     assert 'OORDEEL: Bruikbaar als runner, zolang de live-stand aan staat.' in text
     assert 'Live-stand:  elke 60 s' in text and 'Accu:        82% -> 80%' in text
+
+
+def test_never_two_requests_within_a_minute(tool, portal):
+    """One2track asked for that. It goes for the pages with buttons too; only logging in takes a few in a row."""
+    run(tool, portal, every(20))
+    first = next(i for i, (_, _, accept) in enumerate(portal.seen) if accept == 'application/json')
+    login, rest = portal.seen[:first], portal.seen[first:]
+    assert [path for _, path, _ in login] == [one2track.LOGIN_PATH, '/users/tim%40voorbeeld.nl/devices']
+    assert login[0][0] - START >= 65                    # the login step of the start script asked just before this
+    times = [t for t, _, _ in rest]
+    assert len(times) == 27 and min(b - a for a, b in zip(times, times[1:])) >= 65
+    assert [accept for _, _, accept in rest[:5]] == ['application/json', *['text/html'] * 3, 'application/json']
+
+
+def test_verdict_counts_how_long_a_position_stays_on_the_map(tool):
+    """A position every 2 minutes that also arrives 70 seconds late is shown for minutes: that is not 'usable'."""
+    measured = tool.Run(START, 30, 65)
+    for i in range(1, 25):
+        now = START + 65 * i
+        at = (now - 70) // 120 * 120
+        measured.add(now, one2track.Fix(52.0, 5.7, at, str(at), 'GPS', 80))
+    live = [s for s in measured.samples if s.new]
+    assert all(s.gap == 120 for s in live)
+    # the oldest it gets on the map: 120 s apart + 70 s late + up to 65 s until we ask again
+    assert 240 <= max(old for _, old in (s.replaced for s in live)) <= 255
+    assert 'OORDEEL: Matig als runner' in measured.report()
 
 
 def test_normal_mode_alone_is_called_too_slow(tool, portal):
     _, text = run(tool, portal, every(600))
     assert 'Live-stand:  niet gezien' in text and 'Gewoon:      elke 10 min' in text
-    assert 'OORDEEL: Alleen de gewone stand gezien. Een wandelende runner kan dan 840 m verder zijn' in text
+    assert 'OORDEEL: Alleen de gewone stand gezien. Een wandelende runner kan dan 910 m verder zijn' in text
 
 
 def test_result_can_be_shared_and_no_button_is_pressed(tool, portal):
@@ -258,36 +290,48 @@ def test_result_can_be_shared_and_no_button_is_pressed(tool, portal):
 
 
 def test_button_that_only_exists_in_a_script(tool, portal, monkeypatch):
-    monkeypatch.setattr(one2track.One2track, 'look', lambda self, path=None: one2track.Page(
-        200, portal.url, '<style>a{color:#003900}</style><script>var knoppen = [{"code": "0039"}]; var lat = 51.97;</script>'))
+    buttons = tool._Buttons
+    monkeypatch.setattr(tool, '_Buttons', lambda _: buttons(
+        '<style>a{color:#003900}</style><script>var knoppen = [{"code": "0039"}]; var lat = 51.97;</script>'))
     _, text = run(tool, portal, every(20))
     assert 'locatie opvragen (0039): staat alleen in een script' in text and '51.97' not in text
 
 
 def test_unknown_page_or_time_notation_does_not_spoil_the_measurement(tool, portal, monkeypatch):
-    monkeypatch.setattr(one2track.One2track, 'look', lambda self, path=None: 1 / 0)
+    monkeypatch.setattr(tool, '_Buttons', lambda html: 1 / 0)
     monkeypatch.setattr(one2track, 'parse_time', lambda value, now: None)
     result, text = run(tool, portal, every(20))
     assert result.status == 'klaar' and 'knoppen bekijken lukte niet (ZeroDivisionError)' in text
     assert 'Live-stand:  elke 65 s' in text and 'tijdnotatie van One2track is onbekend' in text
 
 
-def test_measurement_survives_a_hiccup_and_slows_down_when_asked(tool, portal):
-    clock, client = FakeTime(), client_for(portal)
+def run_with_trouble(tool, portal, planned):
+    """planned: {number of the pause: the answer One2track gives after it}"""
+    clock, turn = FakeTime(), iter(range(100))
     portal.now, portal.fix_at = clock, every(20)
     tool.DATA.mkdir()
-    planned = {2: ((503, ''), {}), 5: ((429, ''), {'Retry_After': '400'})}
-    turn = iter(range(100))
 
     def sleep(seconds):
         clock.sleep(seconds)
         portal.fail = planned.get(next(turn))
 
-    result = tool.measure(client, UUID, clock=clock, sleep=sleep)
-    text = (tool.DATA / 'uitslag.txt').read_text()
+    result = tool.measure(client_for(portal), UUID, clock=clock, sleep=sleep)
+    return result, (tool.DATA / 'uitslag.txt').read_text(), [t - START for t, _, _ in portal.seen]
+
+
+def test_measurement_survives_a_hiccup_and_slows_down_when_asked(tool, portal):
+    result, text, times = run_with_trouble(tool, portal, {
+        6: ((503, ''), {}), 9: ((429, ''), {'Retry_After': '400'})})
     assert result.status == 'klaar' and 'storing (fout 503)' in text and 'remt ons af, wacht 7 min' in text
-    asked = [t for t, _, accept in portal.seen if accept == 'application/json']
-    assert max(b - a for a, b in zip(asked, asked[1:])) == 400
+    assert max(b - a for a, b in zip(times, times[1:])) == 400
+
+
+@pytest.mark.parametrize('pause', [1, 5])                # at a page with buttons, at a position
+def test_a_long_wait_is_respected_everywhere(tool, portal, pause):
+    result, text, times = run_with_trouble(tool, portal, {pause: ((429, ''), {'Retry_After': '1800'})})
+    assert times[-1] == 65 * (pause + 1)                 # not a single request after "come back in half an hour"
+    assert result.status == 'klaar' and 'wacht 30 min' in text and f'{round(65 * (pause if pause > 1 else 1) / 60)} van 30 min' in text
+    assert ('knoppen: niet allemaal bekeken' in text) == (pause == 1)
 
 
 def test_measurement_stops_when_one2track_stays_away(tool, portal):
@@ -296,7 +340,7 @@ def test_measurement_stops_when_one2track_stays_away(tool, portal):
     tool.DATA.mkdir()
     result = tool.measure(client_for(portal), UUID, clock=clock, sleep=clock.sleep)
     assert result.status == 'afgebroken' and len(portal.seen) == tool.MAX_FAILURES
-    assert 'Geen positie ontvangen' in (tool.DATA / 'uitslag.txt').read_text()
+    assert 'Nog niets gemeten' in (tool.DATA / 'uitslag.txt').read_text()
 
 
 def test_login_is_asked_once_and_kept_private(tool, portal, capsys):

@@ -11,7 +11,8 @@ How it works
 Fair use
   One2track wrote in May 2024 that reading the portal is fine for the time being, and asked to keep more than a
   minute between requests: https://community.home-assistant.io/t/one2track-integration/686861
-  MIN_INTERVAL_SEC follows from that request. Please do not lower it.
+  MIN_INTERVAL_SEC follows from that request; callers wait that long between calls of watches() and look(). Please
+  do not lower it. Only a login takes a few requests in a row, just like in a browser.
 
 Read only: nothing in here sends a command to the watch.
 """
@@ -19,11 +20,13 @@ import http.client
 import json
 import math
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from http.cookiejar import CookieJar
 from typing import Optional
@@ -195,6 +198,17 @@ class Page:
     body: str
 
 
+def _asked_delay(retry_after):
+    """The Retry-After header in seconds. It is a number or a date; without a usable one we wait five minutes."""
+    text = (retry_after or '').strip()
+    if text.isdigit():
+        return int(text)
+    try:
+        return max(0, math.ceil(parsedate_to_datetime(text).timestamp() - time.time()))
+    except (TypeError, ValueError):
+        return 300
+
+
 def _account_in(page):
     return ACCOUNT_RE.search(page.url) or ACCOUNT_RE.search(page.body)
 
@@ -237,9 +251,9 @@ class One2track:
             with self._opener.open(request, timeout=TIMEOUT_SEC) as reply:
                 page = Page(reply.status, reply.geturl(), reply.read(MAX_BODY).decode('utf-8', 'replace'))
         except urllib.error.HTTPError as reply:
-            if reply.code == 429:
-                after = (reply.headers.get('Retry-After') or '').strip()
-                raise SlowDown(int(after) if after.isdigit() else 300) from None
+            retry_after = reply.headers.get('Retry-After')
+            if reply.code == 429 or (reply.code == 503 and retry_after):
+                raise SlowDown(_asked_delay(retry_after)) from None
             if reply.code >= 500:
                 raise Unreachable(f'One2track heeft een storing (fout {reply.code}).') from None
             page = Page(reply.code, reply.geturl() or url, reply.read(MAX_BODY).decode('utf-8', 'replace'))
@@ -265,32 +279,27 @@ class One2track:
         found = _account_in(page) or _account_in(self._fetch('/'))
         self.account = urllib.parse.unquote(found.group(1)) if found else self.username
 
-    def _devices_path(self):
-        return f'/users/{urllib.parse.quote(self.account, safe="")}/devices'
-
-    def watches(self):
-        """The watches on this account, as the portal describes them. Logs in (again) when that is needed."""
+    def look(self, path=None, accept='text/html'):
+        """Read a page behind the login, the list of watches by default. Logs in (again) when that is needed."""
         for _ in range(2):
             if self.account is None:
                 self.login()
-            page = self._fetch(self._devices_path(), accept='application/json')
-            if page.status == 401 or login_form(page.body) is not None:     # the session has expired
-                self.account = None
-                continue
-            try:
-                data = json.loads(page.body) if page.status == 200 else None
-            except ValueError:
-                data = None
-            if isinstance(data, dict):
-                data = data.get('devices')
-            if not isinstance(data, list):
-                raise PortalChanged(f'One2track gaf geen lijst met horloges terug (antwoord {page.status}). '
-                                    'Log eens in op www.one2trackgps.com: misschien moet je daar iets bevestigen.')
-            return [w.get('device', w) for w in data if isinstance(w, dict)]
+            page = self._fetch(path or f'/users/{urllib.parse.quote(self.account, safe="")}/devices', accept=accept)
+            if page.status != 401 and login_form(page.body) is None:
+                return page
+            self.account = None                                             # the session has expired
         raise PortalChanged('One2track blijft om een nieuwe login vragen.')
 
-    def look(self, path=None):
-        """Read a page of the portal (the list of watches by default). Only reads."""
-        if self.account is None:
-            self.login()
-        return self._fetch(path or self._devices_path())
+    def watches(self):
+        """The watches on this account, as the portal describes them."""
+        page = self.look(accept='application/json')
+        try:
+            data = json.loads(page.body) if page.status == 200 else None
+        except ValueError:
+            data = None
+        if isinstance(data, dict):
+            data = data.get('devices')
+        if not isinstance(data, list):
+            raise PortalChanged(f'One2track gaf geen lijst met horloges terug (antwoord {page.status}). '
+                                'Log eens in op www.one2trackgps.com: misschien moet je daar iets bevestigen.')
+        return [w.get('device', w) for w in data if isinstance(w, dict)]

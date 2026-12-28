@@ -28,7 +28,8 @@ De uitslag bevat tijden en afstanden. Locaties, je login en de naam van het horl
 - Het leest alleen. Er gaat niets naar het horloge; aan de site vragen we alleen pagina's op.
 - Het draait in een eigen container en kan niet bij `.env`, de database of het lopende spel. Geen build of herstart nodig.
 - De login staat in `instance/one2track/login.json`. Alleen root kan dat bestand lezen, maar het is niet versleuteld.
-- Het vraagt hooguit eens per 65 seconden iets op. One2track schreef in mei 2024 dat uitlezen van hun website voorlopig
+- Het vraagt hooguit eens per 65 seconden iets op. Alleen inloggen gaat, net als in een browser, met een paar pagina's
+  achter elkaar. Vraagt One2track om langer te wachten, dan doet het script dat. One2track schreef in mei 2024 dat uitlezen van hun website voorlopig
   mag en vroeg om er meer dan een minuut tussen te laten
   ([bron](https://community.home-assistant.io/t/one2track-integration/686861)). Niet verlagen.
 
