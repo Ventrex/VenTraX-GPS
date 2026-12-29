@@ -116,12 +116,16 @@ def test_no_safe_ground_gives_none_and_a_broken_download_raises():
     class Down:
         def raise_for_status(self):
             raise OSError("504")
-    with pytest.raises(OSError):
-        ground.load((51.97, 5.73, 51.98, 5.75), "http://overpass.test", http_post=lambda *a, **k: Down())
+    down = lambda *a, **k: Down()
+    with pytest.raises(RuntimeError, match="504.*504"):
+        ground.load((51.97, 5.73, 51.98, 5.75), "http://tiles.test", "http://overpass.test", http_get=down, http_post=down)
 
 
-def test_download_uses_its_own_query_and_the_disk_cache(tmp_path):
+def test_overpass_gets_its_own_query_and_the_disk_cache(tmp_path):
     calls = []
+
+    def no_tiles(*a, **kw):
+        raise OSError("no tiles today")
 
     class Answer:
         def raise_for_status(self): pass
@@ -132,6 +136,6 @@ def test_download_uses_its_own_query_and_the_disk_cache(tmp_path):
         return Answer()
     bbox = bbox_of([(LAT, LON)], margin_m=450)
     for _ in range(2):
-        g = ground.load(bbox, "http://overpass.test", str(tmp_path), http_post=post)
+        g = ground.load(bbox, "http://tiles.test", "http://overpass.test", str(tmp_path), http_get=no_tiles, http_post=post)
         assert g.spot(FIELD) and g.in_water(LAT, LON + 150 / KX)
     assert len(calls) == 1 and 'way["highway"]' in calls[0] and "ditch" in calls[0] and "building" not in calls[0]

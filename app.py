@@ -1947,6 +1947,7 @@ def _lootbox_center(game):
 # -- Boxes, shelters and mission points lie on a path and never in the water (map data, see ground.py) --
 import ground as groundlib
 
+MAP_TILES_URL = os.environ.get('MAP_TILES_URL') or 'https://tiles.openfreemap.org/planet'
 GROUND_WAIT_SEC = 45            # boxes appear when the map is there; after this long without it they come anyway
 GROUND_RETRY_SEC = 90
 GROUND_TRIES = 6
@@ -1978,7 +1979,7 @@ def _load_ground(code, bbox):
     if st is None:                                              # the game is over already
         return
     try:
-        st['ground'] = gevent.get_hub().threadpool.spawn(groundlib.load, bbox, OVERPASS_URL, TERRAIN_CACHE_DIR).get()
+        st['ground'] = gevent.get_hub().threadpool.spawn(groundlib.load, bbox, MAP_TILES_URL, OVERPASS_URL, TERRAIN_CACHE_DIR).get()
         st['state'] = 'ready'
     except Exception as e:
         st['state'] = 'failed'
@@ -1986,7 +1987,7 @@ def _load_ground(code, bbox):
 
 def game_ground(game):
     """Dry, reachable ground around this game (ground.Ground), or None while it is not known. Starts the download."""
-    if OVERPASS_URL.lower() == 'off' or game.status != 'active':
+    if MAP_TILES_URL.lower() == 'off' or game.status != 'active':
         return None
     st = _GROUNDS.setdefault(game.code, {'ground': None, 'state': 'new', 'since': _now_ts(), 'tries': 0})
     pf = get_playfield(game)
@@ -2011,14 +2012,13 @@ def ground_pending(game):
 
 def warm_up_ground(game):
     """Lobby: fetch the map of the drawn field already, so the boxes are there the moment the game starts."""
-    if OVERPASS_URL.lower() == 'off' or not get_playfield(game):
+    if MAP_TILES_URL.lower() == 'off' or not get_playfield(game):
         return
     import gevent
     bbox = _ground_bbox(game)
     def fetch():
         try:
-            gevent.get_hub().threadpool.spawn(botlib.fetch_elements, bbox, OVERPASS_URL, TERRAIN_CACHE_DIR,
-                                              query=groundlib.query(bbox)).get()
+            gevent.get_hub().threadpool.spawn(groundlib.fetch, bbox, MAP_TILES_URL, OVERPASS_URL, TERRAIN_CACHE_DIR).get()
         except Exception as e:
             app.logger.info(f'Map data not loaded in the lobby yet: {e}')
     gevent.spawn(fetch)

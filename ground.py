@@ -1,6 +1,7 @@
 """Where may a lootbox, shelter or mission point lie? On a public path, never in the water.
 
-OpenStreetMap data of the play area (Overpass API) tells where the paths, quiet streets and the water are:
+OpenStreetMap data of the play area (map tiles, or the Overpass API as a spare) tells where the paths, quiet
+streets and the water are:
   1. a spot lies on a path or quiet street, at least WATER_MARGIN_M from water, away from railways and busy
      roads, and never on a bridge, in a tunnel or on private ground;
   2. a field with hardly any path in it (a big lawn, a heath) uses any dry ground instead.
@@ -14,7 +15,8 @@ import random
 from shapely.geometry import LineString, MultiLineString, Point, Polygon, box
 from shapely.ops import unary_union
 
-from bots import M_LAT, assemble_rings, fetch_elements
+import tiles
+from bots import M_LAT, assemble_rings, disk_cached, fetch_elements
 
 WATER_MARGIN_M = 8            # keep this far from the water's edge (you open a box from 10 m)
 EDGE_M = 5                    # keep this far inside the edge of the field and out of forbidden areas
@@ -42,9 +44,20 @@ def query(bbox):
             ');out geom;')
 
 
-def load(bbox, overpass_url, cache_dir=None, http_post=None):
-    """Ground of a bbox (south, west, north, east). Raises when the map data cannot be loaded."""
-    return Ground(fetch_elements(bbox, overpass_url, cache_dir, http_post=http_post, query=query(bbox)), bbox)
+def fetch(bbox, tiles_url, overpass_url, cache_dir=None, http_get=None, http_post=None):
+    """Map elements of a bbox (south, west, north, east), kept on disk. Raises when no map server answers."""
+    try:
+        return disk_cached(cache_dir, f'tiles {bbox}', lambda: tiles.fetch(bbox, tiles_url, http_get))
+    except Exception as no_tiles:
+        try:
+            return fetch_elements(bbox, overpass_url, cache_dir, http_post=http_post, query=query(bbox))
+        except Exception as no_overpass:
+            raise RuntimeError(f'map tiles: {no_tiles}; Overpass: {no_overpass}') from no_overpass
+
+
+def load(bbox, *servers, **kw):
+    """Ground of a bbox; same arguments as fetch()."""
+    return Ground(fetch(bbox, *servers, **kw), bbox)
 
 
 def _is_water(tags):
@@ -146,29 +159,34 @@ class Ground:
     def spot(self, field=None, forbidden=None, near=None, min_m=0, max_m=None, rng=random):
         """Random (lat, lng) to put something down, or None when there is no safe ground.
         field: [{'lat', 'lng'}], forbidden: circles and lines of the play field; near + min_m/max_m: a ring around a spot."""
-        key = repr((field, forbidden))
-        if not self._last or self._last[0] != key:
-            self._last = (key, self._field(field, forbidden))
-        shape = self._last[1]
-        if near and max_m:
-            centre = Point(self.xy(*near))
-            shape = shape.intersection(centre.buffer(max_m).difference(centre.buffer(min_m)))
-        lines = _parts(self.paths.intersection(shape), 'LineString')
-        if sum(g.length for g in lines) >= MIN_PATH_M:
+        key = repr((field, forbidden, near, min_m, max_m))
+        if not self._last or self._last[0] != key:                    # a game asks for the same area again and again
+            shape = self._field(field, forbidden)
+            if near and max_m:
+                centre = Point(self.xy(*near))
+                shape = shape.intersection(centre.buffer(max_m).difference(centre.buffer(min_m)))
+            self._last = (key, [(g, g.length) for g in _parts(self.paths.intersection(shape), 'LineString')],
+                          [(g, g.area) for g in _parts(self.dry.intersection(shape), 'Polygon')])
+        lines, fields = self._last[1:]
+        if sum(length for _, length in lines) >= MIN_PATH_M:
             return self.latlng(_along(lines, rng))
-        fields = _parts(self.dry.intersection(shape), 'Polygon')
         if fields:
             return self.latlng(_inside(fields, rng))
         return self.latlng(_along(lines, rng)) if lines else None
 
 
+def _pick(parts, rng):
+    """One of [(shape, size)], a bigger one more often."""
+    return rng.choices(parts, weights=[size for _, size in parts])[0]
+
+
 def _along(lines, rng):
-    line = rng.choices(lines, weights=[g.length for g in lines])[0]
-    return line.interpolate(rng.uniform(0, line.length))
+    line, length = _pick(lines, rng)
+    return line.interpolate(rng.uniform(0, length))
 
 
 def _inside(polygons, rng):
-    poly = rng.choices(polygons, weights=[g.area for g in polygons])[0]
+    poly, _ = _pick(polygons, rng)
     x0, y0, x1, y1 = poly.bounds
     for _ in range(80):
         p = Point(rng.uniform(x0, x1), rng.uniform(y0, y1))

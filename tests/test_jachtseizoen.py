@@ -371,13 +371,13 @@ def fake_map(m, monkeypatch, delay=0, fail=0):
                 {"type": "way", "tags": {"highway": "footway", "bridge": "yes"}, "geometry": [pt(-600, 0), pt(600, 0)]}]
     calls = []
 
-    def load(bbox, url, cache=None):
+    def load(bbox, *servers):
         calls.append(bbox)
         m.time.sleep(delay)
         if len(calls) <= fail:
             raise OSError("504 Gateway Timeout")
         return ground.Ground(elements, bbox)
-    monkeypatch.setattr(m, "OVERPASS_URL", "http://overpass.test")
+    monkeypatch.setattr(m, "MAP_TILES_URL", "http://tiles.test")
     monkeypatch.setattr(m.groundlib, "load", load)
     return calls
 
