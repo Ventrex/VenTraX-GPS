@@ -62,8 +62,8 @@ def test_catching_up_after_a_server_restart_does_not_skip_the_announcement_logic
 
 
 def test_it_stops_at_a_final_zone():
-    pts = zone.regular_polygon(LAT, LON, 190, 16)
-    state, ev = zone.step({}, 99999, CFG, pts, random.Random(5))        # already about the 200 m minimum
+    pts = zone.regular_polygon(LAT, LON, 350, 16)
+    state, ev = zone.step({"phase": 2, "start_m": 600}, 99999, CFG, pts, random.Random(5))     # at the 350 m minimum
     assert [e[0] for e in ev] == ["final"]
     state, ev = zone.step(state, 999999, CFG, pts, random.Random(5))
     assert ev == []                                                      # and it says so only once
@@ -100,8 +100,9 @@ def run_zone_loop(appmodule, monkeypatch, seconds=0.6):
     sent = []
     monkeypatch.setattr(appmodule, "ZONE_TICK", 0.02)
     monkeypatch.setattr(appmodule.hub, "broadcast", lambda code, ev, data=None: sent.append((ev, data)))
-    gevent.spawn(appmodule._zone_loop, "ZON123")
+    loop = gevent.spawn(appmodule._zone_loop, "ZON123")
     gevent.sleep(seconds)
+    loop.kill()
     return sent
 
 
@@ -241,3 +242,147 @@ def test_edge_group_keeps_outline_inside_old_field():
     assert outline != field and zone.centroid(outline)[0] > LAT+.002
     assert all(zone.point_in_polygon(p['lat'], p['lng'], field) for p in outline)
     assert zone.point_in_polygon(c['lat'], c['lng'], outline)
+
+
+# ---- the zone has to shrink, also in a small field and with players who are not where they should be ----------------
+GAME = dict(headstart_sec=300, first_sec=600, interval_sec=480, warning_sec=240, factor=.7 ** .5, transition_min_sec=180,
+            duration_sec=3600, final_hold_sec=300, spread=.25)                  # the defaults of a new game of one hour
+
+
+def spot(x, y):
+    return {"lat": LAT + y / zone.M_LAT, "lng": LON + x / zone._kx(LAT)}
+
+
+def play(field, players=(), forbidden=None, **cfg):
+    """A whole game. players: spots, or a function of the time. -> [(minute, event, radius)], fields"""
+    state, points, log, rng = {}, field, [], random.Random(3)
+    for t in range(0, 3600, 5):
+        state, events = zone.step(state, t, dict(GAME, **cfg), points, rng, forbidden,
+                                  players(t) if callable(players) else list(players))
+        for kind, info in events:
+            if kind == "shrink":
+                assert all(zone.outside_m(p, points) < 1 for p in info["points"]), "always inside the previous field"
+                points = info["points"]
+            log.append((t / 60, kind, round(zone.mean_radius_m(points))))
+    return log
+
+
+def shrinks(log):
+    return [r for _, kind, r in log if kind == "shrink"]
+
+
+def test_a_quick_field_of_300_m_shrinks():
+    """Quick fields are 300 m, the smallest field was 350 m: the zone said "last zone" and never moved."""
+    field = zone.regular_polygon(LAT, LON, 300)
+    for wanted in (0, 350):                                             # automatic, and games saved with the old default
+        log = play(field, [spot(0, 0), spot(50, 0)], min_radius_m=wanted)
+        assert [round(r, -1) for r in shrinks(log)] == [250, 210, 180, 150] and log[-1][1] == "final"
+        assert [m for m, kind, _ in log if kind == "shrink"] == [15, 23, 31, 39]
+
+
+def test_smallest_field():
+    assert zone.smallest_radius(600, 0) == 300 and zone.smallest_radius(2000, 0) == 350 and zone.smallest_radius(80, 0) == 50
+    assert zone.smallest_radius(500, 350) == 350 and zone.smallest_radius(260, 200) == 200      # chosen, and it fits
+    assert zone.smallest_radius(400, 350) == 200 and zone.smallest_radius(100, 350) == 50       # chosen, but too big
+
+
+def test_players_outside_the_field_or_far_away_do_not_stop_the_zone():
+    field = zone.regular_polygon(LAT, LON, 600)
+    normal = play(field, [spot(0, 0), spot(100, 50)], min_radius_m=350)
+    assert shrinks(normal) and [k for _, k, _ in normal].count("warn") == 3
+    for somebody in (spot(650, 0), spot(5000, 0), spot(-600, 300)):
+        log = play(field, [spot(0, 0), somebody], min_radius_m=350)
+        assert len(shrinks(log)) == 3, somebody
+    red = [{"type": "circle", **spot(200, 0), "radius": 80}]                                     # somebody in a red area
+    assert len(shrinks(play(field, [spot(0, 0), spot(200, 0)], red, min_radius_m=350))) == 3
+
+
+def test_somebody_just_outside_gets_time_to_walk_back():
+    field, target = zone.regular_polygon(LAT, LON, 1000), zone.regular_polygon(LAT, LON, 300)
+    inside, outside = (zone.travel_seconds(field, target, [], [spot(x, 0)]) for x in (980, 1100))
+    assert 100 < outside - inside < 180                                                         # 120 m at 4 km/h, with a margin
+
+
+def test_many_red_areas_do_not_stop_the_zone():
+    red = [{"type": "circle", **spot(x, y), "radius": 40} for x, y in
+           ((150, 0), (-150, 50), (0, 200), (50, -200), (250, 200), (-250, -200), (300, -100), (-300, 150))]
+    log = play(zone.regular_polygon(LAT, LON, 600), [spot(-500, 0), spot(500, 0)], red, min_radius_m=350)
+    assert len(shrinks(log)) == 3
+
+
+def test_nobody_is_sent_across_a_railway():
+    rail = [{"type": "line", "width": 20, "points": [spot(0, -900), spot(0, 900)]}]
+    field = zone.regular_polygon(LAT, LON, 600)
+    state, points, rng = {}, field, random.Random(9)
+    both = [spot(-300, 0), spot(300, 0)]
+    for t in range(0, 3600, 5):
+        state, events = zone.step(state, t, dict(GAME, min_radius_m=350), points, rng, rail, both)
+        for kind, info in events:
+            if kind == "shrink":
+                assert zone.travel_seconds(points, info["points"], rail, both) is not None
+                points = info["points"]
+    assert state["phase"] >= 1
+
+
+def test_centre_does_not_tell_where_the_other_player_is():
+    field, two = zone.regular_polygon(LAT, LON, 300), [spot(-60, 0), spot(100, 40)]
+    off = []
+    for seed in range(30):
+        _, events = zone.step({}, 700, GAME, field, random.Random(seed), players=two)
+        c = events[0][1]["center"]
+        off.append((((c["lng"] - LON) * zone._kx(LAT) - 20) ** 2 + ((c["lat"] - LAT) * zone.M_LAT - 20) ** 2) ** .5)
+    assert min(off) > 20 and max(off) < 80                              # near the players, never exactly in the middle
+
+
+def test_zone_loop_goes_on_after_an_error_and_forgets_silent_phones(appmodule, monkeypatch):
+    m = appmodule
+    gid, uid = zone_game(m, True, started_min_ago=2.5)
+    asked, real = [], zone.step
+
+    def step(state, elapsed, cfg, points, **kw):
+        asked.append(kw["players"])
+        if len(asked) == 1:
+            raise RuntimeError("database is locked")
+        return real(state, elapsed, cfg, points, **kw)
+    monkeypatch.setattr(m.zonelib, "step", step)
+    with m.app.app_context():
+        gone = make_user(m, username="naarhuis", email="naarhuis@example.com")
+        m.db.session.add(m.GamePlayer(game_id=gid, user_id=gone, role="hunter", last_lat=LAT + 1, last_lon=LON,
+                                      last_gps_at=datetime.utcnow() - timedelta(minutes=11), last_seen=datetime.utcnow()))
+        m.db.session.commit()
+    sent = run_zone_loop(m, monkeypatch, 1.5)
+    assert [e for e, _ in sent] == ["zone_warning"] and len(asked) > 2, "the round after the error works again"
+    assert all(len(players) == 1 for players in asked)
+    with m.app.app_context():
+        m.db.session.get(m.Game, gid).status = "finished"
+        m.db.session.commit()
+
+
+def test_wizard_default_is_automatic_and_a_chosen_size_is_kept(appmodule, client):
+    m = appmodule
+    uid = make_user(m, username="maker4", email="maker4@example.com")
+    with client.session_transaction() as sess:
+        sess["_user_id"] = str(uid); sess["_fresh"] = True
+    page = client.get("/new_game").get_data(as_text=True)
+    assert '<option value="0" selected>Automatisch' in page
+    form = {"role": "hunter", "duration": "60", "headstart": "5", "difficulty": "medium", "hunter_interval": "600", "runner_interval": "600",
+            "target_duration": "300", "target_cooldown": "600", "max_offline": "300", "shrinking_zone": "on"}
+    for name, sent, kept in (("A", {"zone_min_m": "0"}, 0), ("B", {}, 0), ("C", {"zone_min_m": "200"}, 200)):
+        client.post("/new_game", data={"name": name, **form, **sent})
+        with m.app.app_context():
+            g = m.Game.query.filter_by(name=name).first()
+            assert m.zone_config(g)["min_radius_m"] == kept, name
+            m.db.session.delete(g)
+            m.db.session.commit()
+
+
+def test_walking_round_a_railway_in_a_busy_field_takes_the_real_detour(monkeypatch):
+    """A railway with an opening at the far end, and so many red areas that the field has hundreds of corners."""
+    field, target = zone.regular_polygon(LAT, LON, 600), zone.regular_polygon(spot(-300, -250)["lat"], spot(-300, -250)["lng"], 150)
+    red = [{"type": "line", "width": 20, "points": [spot(-700, 0), spot(450, 0)]}]
+    red += [{"type": "circle", **spot(x, y), "radius": 30} for x in (-250, -150, -50, 50, 150, 250) for y in (150, 250, -300)]
+    seconds = zone.travel_seconds(field, target, red, [spot(-300, 60)])
+    detour = 750 + 600                                                  # to the opening and back, as the crow flies
+    assert detour * 1.35 / (4 / 3.6) < seconds < 2 * detour * 1.35 / (4 / 3.6)
+    monkeypatch.setattr(zone, "MAX_CORNERS", 10)                        # even busier: rather too much time than too little
+    assert zone.travel_seconds(field, target, red, [spot(-300, 60)]) >= seconds

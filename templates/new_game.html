@@ -631,7 +631,7 @@ details.more summary::-webkit-details-marker{display:none}
             <div class="fld"><label>Minimale looptijd naar nieuwe zone</label><select name="zone_transition_min" class="form-control"><option value="3" selected>3 min (automatisch langer indien nodig)</option><option value="5">5 min</option><option value="8">8 min</option><option value="10">10 min</option></select></div>
             <div class="fld"><label>Daarna elke</label><select name="zone_interval_min" class="form-control"><option value="5">5 min</option><option value="8" selected>8 min</option><option value="10">10 min</option><option value="15">15 min</option></select></div>
             <div class="fld"><label>Elke keer kleiner met</label><select name="zone_shrink_pct" class="form-control"><option value="20">20%</option><option value="30" selected>30%</option><option value="40">40%</option><option value="50">50%</option></select><div class="pts-note" style="margin-top:4px">bespeelbaar oppervlak van het vorige veld (verboden gebieden tellen niet mee)</div></div>
-            <div class="fld"><label>Kleinste veld (straal)</label><select name="zone_min_m" class="form-control"><option value="100">100 m</option><option value="150">150 m</option><option value="200">200 m</option><option value="300">300 m</option><option value="350" selected>350 m</option><option value="400">400 m</option><option value="500">500 m</option></select></div>
+            <div class="fld"><label>Kleinste veld (straal)</label><select name="zone_min_m" class="form-control"><option value="0" selected>Automatisch (helft van je veld)</option><option value="100">100 m</option><option value="150">150 m</option><option value="200">200 m</option><option value="300">300 m</option><option value="350">350 m</option><option value="400">400 m</option><option value="500">500 m</option></select></div>
           </div>
           <div class="pts-note" style="margin-bottom:8px">Elke keer wordt het veld een percentage <b>kleiner dan het vorige veld</b>. Het wordt nooit kleiner dan het <b>kleinste veld</b>, en in de <b>laatste 5 minuten</b> krimpt het niet meer. De melding met het nieuwe centrum komt <b>halverwege</b> elk interval, zodat je tijd hebt om erheen te lopen.</div>
           <div id="shrinkPlan" class="panel" style="margin:0;padding:12px 14px;font-size:13px;line-height:1.7"></div>
@@ -1056,17 +1056,19 @@ function renderShrinkPlan(){
   const D=numOf('durationSel','duration_custom'), H=numOf('headstartSel','headstart_custom');
   const first=Number(document.querySelector('[name=zone_first_min]').value), every=Number(document.querySelector('[name=zone_interval_min]').value);
   const f=Math.sqrt(1-Number(document.querySelector('[name=zone_shrink_pct]').value)/100);    // x% = the AREA gets x% smaller
-  const MINR=Number(document.querySelector('[name=zone_min_m]').value||350);
-  let t=H+first, rows=[], R0=pfFieldRadiusM(), cur=R0||null, rel=1;
+  const want=Number(document.querySelector('[name=zone_min_m]').value||0), R0=pfFieldRadiusM(), base=R0||600;    // no field: a circle of 600 m
+  const fits=want&&base>=want*1.15, MINR=fits?want:Math.min(350,Math.max(50,base/2));        // same rule as smallest_radius() in zone.py
+  let t=H+first, rows=[], cur=R0||null, rel=1;
   rows.push('<div><b>Start</b>'+(R0?': straal ±'+Math.round(R0)+' m':'')+'</div>');
   for(let n=1;n<=12;n++,t+=every){
     if(t>D-5){ rows.push('<div><b>Laatste 5 minuten</b>: het veld krimpt niet meer.</div>'); break; }
-    if(cur!==null && cur<=MINR*1.02){ rows.push('<div><b>Veld is ±'+Math.round(cur)+' m</b>: kleinste veld bereikt, het krimpt niet verder.</div>'); break; }
+    if(cur!==null && cur<=MINR*1.05){ rows.push('<div><b>Veld is ±'+Math.round(cur)+' m</b>: kleinste veld bereikt, het krimpt niet verder.</div>'); break; }
     let fac=f; if(cur!==null) fac=Math.max(f,MINR/cur);
     rel*=fac; if(cur!==null) cur*=fac;
     rows.push('<div><b>Melding na '+Math.round(t-(n===1?Math.min(every/2,first/2):every/2))+' min, krimp na '+t+' min</b>: '+Math.round(rel*rel*100)+'% van het oppervlak'+(cur!==null?' · straal ±'+Math.round(cur)+' m':'')+'</div>');
   }
   if(rows.length===1) rows.push('<div>Het spel duurt niet lang genoeg voor een krimp.</div>');
+  if(R0&&want&&!fits) rows.push('<div style="color:var(--warn)">Je veld is te klein voor een kleinste veld van '+want+' m. Het krimpt daarom tot ±'+Math.round(MINR)+' m.</div>');
   box.innerHTML='<div style="font-weight:700;margin-bottom:4px">Indicatieve planning (kan later worden bij extra looptijd; '+D+' min, voorsprong '+H+' min)</div>'+rows.join('');
 }
 ['durationSel','headstartSel'].forEach(id=>document.getElementById(id)?.addEventListener('change',renderShrinkPlan));
