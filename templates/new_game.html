@@ -628,12 +628,12 @@ details.more summary::-webkit-details-marker{display:none}
         <div id="shrinkOpts" style="display:none;margin-top:6px">
           <div class="two">
             <div class="fld"><label>Eerste krimp na de voorsprong</label><select name="zone_first_min" class="form-control"><option value="5">5 min</option><option value="10" selected>10 min</option><option value="15">15 min</option><option value="20">20 min</option><option value="30">30 min</option></select></div>
-            <div class="fld"><label>Minimale looptijd naar nieuwe zone</label><select name="zone_transition_min" class="form-control"><option value="3" selected>3 min (automatisch langer indien nodig)</option><option value="5">5 min</option><option value="8">8 min</option><option value="10">10 min</option></select></div>
-            <div class="fld"><label>Daarna elke</label><select name="zone_interval_min" class="form-control"><option value="5">5 min</option><option value="8" selected>8 min</option><option value="10">10 min</option><option value="15">15 min</option></select></div>
-            <div class="fld"><label>Elke keer kleiner met</label><select name="zone_shrink_pct" class="form-control"><option value="20">20%</option><option value="30" selected>30%</option><option value="40">40%</option><option value="50">50%</option></select><div class="pts-note" style="margin-top:4px">bespeelbaar oppervlak van het vorige veld (verboden gebieden tellen niet mee)</div></div>
+            <div class="fld"><label>Daarna</label><select name="zone_interval_min" class="form-control"><option value="0" selected>Automatisch (verdeeld over het hele spel)</option><option value="5">Elke 5 min</option><option value="8">Elke 8 min</option><option value="10">Elke 10 min</option><option value="15">Elke 15 min</option></select></div>
+            <div class="fld"><label>Elke keer kleiner met</label><select name="zone_step" class="form-control"><optgroup label="Meters: de rand schuift naar binnen"><option value="25">25 m</option><option value="50" selected>50 m</option><option value="75">75 m</option><option value="100">100 m</option><option value="150">150 m</option><option value="200">200 m</option></optgroup><optgroup label="Procenten: van het oppervlak"><option value="20%">20%</option><option value="30%">30%</option><option value="40%">40%</option><option value="50%">50%</option></optgroup></select></div>
             <div class="fld"><label>Kleinste veld (straal)</label><select name="zone_min_m" class="form-control"><option value="0" selected>Automatisch (helft van je veld)</option><option value="100">100 m</option><option value="150">150 m</option><option value="200">200 m</option><option value="300">300 m</option><option value="350">350 m</option><option value="400">400 m</option><option value="500">500 m</option></select></div>
+            <div class="fld"><label>Minimale looptijd naar nieuwe zone</label><select name="zone_transition_min" class="form-control"><option value="3" selected>3 min (automatisch langer indien nodig)</option><option value="5">5 min</option><option value="8">8 min</option><option value="10">10 min</option></select></div>
           </div>
-          <div class="pts-note" style="margin-bottom:8px">Elke keer wordt het veld een percentage <b>kleiner dan het vorige veld</b>. Het wordt nooit kleiner dan het <b>kleinste veld</b>, en in de <b>laatste 5 minuten</b> krimpt het niet meer. De melding met het nieuwe centrum komt <b>halverwege</b> elk interval, zodat je tijd hebt om erheen te lopen.</div>
+          <div class="pts-note" style="margin-bottom:8px">De rand schuift elke keer <b>ongeveer zoveel</b> naar binnen, tot het <b>kleinste veld</b>. Bij <b>Automatisch</b> gebeurt dat verdeeld over het hele spel. Is je veld groot, dan worden de stappen vanzelf groter. In de <b>laatste 5 minuten</b> krimpt het veld niet meer.</div>
           <div id="shrinkPlan" class="panel" style="margin:0;padding:12px 14px;font-size:13px;line-height:1.7"></div>
         </div>
       </div></details>
@@ -1051,28 +1051,29 @@ function pfFieldRadiusM(){
   return pfPoints.reduce((a,p)=>a+Math.hypot((p.lat-la)*111320,(p.lng-lo)*111320*k),0)/pfPoints.length;
 }
 function numOf(selId,customName){ const el=document.getElementById(selId); if(!el) return 0; return el.value==='custom'?Number(document.querySelector('[name='+customName+']')?.value||0):Number(el.value); }
-function renderShrinkPlan(){
+let planTimer=null, planNr=0;
+function renderShrinkPlan(){ clearTimeout(planTimer); planTimer=setTimeout(loadShrinkPlan,200); }
+async function loadShrinkPlan(){                    // the server works it out, with the same rules as the game (zone.py)
   const box=document.getElementById('shrinkPlan'); if(!box) return;
-  const D=numOf('durationSel','duration_custom'), H=numOf('headstartSel','headstart_custom');
-  const first=Number(document.querySelector('[name=zone_first_min]').value), every=Number(document.querySelector('[name=zone_interval_min]').value);
-  const f=Math.sqrt(1-Number(document.querySelector('[name=zone_shrink_pct]').value)/100);    // x% = the AREA gets x% smaller
-  const want=Number(document.querySelector('[name=zone_min_m]').value||0), R0=pfFieldRadiusM(), base=R0||600;    // no field: a circle of 600 m
-  const fits=want&&base>=want*1.15, MINR=fits?want:Math.min(350,Math.max(50,base/2));        // same rule as smallest_radius() in zone.py
-  let t=H+first, rows=[], cur=R0||null, rel=1;
-  rows.push('<div><b>Start</b>'+(R0?': straal ±'+Math.round(R0)+' m':'')+'</div>');
-  for(let n=1;n<=12;n++,t+=every){
-    if(t>D-5){ rows.push('<div><b>Laatste 5 minuten</b>: het veld krimpt niet meer.</div>'); break; }
-    if(cur!==null && cur<=MINR*1.05){ rows.push('<div><b>Veld is ±'+Math.round(cur)+' m</b>: kleinste veld bereikt, het krimpt niet verder.</div>'); break; }
-    let fac=f; if(cur!==null) fac=Math.max(f,MINR/cur);
-    rel*=fac; if(cur!==null) cur*=fac;
-    rows.push('<div><b>Melding na '+Math.round(t-(n===1?Math.min(every/2,first/2):every/2))+' min, krimp na '+t+' min</b>: '+Math.round(rel*rel*100)+'% van het oppervlak'+(cur!==null?' · straal ±'+Math.round(cur)+' m':'')+'</div>');
-  }
-  if(rows.length===1) rows.push('<div>Het spel duurt niet lang genoeg voor een krimp.</div>');
-  if(R0&&want&&!fits) rows.push('<div style="color:var(--warn)">Je veld is te klein voor een kleinste veld van '+want+' m. Het krimpt daarom tot ±'+Math.round(MINR)+' m.</div>');
-  box.innerHTML='<div style="font-weight:700;margin-bottom:4px">Indicatieve planning (kan later worden bij extra looptijd; '+D+' min, voorsprong '+H+' min)</div>'+rows.join('');
+  const val=n=>document.querySelector('[name='+n+']').value, nr=++planNr, R0=pfFieldRadiusM(), want=Number(val('zone_min_m'));
+  const q=new URLSearchParams({duration:numOf('durationSel','duration_custom'),headstart:numOf('headstartSel','headstart_custom'),first:val('zone_first_min'),
+    interval:val('zone_interval_min'),transition:val('zone_transition_min'),step:val('zone_step'),min:want});
+  if(R0) q.set('radius',Math.round(R0));
+  let p=null;
+  try{ const r=await fetch('/api/zone_plan?'+q); if(r.ok) p=await r.json(); }catch(e){}
+  if(nr!==planNr) return;                           // something else was chosen in the meantime
+  if(!p){ box.textContent='De planning kan nu niet worden getoond. Je kunt het spel gewoon aanmaken.'; return; }
+  const last=p.rows.length?p.rows[p.rows.length-1].radius:p.start, notes=[];
+  if(!p.rows.length) notes.push(p.start<=p.smallest*1.05?'Dit veld is al zo klein dat het niet krimpt.':'Het spel duurt niet lang genoeg voor een krimp.');
+  else if(last<=p.smallest*1.05) notes.push('Daarna krimpt het niet meer.');
+  else notes.push('Daarna is er geen tijd meer. Het kleinste veld (±'+p.smallest+' m) wordt niet gehaald.');
+  if(R0&&want&&want!==p.smallest) notes.push('<span style="color:var(--warn)">Je veld is te klein voor een kleinste veld van '+want+' m. Het krimpt daarom tot ±'+p.smallest+' m.</span>');
+  if(!R0) notes.push('Je hebt nog geen speelveld. Dan wordt het een cirkel van 600 m rond de spelers.');
+  box.innerHTML='<div style="font-weight:700;margin-bottom:4px">Zo krimpt je veld</div><div style="max-height:270px;overflow:auto"><table style="width:100%;border-collapse:collapse;text-align:left"><tr style="color:var(--text2)"><th style="font-weight:400">Melding</th><th style="font-weight:400">Krimp</th><th style="font-weight:400">Straal</th></tr><tr><td></td><td>Start</td><td>±'+p.start+' m</td></tr>'
+    +p.rows.map(r=>'<tr><td>na '+r.warn+' min</td><td><b>na '+r.at+' min</b></td><td>±'+r.radius+' m</td></tr>').join('')+'</table></div><div style="margin-top:6px;color:var(--text2)">'+notes.join('<br>')+(p.rows.length?'<br>Moet iemand ver lopen, dan krimpt de zone iets later, of vlak voor het einde niet meer.':'')+'</div>';
 }
 ['durationSel','headstartSel'].forEach(id=>document.getElementById(id)?.addEventListener('change',renderShrinkPlan));
-document.querySelectorAll('[name=zone_first_min],[name=zone_interval_min],[name=zone_transition_min],[name=zone_shrink_pct],[name=zone_min_m],[name=duration_custom],[name=headstart_custom]').forEach(el=>el.addEventListener('input',renderShrinkPlan));
+document.querySelectorAll('[name=zone_first_min],[name=zone_interval_min],[name=zone_transition_min],[name=zone_step],[name=zone_min_m],[name=duration_custom],[name=headstart_custom]').forEach(el=>el.addEventListener('input',renderShrinkPlan));
 document.getElementById('shrinkOn')?.addEventListener('change',renderShrinkPlan);
 setTimeout(renderShrinkPlan,0);
 
@@ -1143,8 +1144,9 @@ function applyGameTemplate(idx){
   setFormValue('dropbox_max_m', e.dropbox_max_m);
   setFormValue('missions', e.missions); setFormValue('mission_hold_sec', e.mission_hold_sec); setFormValue('mission_duration_min', e.mission_duration_min); setFormValue('mission_points', e.mission_points);
   setFormValue('mission_hunters_see', e.mission_hunters_see===false?'off':'on'); tog('missionOpts', document.getElementById('missionsOn'));
-  setFormValue('shrinking_zone', e.shrinking_zone); setFormValue('zone_first_min', e.zone_first_min); setFormValue('zone_interval_min', e.zone_interval_min); setFormValue('zone_transition_min', e.zone_transition_min || 3);
-  setFormValue('zone_shrink_pct', e.zone_shrink_pct); setFormValue('zone_min_m', e.zone_min_m);
+  setFormValue('shrinking_zone', e.shrinking_zone); setFormValue('zone_first_min', e.zone_first_min); setFormValue('zone_transition_min', e.zone_transition_min || 3); setFormValue('zone_min_m', e.zone_min_m);
+  const oldDefault=e.zone_step_m===undefined&&e.zone_interval_min===8&&e.zone_shrink_pct===30;        // nobody chose this: take the new default
+  setFormValue('zone_interval_min', oldDefault?0:e.zone_interval_min); setFormValue('zone_step', oldDefault?50:e.zone_step_m||(e.zone_shrink_pct?e.zone_shrink_pct+'%':undefined));
   tog('shrinkOpts', document.getElementById('shrinkOn'));
   if(e.game_style) selectGameStyle(e.game_style,{preset:false});
   if(t.playfield && t.playfield.points) loadPlayfieldData(t.playfield);
@@ -1152,7 +1154,7 @@ function applyGameTemplate(idx){
     const map={targetOpts:'target_enabled',offlineOpts:'offline_button',pauseOpts:'pause_allowed',dropboxOpts:'extra_dropboxes'};
     const cb=document.querySelector(`[name=${map[id]}]`); if(cb) tog(id,cb);
   });
-  calcMulti();
+  calcMulti(); renderShrinkPlan();
   showToast('Vorige spelinstellingen geladen','success');
 }
 

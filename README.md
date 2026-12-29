@@ -43,7 +43,7 @@ Open `http://localhost:5001` in je browser. De eerste persoon die zich registree
 - Hunter-bots wachten op het einde van de voorsprong, volgen de vangregels en tellen niet mee voor menselijke highscores.
 
 ## Speelopties
-- **Krimpende zone**: het speelveld wordt in fases kleiner (aanpasbaar); iedereen krijgt vooraf een melding met aftelling en het nieuwe centrum. Kleinste veld is standaard de helft van je veld (`smallest_radius()`). Spelers ver buiten het veld of zonder recente GPS houden de zone niet tegen. Schema en logica in `zone.py`.
+- **Krimpende zone**: het speelveld wordt in fases kleiner (aanpasbaar); iedereen krijgt vooraf een melding met aftelling en het nieuwe centrum. Standaard is dat verdeeld over het hele spel, met ongeveer 50 m per keer; bij een groot veld worden de stappen groter. `next_shrink()` bepaalt wanneer en hoeveel, ook voor de planning bij Nieuw Spel (`/api/zone_plan`). Kleinste veld is standaard de helft van je veld (`smallest_radius()`). Spelers ver buiten het veld of zonder recente GPS houden de zone niet tegen. Schema en logica in `zone.py`.
 - **Missies**: runners halen bonuspunten bij een missiepunt dat steeds verschuift.
 - **Verboden gebieden** in het speelveld: cirkels en lijnen (corridor); laat een opening bij een tunnel.
 - **Speelvelden delen**: elk spel bewaart zijn veld in "Mijn speelvelden"; delen met een code of link `/new_game?zone=CODE`.

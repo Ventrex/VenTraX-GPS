@@ -142,7 +142,8 @@ def test_players_outside_the_new_field_are_under_pressure(appmodule, monkeypatch
     run_zone_loop(appmodule, monkeypatch, .15)
     with appmodule.app.app_context():
         game = appmodule.db.session.get(appmodule.Game, gid)
-        edge = zone.regular_polygon(LAT, LON, 480, 12)[0]                # inside the old field, outside the new one
+        new = appmodule.get_playfield(game)["points"]                    # its centre is random: take the side it moved away from
+        edge = max(zone.regular_polygon(LAT, LON, 480, 12), key=lambda p: zone.outside_m(p, new))
         assert appmodule.playfield_outside_distance_m(game, edge["lat"], edge["lng"]) > 5
         game.status = "finished"; appmodule.db.session.commit()
 
@@ -177,7 +178,7 @@ def test_new_game_stores_the_zone_settings(appmodule, client):
     r = client.post("/new_game", data={"name": "Krimp", "role": "hunter", "duration": "60", "headstart": "5", "difficulty": "medium",
                                        "hunter_interval": "600", "runner_interval": "600", "target_duration": "300",
                                        "target_cooldown": "600", "max_offline": "300", "shrinking_zone": "on",
-                                       "zone_first_min": "15", "zone_interval_min": "10", "zone_shrink_pct": "40"})
+                                       "zone_first_min": "15", "zone_interval_min": "10", "zone_step": "40%"})
     assert r.status_code == 302
     with appmodule.app.app_context():
         g = appmodule.Game.query.filter_by(name="Krimp").first()
@@ -386,3 +387,111 @@ def test_walking_round_a_railway_in_a_busy_field_takes_the_real_detour(monkeypat
     assert detour * 1.35 / (4 / 3.6) < seconds < 2 * detour * 1.35 / (4 / 3.6)
     monkeypatch.setattr(zone, "MAX_CORNERS", 10)                        # even busier: rather too much time than too little
     assert zone.travel_seconds(field, target, red, [spot(-300, 60)]) >= seconds
+
+
+# ---- spread over the whole game --------------------------------------------------------------------------------------
+AUTO = dict(GAME, interval_sec=0, warning_sec=0, step_m=50, min_radius_m=0)                                     # the defaults of a new game
+
+
+def whole_game(minutes, start_m, slow=(0, 0), **cfg):
+    """slow: (from, till) minutes in which somebody needs a very long time to walk to the new field.
+    -> [(whole minutes, radius)] and the minute in which the last field was announced as the last"""
+    cfg = {**AUTO, "duration_sec": minutes * 60, **cfg}
+    state, points, out, final, rng = {}, zone.regular_polygon(LAT, LON, start_m), [], None, random.Random(5)
+    for t in range(2, minutes * 60, 5):                                                         # never exactly on the second
+        far = slow[0] * 60 <= t < slow[1] * 60
+        state, events = zone.step(state, t, {**cfg, "walk_kmh": .2 if far else 4}, points, rng, None,
+                                  [spot(-start_m * .95, 0), spot(start_m * .95, 0)] if far else [spot(0, 0)])
+        for kind, info in events:
+            if kind == "shrink":
+                points = info["points"]
+                out.append((t // 60, round(zone.mean_radius_m(points), -1)))
+            elif kind == "final":
+                final = t // 60
+    return out, final
+
+
+def test_shrinks_are_spread_over_the_whole_game():
+    """A field of 300 m was at its smallest after 39 minutes, in a game of 2 hours as well."""
+    assert whole_game(120, 300) == ([(15, 250), (61, 200), (108, 150)], 108)
+    assert whole_game(60, 300) == ([(15, 250), (32, 200), (50, 150)], 50)
+    assert whole_game(120, 300, step_m=0) == ([(15, 250), (46, 210), (77, 180), (108, 150)], 108)       # in percentages
+    out, final = whole_game(180, 600)
+    gaps = [b - a for (a, _), (b, _) in zip(out, out[1:])]
+    assert [r for _, r in out] == [550, 500, 450, 400, 350, 300] and final == 162 and max(gaps) - min(gaps) <= 1
+
+
+def test_steps_are_bigger_when_there_is_no_time_for_all_of_them():
+    out, final = whole_game(60, 1000)                                                           # 13 steps of 50 m do not fit
+    assert out[-1] == (50, 350) and final == 50 and len(out) == 8
+    assert all(b - a >= 5 for (a, _), (b, _) in zip(out, out[1:]))
+    out, _ = whole_game(30, 300)
+    assert [m for m, _ in out] == [15, 20] and out[-1][1] == 150
+    assert whole_game(15, 300)[0] == []                                                         # too short for a shrink
+    for minutes in range(20, 301, 20):
+        for start in (100, 300, 700, 1500):
+            rows, _ = zone.plan(dict(AUTO, duration_sec=minutes * 60), start)
+            assert all(at <= minutes * 60 - 300 for _, at, _ in rows)
+            assert all(b / a >= .599 for a, b in zip([start] + [r for *_, r in rows], [r for *_, r in rows]))
+
+
+def test_a_late_shrink_is_made_up_for():
+    on_time, _ = whole_game(120, 600)
+    assert [m for m, _ in on_time] == [15, 33, 52, 70, 89, 108]
+    late, final = whole_game(120, 600, slow=(20, 30))
+    assert late[0] == (15, 550) and late[1][0] > 45                                             # waited for who is far away ...
+    assert late[-1] == (108, 300) and final == 108                                              # ... and the rest is still in time
+    for until in range(25, 60, 5):
+        out, final = whole_game(60, 600, slow=(10, until))
+        assert out[-1][0] <= 55 and final <= 56                                                 # never in the last 5 minutes
+
+
+def test_everybody_hears_it_in_time_and_the_last_field_is_called_the_last_at_once():
+    for minutes in (30, 60, 120, 300):
+        rows, _ = zone.plan(dict(AUTO, duration_sec=minutes * 60), 600)
+        assert rows[0][0] >= 300                                                                # not before the headstart ends
+        assert all(180 <= at - warned <= 600 for warned, at, _ in rows)
+    log = play(zone.regular_polygon(LAT, LON, 300), [spot(0, 0)])                               # also with a fixed interval
+    assert log[-1][:2] == (log[-2][0] + 5 / 60, "final")
+
+
+def test_the_plan_is_what_the_game_does():
+    for minutes, start, cfg in ((60, 300, {}), (120, 1000, {}), (90, 600, dict(step_m=0)), (60, 300, dict(step_m=100)),
+                                (60, 600, dict(interval_sec=480, warning_sec=240)), (120, 1000, dict(interval_sec=300, warning_sec=150)),
+                                (120, 1000, dict(transition_min_sec=600)), (120, 300, dict(min_radius_m=100, step_m=25))):
+        rows, _ = zone.plan(dict(AUTO, duration_sec=minutes * 60, **cfg), start)
+        out, _ = whole_game(minutes, start, **cfg)
+        assert len(out) == len(rows) > 1
+        for (minute, radius), (_, at, planned) in zip(out, rows):
+            assert -1 < at / 60 - minute < 3 and abs(radius - planned) <= 12, (minutes, start, cfg, out, rows)
+
+
+def test_new_game_spreads_by_default_and_shows_the_plan(appmodule, client):
+    uid = make_user(appmodule, username="maker4", email="maker4@example.com")
+    assert client.get("/api/zone_plan").status_code in (302, 401)                               # only for who may make a game
+    with client.session_transaction() as sess:
+        sess["_user_id"] = str(uid); sess["_fresh"] = True
+    form = {"name": "Verdeeld", "role": "hunter", "duration": "120", "headstart": "5", "difficulty": "medium", "shrinking_zone": "on"}
+    lobby = client.post("/new_game", data=form, follow_redirects=True).get_data(as_text=True)
+    assert "(50 m per keer, verdeeld over het spel)" in lobby
+    with appmodule.app.app_context():
+        game = appmodule.Game.query.filter_by(name="Verdeeld").first()
+        ex, cfg = appmodule.get_game_extras(game), appmodule.zone_config(game)
+        assert ex["zone_interval_min"] == 0 and ex["zone_step_m"] == 50 and cfg["interval_sec"] == 0 and cfg["step_m"] == 50
+        appmodule.SiteSetting.set(appmodule._playfield_key(game.id), json.dumps(
+            {"enabled": True, "points": zone.regular_polygon(LAT, LON, 300)}))
+        assert 14 * 60 < appmodule.zone_info(game)["next_in"] <= 15 * 60
+        rows, smallest = zone.plan(cfg, 300)
+    plan = client.get("/api/zone_plan?duration=120&headstart=5&first=10&interval=0&transition=3&step=50&min=0&radius=300").get_json()
+    assert plan == {"start": 300, "smallest": 150, "rows": [{"warn": 10, "at": 15, "radius": 250}, {"warn": 52, "at": 62, "radius": 200},
+                                                            {"warn": 98, "at": 108, "radius": 150}]}
+    assert len(rows) == 3 and smallest == 150
+    fixed = client.get("/api/zone_plan?duration=120&interval=8&step=30%25&radius=300").get_json()
+    assert [r["at"] for r in fixed["rows"]] == [15, 23, 31, 39]
+    assert client.get("/api/zone_plan?duration=x&radius=nan&step=abc&first=-1&interval=1e999").status_code == 200
+
+
+def test_games_from_before_keep_their_own_schedule(appmodule):
+    old = appmodule.zone_settings({"shrinking_zone": True, "zone_first_min": 10, "zone_interval_min": 8, "zone_shrink_pct": 30}, 60, 5)
+    assert old["interval_sec"] == 480 and old["warning_sec"] == 240 and not old["step_m"]
+    assert appmodule.zone_step("30%") == {"zone_step_m": 0, "zone_shrink_pct": 30} and appmodule.zone_step(None)["zone_step_m"] == 50
