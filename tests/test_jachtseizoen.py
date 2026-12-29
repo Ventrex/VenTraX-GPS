@@ -18,7 +18,7 @@ M = 1 / 111320.0                                                       # one met
 @pytest.fixture()
 def events(appmodule, monkeypatch):
     sent = []
-    monkeypatch.setattr(appmodule.hub, "broadcast", lambda code, event, data: sent.append((event, data)))
+    monkeypatch.setattr(appmodule.hub, "broadcast", lambda code, event, data, **kw: sent.append((event, data)))
     return sent
 
 

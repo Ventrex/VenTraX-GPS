@@ -461,7 +461,7 @@ function connectWS() {
   if(ws&&ws.readyState<=1)return;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   ws = new WebSocket(`${proto}://${location.host}/ws/${CODE}`);
-  ws.onopen = () => { wsRetry = 500; };
+  ws.onopen = () => { wsRetry = 500; syncLobby(); };
   ws.onmessage = e => {
     let msg; try { msg = JSON.parse(e.data); } catch { return; }
     const d = msg.data;
@@ -471,7 +471,7 @@ function connectWS() {
       case 'player_role_change': updateRoleBadge(d.user_id, d.role); break;
       case 'settings_updated':   onSettingsUpdate(d); break;
       case 'countdown_start':    triggerCountdown(d); break;
-      case 'game_started': window.location.href='/game/'+CODE; break;
+      case 'game_started': if (!countdownStarted) window.location.href='/game/'+CODE; break;   // else the countdown goes there
       case 'player_joined':      addPlayerToDOM(d); break;
       case 'player_left':        removePlayerFromDOM(d.user_id); break;
     }
@@ -507,7 +507,7 @@ function addPlayerToDOM(d) {
   list.appendChild(el);
   const cnt = document.querySelectorAll('[id^="pc-"]').length;
   document.getElementById('pCount').textContent = `(${cnt})`;
-  showToast(`${d.username} heeft zich aangesloten als ${d.role}!`, 'info');
+  showToast(`${safeLobby(d.username)} heeft zich aangesloten als ${d.role}!`, 'info');
 }
 function removePlayerFromDOM(uid) {
   const el = document.getElementById('pc-' + uid);
