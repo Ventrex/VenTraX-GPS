@@ -252,11 +252,11 @@
         <summary class="card-title" style="cursor:pointer;list-style:none"><i class="fas fa-box-open"></i> Extra's in dit spel</summary>
         <div style="font-size:13px;color:var(--text2);line-height:1.6">
           <div><strong style="color:var(--text)">Spelstijl:</strong> {{ game_extras.game_style|default('classic')|title }}</div>
-          <div><strong style="color:var(--text)">Vangen:</strong> {{ {'tag': 'Tikken: binnen 2 meter komen', 'lasso': 'Lasso: hunter gooit naar de dichtste runner binnen 20 meter', 'freeze': 'Freezegun: bevriezen binnen 25 meter, dan pakken binnen 8 meter. Wegrennen als je bevroren bent = gepakt'}[game_extras.catch_mode|default('tag')] }}.</div>
-          {% if game_extras.shelters %}<div><strong style="color:var(--text)">Schuilkelders:</strong> {{ game_extras.shelters }} op de kaart. Zit je erin als de hunters je locatie krijgen, dan komt die 90 seconden later.</div>{% endif %}
+          <div><strong style="color:var(--text)">Vangen:</strong> {{ {'tag': 'Tikken: de hunter tikt de runner echt aan', 'lasso': 'Lasso: hunter gooit naar de dichtste runner binnen 20 meter', 'freeze': 'Freezegun: bevriezen binnen 25 meter, dan pakken binnen 8 meter. Wegrennen als je bevroren bent = gepakt'}[game_extras.catch_mode|default('tag')] }}.</div>
+          {% if game_extras.shelters %}<div><strong style="color:var(--text)">Schuilkelders:</strong> {{ game_extras.shelters }} op de kaart. Zit je erin als de hunters je locatie krijgen, dan komt die 90 seconden later.{% if game_extras.shelter_key and game_extras.dropboxes %} Ze zitten op slot: runners vinden een sleutel in een box.{% endif %}</div>{% endif %}
           {% if game_extras.missions %}<div><strong style="color:var(--text)">Missies:</strong> bij een missiepunt kies je makkelijk, middel of moeilijk (of Laat maar). Halen geeft bonuspunten. Mislukken kost niets, behalve bij de Spion-missie (je krijgt de plek van een hunter).</div>{% endif %}
           {% if game_extras.classes_enabled %}<div><strong style="color:var(--text)">Classes:</strong> Classes aan ({{ (game_extras.classes_hunter or class_loadouts)|length }} voor hunters, {{ (game_extras.classes_runner or class_loadouts)|length }} voor runners), cooldown {{ game_extras.class_cooldown_sec|default(180) }}s.</div>{% endif %}
-          {% if game_extras.dropboxes %}<div><strong style="color:var(--text)">Dropboxes:</strong> {{ game_extras.dropboxes_per_team }} per team en {{ game_extras.dropboxes_global }} algemeen. Openen binnen 50 meter{% if game_extras.dropbox_wait_enabled %}, na {{ game_extras.dropbox_wait_sec }} seconden wachten{% endif %}.</div>{% endif %}
+          {% if game_extras.dropboxes %}<div><strong style="color:var(--text)">Dropboxes:</strong> {{ game_extras.dropboxes_per_team }} per team en {{ game_extras.dropboxes_global }} algemeen. Openen binnen 10 meter{% if game_extras.dropbox_wait_enabled %}, na {{ game_extras.dropbox_wait_sec }} seconden wachten{% endif %}. Runners zien hun eigen en de algemene boxen. Hunters zien alles: groen is van hen, geel voor iedereen, rood van de runners.</div>{% endif %}
           {% if game_extras.dropboxes %}<div><strong style="color:var(--text)">Dropbox afstand:</strong> binnen speelveld, of {{ game_extras.dropbox_min_m|default(500) }}-{{ game_extras.dropbox_max_m|default(1500) }}m als er geen speelveld is.</div>{% endif %}
           {% if game_extras.landmine %}<div><strong style="color:var(--text)">Landmijn:</strong> tegenstander binnen bereik moet stilstaan om te ontmantelen.</div>{% endif %}
           {% if game_extras.laser %}<div><strong style="color:var(--text)">Laser detectie:</strong> plaats een laser; je team krijgt melding als iemand erdoor loopt.</div>{% endif %}
@@ -284,7 +284,7 @@
           <div class="ov"><small>Voorsprong</small><b>{{ game.headstart_minutes }} min</b></div>
           <div class="ov"><small>Moeilijkheid</small><b>{{ {'easy':'Makkelijk','medium':'Gemiddeld','hard':'Moeilijk','custom':'Custom'}.get(game.difficulty, game.difficulty|title) }}</b></div>
           <div class="ov"><small>Hunters zien runners</small><b>elke {{ (game.hunter_interval_sec // 60) }} min</b></div>
-          <div class="ov"><small>Runners zien afstand</small><b>{% if game.runner_interval_sec %}elke {{ (game.runner_interval_sec // 60) }} min{% else %}uit{% endif %}</b></div>
+          <div class="ov"><small>Runners zien afstand</small><b>{% if game.show_distance and game.live_tracking %}live{% elif game.show_distance and game.runner_interval_sec %}elke {{ (game.runner_interval_sec // 60) }} min{% else %}uit{% endif %}</b></div>
         </div>
         <div class="ov-pts">
           <div class="h"><small><i class="fas fa-crosshairs"></i> Punten hunters</small><b>x{{ '%.2f'|format(game.multiplier_for('hunter')) }}</b></div>
@@ -293,6 +293,8 @@
         <div class="ov-sec">Regels</div>
         <div class="chips">
           <span class="chip {{ 'on' if game.target_enabled }}"><i class="fas fa-{{ 'check' if game.target_enabled else 'xmark' }}"></i> Target{% if game.target_enabled %} ({{ game.target_duration_sec // 60 }} min){% endif %}</span>
+          <span class="chip {{ 'on' if run_live }}"><i class="fas fa-{{ 'check' if run_live else 'xmark' }}"></i> Rennen = live zichtbaar</span>
+          <span class="chip {{ 'on' if final_sprint }}"><i class="fas fa-{{ 'check' if final_sprint else 'xmark' }}"></i> Laatste kwart 2x zo snel</span>
           <span class="chip {{ 'on' if game.show_distance }}"><i class="fas fa-{{ 'check' if game.show_distance else 'xmark' }}"></i> Afstand tonen</span>
           <span class="chip {{ 'on' if game.live_tracking }}"><i class="fas fa-{{ 'check' if game.live_tracking else 'xmark' }}"></i> Live afstand</span>
           <span class="chip {{ 'on' if game.offline_button }}"><i class="fas fa-{{ 'check' if game.offline_button else 'xmark' }}"></i> Offline-knop{% if game.offline_button %} ({{ game.offline_uses }}x, {{ game.max_offline_sec // 60 }} min){% endif %}</span>
@@ -320,16 +322,16 @@
             </div>
             <div class="ed-grp" style="--c:var(--hunter)"><i class="fas fa-crosshairs"></i> Hunters</div>
             <div class="ed-grid">
-              <div class="ed-f"><label>Hunters zien runners</label><select id="e-hi">{% for v,l in [(180,'Elke 3 min'),(300,'Elke 5 min'),(600,'Elke 10 min'),(900,'Elke 15 min'),(1200,'Elke 20 min')] %}<option value="{{ v }}" {% if game.hunter_interval_sec==v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-              <label class="ed-t"><span>Target-systeem</span><span class="switch"><input type="checkbox" id="e-target" {% if game.target_enabled %}checked{% endif %}><span class="slider"></span></span></label>
-              <div class="ed-f"><label>Target-duur (seconden)</label><input type="number" id="e-target-dur" value="{{ game.target_duration_sec }}" min="60" max="1800"></div>
-              <div class="ed-f"><label>Target-cooldown (seconden)</label><input type="number" id="e-target-cd" value="{{ game.target_cooldown_sec }}" min="60" max="3600"></div>
+              <div class="ed-f"><label>Hunters zien runners</label><select id="e-hi">{% if game.hunter_interval_sec not in (180, 300, 600, 900, 1200) %}<option value="{{ game.hunter_interval_sec }}" selected>Elke {{ '%g'|format(game.hunter_interval_sec / 60) }} min</option>{% endif %}{% for v,l in [(180,'Elke 3 min'),(300,'Elke 5 min'),(600,'Elke 10 min'),(900,'Elke 15 min'),(1200,'Elke 20 min')] %}<option value="{{ v }}" {% if game.hunter_interval_sec==v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+              <label class="ed-t"><span>Target-systeem</span><span class="switch"><input type="checkbox" id="e-target" onchange="showTargetFields()" {% if game.target_enabled %}checked{% endif %}><span class="slider"></span></span></label>
+              <div class="ed-f" data-target-field {% if not game.target_enabled %}hidden{% endif %}><label>Target-duur (seconden)</label><input type="number" id="e-target-dur" value="{{ game.target_duration_sec }}" min="60" max="1800"></div>
+              <div class="ed-f" data-target-field {% if not game.target_enabled %}hidden{% endif %}><label>Target-cooldown (seconden)</label><input type="number" id="e-target-cd" value="{{ game.target_cooldown_sec }}" min="60" max="3600"></div>
               <label class="ed-t"><span>Hacker</span><span class="switch"><input type="checkbox" id="e-hacker" {% if game.feat_hacker %}checked{% endif %}><span class="slider"></span></span></label>
               <label class="ed-t"><span>Glitch</span><span class="switch"><input type="checkbox" id="e-glitch" {% if game.feat_glitch %}checked{% endif %}><span class="slider"></span></span></label>
             </div>
             <div class="ed-grp" style="--c:var(--runner)"><i class="fas fa-person-running"></i> Runners</div>
             <div class="ed-grid">
-              <div class="ed-f"><label>Runners zien afstand</label><select id="e-ri"><option value="off" {% if not game.runner_interval_sec %}selected{% endif %}>Uit</option>{% for v,l in [(180,'Elke 3 min'),(300,'Elke 5 min'),(600,'Elke 10 min'),(900,'Elke 15 min'),(1200,'Elke 20 min')] %}<option value="{{ v }}" {% if game.runner_interval_sec==v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+              <div class="ed-f"><label>Runners zien afstand</label><select id="e-ri"><option value="off" {% if not game.runner_interval_sec %}selected{% endif %}>Uit</option>{% if game.runner_interval_sec and game.runner_interval_sec not in (180, 300, 600, 900, 1200) %}<option value="{{ game.runner_interval_sec }}" selected>Elke {{ '%g'|format(game.runner_interval_sec / 60) }} min</option>{% endif %}{% for v,l in [(180,'Elke 3 min'),(300,'Elke 5 min'),(600,'Elke 10 min'),(900,'Elke 15 min'),(1200,'Elke 20 min')] %}<option value="{{ v }}" {% if game.runner_interval_sec==v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
               <label class="ed-t"><span>Afstand tonen</span><span class="switch"><input type="checkbox" id="e-show" {% if game.show_distance %}checked{% endif %}><span class="slider"></span></span></label>
               <label class="ed-t"><span>Live afstand</span><span class="switch"><input type="checkbox" id="e-live" {% if game.live_tracking %}checked{% endif %}><span class="slider"></span></span></label>
               <label class="ed-t"><span>Pauze toestaan</span><span class="switch"><input type="checkbox" id="e-pause" {% if game.pause_allowed %}checked{% endif %}><span class="slider"></span></span></label>
@@ -743,6 +745,9 @@ let editMode = false;
 function toggleEdit() {
   editMode = !editMode;
   document.getElementById('settingsEdit').classList.toggle('open', editMode);
+}
+function showTargetFields() {
+  document.querySelectorAll('[data-target-field]').forEach(el => { el.hidden = !document.getElementById('e-target').checked; });
 }
 function saveSettings() {
   const payload = {

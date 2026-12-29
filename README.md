@@ -47,6 +47,10 @@ Open `http://localhost:5001` in je browser. De eerste persoon die zich registree
 - **Missies**: runners halen bonuspunten bij een missiepunt dat steeds verschuift.
 - **Verboden gebieden** in het speelveld: cirkels en lijnen (corridor); laat een opening bij een tunnel.
 - **Speelvelden delen**: elk spel bewaart zijn veld in "Mijn speelvelden"; delen met een code of link `/new_game?zone=CODE`.
+- **Rennen = live zichtbaar**: wie een paar seconden harder gaat dan 10 km/u staat live op de kaart van de tegenstanders (`track_running()`). Uit bij fietsen.
+- **Laatste kwart**: vanaf 75% van de speeltijd halveert het locatie-interval van de hunters en het afstand-interval van de runners (`location_clock()`).
+- **Pakken**: tikken mag als de telefoons volgens de GPS binnen 5 m plus de afwijking van beide telefoons zijn; anders krijgt de runner de vraag of het klopt.
+- **Boxen, schuilkelders en missiepunten** liggen op paden en rustige straten, niet in het water (`ground.py`; kaart van OpenStreetMap-bijdragers via OpenFreeMap/OpenMapTiles, Overpass als reserve). Runners zien hun eigen en de algemene boxen, hunters alle boxen. Met lootboxen aan zitten schuilkelders op slot; de sleutel zit in een box.
 - **Eerlijke punten**: `compute_multipliers()` geeft hunters en runners elk een eigen multiplier.
 - Afbeeldingen voor rollen, moeilijkheid, extra's, stijlen en classes upload je in Admin > Afbeeldingen; lettertypes per thema in Admin > Thema's & geluiden.
 

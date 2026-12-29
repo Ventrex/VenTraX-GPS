@@ -27,5 +27,8 @@ static/audio/themes/*
 # Kaarttegels voor het missieverslag (cache)
 instance/tiles/
 
+# Kaartdata van OpenStreetMap (cache)
+instance/terrain/
+
 # One2track-proef: login en uitslag (scripts/one2track-test.sh)
 instance/one2track/
