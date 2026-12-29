@@ -38,7 +38,16 @@ const create=(sessionKey,lobby=false)=>root.VXTracking.createTracker({sessionKey
   assert.ok(fixes&&wakes);assert.equal(status,'active');
   assert.equal(await root.VXTracking.shouldStartLobby('future-game'),true);
   await lobby.refresh();assert.equal(reads,0,'ambiguous permission uses existing watch without another request');
-  lobby.stop();
+  const before = {fixes,cleared};
+  let gameFixes=0;
+  assert.throws(()=>lobby.handoff({sessionKey:'other'}),/mismatch/);
+  const dashboard=lobby.handoff({sessionKey:'a',onFix:()=>gameFixes++});
+  dashboard.start();dashboard.resume();await tick();
+  watcherCallback(fix());
+  assert.equal(gameFixes,2,'game receives current position and next update');
+  assert.deepEqual({fixes,cleared},before,'no lobby callback or clearWatch');
+  assert.equal(watches,1);assert.equal(reads,0);
+  dashboard.stop();
   // Same game after a page reload, new tracker, permission still prompt.
   const game=create('a');game.start();await tick();game.resume();game.start();
   assert.equal(watches,2,'game starts actual location API despite prompt');

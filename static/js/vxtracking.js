@@ -207,7 +207,20 @@
       root.addEventListener('pageshow', resume);
       root.addEventListener('online', resume);
     }
-    return {start, stop, resume, permission, refresh, lastFix: () => lastFix, forget: () => {verifiedHere=false; remember(sessionKey,0);}};
+    // Change the consumer without releasing the browser watch or wake lock.
+    function handoff(next) {
+      if (!sessionKey || next.sessionKey !== sessionKey) throw Error('GPS session mismatch');
+      ({onFix, onStatus, onWake} = next);
+      if (wake) onWake?.('active');
+      if (permissionLost) status('permission');
+      else if (running && lastFix && Date.now()-lastFix.timestamp <= 25000) {
+        status('active', Math.round(lastFix.coords.accuracy));
+        onFix?.(lastFix);
+      } else status('searching');
+      return api;
+    }
+    const api = {start, stop, resume, permission, refresh, handoff, lastFix: () => lastFix, forget: () => {verifiedHere=false; remember(sessionKey,0);}};
+    return api;
   }
   root.VXTracking = {createTracker, permission, allowCompass, compassHeading, recentlyVerified, previouslyActivated, shouldStartLobby};
 })(window);
