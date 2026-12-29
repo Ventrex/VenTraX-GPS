@@ -10,6 +10,7 @@ M_LAT = 111320.0
 MIN_RADIUS_M = 350.0          # the last field: never smaller than this mean radius (runners must still be able to hide)
 TINY_FIELD_M = 50.0           # an automatic last field is never smaller than this
 FINAL_HOLD_SEC = 300          # the last field stays for at least the last 5 minutes of the game
+MAX_CORNERS = 700             # of the field with its red areas; more would take too long to work out
 NEAR_M = 150                  # further outside the field than this: not taking part, the zone does not wait for you
 
 
@@ -253,6 +254,38 @@ def _circle_inside(points, factor):
     return regular_polygon(best[0], best[1], radius, 20), {'lat': round(best[0], 7), 'lng': round(best[1], 7)}
 
 
+def _walk_m(component, start, goal):
+    """Shortest way from start to goal inside one polygon: along its corners (visibility graph), never straight
+    across a red area. With too many corners to work out: an amount that is always enough."""
+    import heapq
+    import numpy as np
+    import shapely
+    direct = shapely.LineString([start, goal])
+    if component.covers(direct):
+        return start.distance(goal)
+    rings = [component.exterior, *component.interiors]
+    corners = np.array([start.coords[0], goal.coords[0], *(c for ring in rings for c in ring.coords[:-1])])
+    if len(corners) <= MAX_CORNERS:
+        shapely.prepare(component)
+        best = np.full(len(corners), np.inf)
+        best[0], queue = 0.0, [(0.0, 0)]
+        while queue:
+            walked, i = heapq.heappop(queue)
+            if walked > best[i]:
+                continue
+            if i == 1:
+                return walked
+            total = walked + np.hypot(*(corners - corners[i]).T)
+            closer = np.flatnonzero(total < best)
+            lines = shapely.linestrings(np.stack([np.broadcast_to(corners[i], (len(closer), 2)), corners[closer]], axis=1))
+            free = shapely.covers(component, lines) | (total[closer] - walked < 1e-9)
+            for j in closer[free]:
+                best[j] = total[j]
+                heapq.heappush(queue, (float(total[j]), int(j)))
+    # Straight on, and at most half way round everything that is in between.
+    return start.distance(goal) + sum(ring.length / 2 for ring in rings if ring.intersects(direct))
+
+
 def travel_seconds(points, target, forbidden, players, walk_kmh=4, safety_sec=60):
     """Estimate a safe route inside the current playable geometry, in local metres.
     Never assume a railway can be crossed. None means no known safe route.
@@ -261,7 +294,6 @@ def travel_seconds(points, target, forbidden, players, walk_kmh=4, safety_sec=60
     """
     from shapely.geometry import Polygon, Point, LineString
     from shapely.ops import unary_union, nearest_points
-    import heapq
     lat, lng = centroid(points)
     kx = max(1e-6, _kx(lat))
     def xy(p):
@@ -273,7 +305,7 @@ def travel_seconds(points, target, forbidden, players, walk_kmh=4, safety_sec=60
         if f['type'] == 'circle':                     # 16 corners just outside the circle: quick to work out
             obstacles.append(Point(xy(f)).buffer((float(f['radius'])+2)/math.cos(math.pi/16), quad_segs=4))
         elif f['type'] == 'line':
-            obstacles.append(LineString([xy(p) for p in f['points']]).buffer(float(f['width'])/2+2))
+            obstacles.append(LineString([xy(p) for p in f['points']]).buffer(float(f['width'])/2+2, quad_segs=2))
     safe = old.difference(unary_union(obstacles))
     components = [g for g in getattr(safe, 'geoms', [safe]) if g.geom_type == 'Polygon' and not g.is_empty]
     if not components:
@@ -292,35 +324,7 @@ def travel_seconds(points, target, forbidden, players, walk_kmh=4, safety_sec=60
         if goal_area.covers(start):
             longest = max(longest, back)
             continue
-        goal = nearest_points(start, goal_area)[1]
-        if component.covers(LineString([start, goal])):
-            length = start.distance(goal)
-        else:
-            # Visibility graph of the accessible polygon, not an unrestricted straight line.
-            vertices = [start.coords[0], goal.coords[0]]
-            for ring in [component.exterior, *component.interiors]:
-                vertices.extend(list(ring.coords)[:-1])
-            distances = {0: 0.0}
-            queue = [(0.0, 0)] if len(vertices) <= 180 else []
-            length = None
-            while queue:
-                dist, i = heapq.heappop(queue)
-                if dist != distances[i]:
-                    continue
-                if i == 1:
-                    length = dist
-                    break
-                for j, v in enumerate(vertices):
-                    if i == j:
-                        continue
-                    d = dist + math.dist(vertices[i], v)
-                    if d >= distances.get(j, float('inf')):
-                        continue
-                    if vertices[i] == v or component.covers(LineString([vertices[i], v])):
-                        distances[j] = d
-                        heapq.heappush(queue, (d, j))
-            if length is None:                            # too much to work out. There is a way: allow twice the distance
-                length = 2 * start.distance(goal)
+        length = _walk_m(component, start, nearest_points(start, goal_area)[1])
         longest = max(longest, back + length)
     return math.ceil(longest * 1.35 / (walk_kmh / 3.6) + safety_sec)
 

@@ -374,3 +374,15 @@ def test_wizard_default_is_automatic_and_a_chosen_size_is_kept(appmodule, client
             assert m.zone_config(g)["min_radius_m"] == kept, name
             m.db.session.delete(g)
             m.db.session.commit()
+
+
+def test_walking_round_a_railway_in_a_busy_field_takes_the_real_detour(monkeypatch):
+    """A railway with an opening at the far end, and so many red areas that the field has hundreds of corners."""
+    field, target = zone.regular_polygon(LAT, LON, 600), zone.regular_polygon(spot(-300, -250)["lat"], spot(-300, -250)["lng"], 150)
+    red = [{"type": "line", "width": 20, "points": [spot(-700, 0), spot(450, 0)]}]
+    red += [{"type": "circle", **spot(x, y), "radius": 30} for x in (-250, -150, -50, 50, 150, 250) for y in (150, 250, -300)]
+    seconds = zone.travel_seconds(field, target, red, [spot(-300, 60)])
+    detour = 750 + 600                                                  # to the opening and back, as the crow flies
+    assert detour * 1.35 / (4 / 3.6) < seconds < 2 * detour * 1.35 / (4 / 3.6)
+    monkeypatch.setattr(zone, "MAX_CORNERS", 10)                        # even busier: rather too much time than too little
+    assert zone.travel_seconds(field, target, red, [spot(-300, 60)]) >= seconds
