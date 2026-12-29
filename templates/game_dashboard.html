@@ -195,7 +195,9 @@ body.vx-low-power #dangerPulse.on{animation:none!important;box-shadow:inset 0 0 
 /* Hunter camera position */
 #btnCameraHunter{top:8px;right:8px;background:rgba(10,10,15,.85);color:var(--text);border:1px solid var(--border)}
 
-/* Runner action modal */
+/* Runner action modal, and the question 'were you tagged?' on the runner's phone */
+#catchAsk{position:fixed;inset:0;z-index:920;background:rgba(0,0,0,.78);display:none;align-items:flex-end;justify-content:center}
+#catchAsk.open{display:flex}
 #actionModal{position:fixed;inset:0;z-index:900;background:rgba(0,0,0,.7);display:none;align-items:flex-end;justify-content:center;padding-bottom:0}
 #actionModal.open{display:flex}
 .am-box{background:var(--bg2);border-radius:16px 16px 0 0;width:100%;max-width:500px;padding:20px;border-top:1px solid var(--border)}
@@ -301,6 +303,8 @@ path.zone-cloud{}
 #locCd.off-hide{display:none!important}
 #zoneBanner .zb-t{font-family:var(--hfont);font-size:30px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
 #zoneBanner .zb-s{font-size:12.5px;opacity:.9}
+#runBadge{display:none;background:rgba(217,119,6,.96);color:#fff;border-radius:99px;padding:7px 14px;font-size:13px;font-weight:800;white-space:nowrap;box-shadow:0 4px 18px rgba(0,0,0,.5);animation:gPulse 1.2s infinite}
+#runBadge.show{display:block}
 #trackBadge{position:absolute;left:50%;top:160px;transform:translateX(-50%);z-index:352;display:none;background:rgba(220,38,38,.95);color:#fff;border-radius:99px;padding:7px 14px;font-size:13px;font-weight:800;white-space:nowrap;box-shadow:0 4px 18px rgba(0,0,0,.5);animation:gPulse 1.2s infinite}
 #trackBadge.show{display:block}
 #missionSheet{position:fixed;inset:0;z-index:910;background:rgba(0,0,0,.72);display:none;align-items:flex-end;justify-content:center}
@@ -315,12 +319,18 @@ path.zone-cloud{}
 #itemBar{position:absolute;left:72px;bottom:40px;z-index:300;display:flex;flex-direction:row;gap:7px}
 #itemBar .mab{position:relative;width:46px;height:46px;font-size:19px;background:#7c3aed;color:#fff}
 #itemBar .mab.medkit{background:#16a34a}
+#itemBar .mab.key{background:#d97706}
 #itemBar .mab-label{position:absolute;right:-3px;bottom:-3px;background:rgba(10,10,15,.9);border:1px solid var(--border);border-radius:8px;padding:1px 4px;font-size:9px;line-height:1;color:#fff;font-weight:800}
 #btnFit{position:relative;width:44px;height:44px;font-size:17px;background:rgba(20,20,26,.9);color:#fff;border:1px solid var(--border)}
 #btnCatch{bottom:38px;right:8px;background:var(--hunter);color:#fff;display:none}
 #btnCatch.wait{background:#444;color:#aaa}
 #btnCatch.grab{background:#0891b2;animation:gPulse 1s infinite}
 #btnCatch .mab-label{position:absolute;right:-2px;bottom:-2px;background:rgba(10,10,15,.9);border:1px solid var(--border);border-radius:8px;padding:1px 4px;font-size:9px;line-height:1;color:#fff;font-weight:800;min-width:18px;text-align:center}
+/* green = you can open it, yellow = everybody can, red = the runners' (hunters see it, but cannot open it) */
+.loot-pin{position:relative;width:36px;height:36px;border-radius:10px;background:var(--c);border:3px solid var(--c);outline:2px solid #fff;box-shadow:0 0 14px 3px var(--c);display:grid;place-items:center;color:#fff;font-size:16px}
+#map .loot-pin img{width:100%;height:100%;object-fit:cover;border-radius:7px}   /* #map: Leaflet sets width:auto on marker pictures */
+.pin-lock{position:absolute;right:-9px;bottom:-9px;width:19px;height:19px;border-radius:50%;background:#111827;border:2px solid #fff;color:#fff;font-size:9px;display:grid;place-items:center}
+.loot-dot{display:inline-block;width:12px;height:12px;border-radius:4px;background:var(--c);margin-right:6px;vertical-align:-1px}
 .shelter-pin{width:30px;height:30px;border-radius:8px;background:#0f766e;border:2px solid #fff;display:grid;place-items:center;color:#fff;font-size:14px;box-shadow:0 0 12px #14b8a6aa}
 #missionBar{position:absolute;left:50%;bottom:92px;transform:translateX(-50%);z-index:430;width:min(92vw,360px);background:rgba(20,12,36,.92);color:#fff;border:1px solid #a78bfa;border-radius:16px;padding:10px 14px;display:none;backdrop-filter:blur(8px)}
 #missionBar.show{display:block;animation:fadeUp .3s ease}
@@ -444,6 +454,7 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
     {% endif %}
     <div id="itemBar"></div>
     {% if me.role == 'runner' %}<div id="trackBadge"><i class="fas fa-crosshairs"></i> Tracker op jou! Hunters zien je live nog <span id="trackLeft">90</span>s</div>{% endif %}
+    {% if run_live %}<div id="runBadge" role="status"><i class="fas fa-person-running"></i> Je rent! {{ 'Runners' if me.role == 'hunter' else 'Hunters' }} zien je nu live</div>{% endif %}
     {% if me.role == 'hunter' %}
     <button class="mab" id="btnCatch" onclick="catchAction()" title="Vangen"><i class="fas fa-circle-notch" id="catchIcon"></i><span class="mab-label" id="catchLabel" style="display:none"></span></button>
     {% endif %}
@@ -597,6 +608,14 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
     {% endif %}
     {% if game.pause_allowed %}
     <div class="info-stat"><span class="is-lbl">Pauze</span><strong id="ip-pause">{{ 'Actief' if game.pause_allowed else 'Uit' }}</strong></div>
+    {% endif %}
+    {% if lootboxes_on %}
+    <div style="padding:10px 14px;border-bottom:1px solid var(--border);font-size:13px;line-height:1.8">
+      <div class="is-lbl">Boxen op de kaart</div>
+      <div><span class="loot-dot" style="--c:#22c55e"></span>Van jullie</div>
+      <div><span class="loot-dot" style="--c:#f59e0b"></span>Voor iedereen</div>
+      {% if me.role == 'hunter' %}<div><span class="loot-dot" style="--c:#ef4444"></span>Van de runners (die kun jij niet openen)</div>{% endif %}
+    </div>
     {% endif %}
     <div style="padding:12px 14px;font-weight:700;font-size:13px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid var(--border)">Spelers</div>
     <div id="botNavStatus" role="status" style="display:none;padding:10px 14px;font-size:14px;color:var(--warn)"></div>
@@ -754,12 +773,24 @@ html[data-skin="halloween"] .map-wrap::after{content:'';position:absolute;inset:
   <div class="am-box">
     <div class="am-title" id="am-name"></div>
     <div class="am-sub" id="am-sub"></div>
-    <button class="am-btn warn-btn" id="am-target" onclick="doTarget()"><i class="fas fa-bullseye" style="color:var(--warn)"></i> Target instellen - dubbele punten</button>
-    <button class="am-btn danger" id="am-catch" onclick="doCatch()"><i class="fas fa-handcuffs" style="color:var(--danger)"></i> Markeer als gepakt! (binnen 2m)</button>
+    {% if game.target_enabled %}<button class="am-btn warn-btn" id="am-target" onclick="doTarget()"><i class="fas fa-bullseye" style="color:var(--warn)"></i> Target instellen - dubbele punten</button>{% endif %}
+    <button class="am-btn danger" id="am-catch" onclick="doCatch()"></button>
     <button class="am-btn" id="am-guess" onclick="doGuessName()" style="display:none"><i class="fas fa-user-secret"></i> Naam raden</button>
     <button class="am-btn" onclick="closeActionModal()"><i class="fas fa-xmark"></i> Annuleren</button>
   </div>
 </div>
+
+{% if me.role == 'runner' %}
+<!-- GPS could not tell whether the hunter really tagged this runner -->
+<div id="catchAsk" role="alertdialog" aria-labelledby="caTitle">
+  <div class="am-box">
+    <div class="am-title" id="caTitle"><i class="fas fa-hand" style="color:var(--danger)"></i> Ben je getikt?</div>
+    <div class="am-sub"><strong id="caBy" style="color:var(--text)"></strong> zegt dat je bent getikt. De GPS is nu niet precies genoeg om dat te zien.</div>
+    <button class="am-btn danger" onclick="answerCatch(true)"><i class="fas fa-check"></i> Ja, ik ben getikt</button>
+    <button class="am-btn" onclick="answerCatch(false)"><i class="fas fa-xmark"></i> Nee, dat klopt niet</button>
+  </div>
+</div>
+{% endif %}
 
 <!-- Pause dialog -->
 {% if game.pause_allowed %}
@@ -787,6 +818,7 @@ const MY_CLASS = {% if my_class %}{{ my_class|tojson }}{% else %}null{% endif %}
 const SOUND_THEME = {{ sound_theme|tojson }};
 const GAME_STATUS = '{{ game.status }}';
 const ZONE_ENABLED={{ shrinking_zone|default(false)|tojson }};
+const TARGET_ENABLED={{ game.target_enabled|tojson }}, RUN_LIVE={{ run_live|tojson }};
 // Theme is embedded in the page (no extra request, works with a bad connection).
 VXSound.init({theme: SOUND_THEME, compactHint:true});
 let sawHeadstart = !{{ 'true' if game.is_headstart_over else 'false' }}, goPlayed = false, wasOutside = false, introHandled = false;
@@ -853,7 +885,7 @@ let unreadChatByMode = {team:0, all:0, proxy:0};
 let actionRunnerId = null, actionRunnerName = '';
 let notifTimer = null;
 let endScreenShown = false;
-let nearestNextAt = 0, nearestLast = null;
+let nearestAt = 0, nearestLast = null;
 let offlineRemaining = 0;
 let hunterTargetUntil = 0, hunterTargetName = '', mapTargetId=null, mapTilted=false;
 let hunterTargetDuration = 0;
@@ -1034,7 +1066,7 @@ function flushBeforeHide(){
     try{navigator.sendBeacon('/api/game/'+CODE+'/location',new Blob([JSON.stringify(gpsPayload(pos))],{type:'application/json'}));}catch(e){}
   }
 }
-async function gpsForAction(){
+async function gpsForAction(quiet=false){
   if(endScreenShown||outShown)return false;
   const recent=tracker?.lastFix();
   const pos=recent&&Date.now()-recent.timestamp<2500 ? recent : await tracker?.refresh();
@@ -1043,7 +1075,7 @@ async function gpsForAction(){
   if(fix&&Date.now()-fix.timestamp<=18000&&fix.timestamp>lastServerGps)await onGPS(fix,true);
   if(endScreenShown||outShown)return false;
   const ok=lastServerGps&&Date.now()-lastServerGps<=20000;
-  if(!ok){gpsStatus('stale');showToast('Wacht op een actuele GPS-positie en probeer opnieuw.','warn',4500);}
+  if(!ok&&!quiet){gpsStatus('stale');showToast('Wacht op een actuele GPS-positie en probeer opnieuw.','warn',4500);}
   return !!ok;
 }
 function restartTracking(){
@@ -1362,7 +1394,7 @@ function zoneFromState(d){
 }
 
 // ---- Lootbox reveal: the box shakes open, then every reward pops up big ----
-const LOOT_FA = {points_small: 'fa-coins', points_medium: 'fa-coins', points_big: 'fa-gem', intel: 'fa-binoculars', cooldown: 'fa-bolt', shield: 'fa-shield-halved', emp: 'fa-bolt-lightning', medkit: 'fa-kit-medical'};
+const LOOT_FA = {points_small: 'fa-coins', points_medium: 'fa-coins', points_big: 'fa-gem', intel: 'fa-binoculars', cooldown: 'fa-bolt', shield: 'fa-shield-halved', emp: 'fa-bolt-lightning', medkit: 'fa-kit-medical', key: 'fa-key'};
 let lootTimer = null;
 function setRadarHot(dist) {
   window.__hunterNear = dist !== null && dist !== undefined && dist <= 100;
@@ -1429,11 +1461,11 @@ function mkIcon(col, label, pulse, img) {
 
 // â”€â”€ GPS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const LOOT_BOX_NAME = {{ loot_words.box|tojson }};
-function mkLootboxIcon(team) {
-  const col = team === 'hunter' ? '#3b82f6' : team === 'runner' ? '#10b981' : '#f59e0b';
+function mkLootboxIcon(b) {
+  const col = !b.mine ? '#ef4444' : b.team === 'all' ? '#f59e0b' : '#22c55e';
   return L.divIcon({
-    className: '', iconSize: [30, 30], iconAnchor: [15, 15],
-    html: GAME_ICONS.loot_box ? `<img class="vx-map-art" src="${GAME_ICONS.loot_box}" style="filter:drop-shadow(0 0 4px ${col})" alt="Lootbox">` : `<div style="width:30px;height:30px;border-radius:8px;background:${col};border:2px solid #fff;box-shadow:0 0 14px ${col}99;display:flex;align-items:center;justify-content:center;color:#fff;font-size:15px"><i class="fas fa-box-open"></i></div>`
+    className: '', iconSize: [36, 36], iconAnchor: [18, 18],
+    html: `<div class="loot-pin" style="--c:${col}">${GAME_ICONS.loot_box ? `<img src="${GAME_ICONS.loot_box}" alt="">` : '<i class="fas fa-box-open"></i>'}${b.mine ? '' : '<span class="pin-lock"><i class="fas fa-lock"></i></span>'}</div>`
   });
 }
 
@@ -1443,12 +1475,12 @@ function updateLootboxes(boxes) {
   boxes.forEach(b => {
     if (!b.lat || !b.lng) return;
     seen.add(String(b.id));
-    const label = b.label || (b.team === 'all' ? 'Algemeen' : b.team);
+    const label = !b.mine ? 'van de runners' : b.team === 'all' ? 'voor iedereen' : 'van jullie';
         if (!lootboxMarkers[b.id]) {
-          lootboxMarkers[b.id] = L.marker([b.lat, b.lng], {icon: mkLootboxIcon(b.team)})
+          lootboxMarkers[b.id] = L.marker([b.lat, b.lng], {icon: mkLootboxIcon(b), zIndexOffset: -1000})
             .addTo(map)
-            .bindTooltip(`${LOOT_BOX_NAME}: ${label}`, {direction:'top'})
-            .on('click', () => claimLootbox(b.id));
+            .bindTooltip(`${LOOT_BOX_NAME} ${label}`, {direction:'top'})
+            .on('click', () => b.mine ? claimLootbox(b.id) : showToast(`${LOOT_BOX_NAME} van de runners. Die kun jij niet openen, maar ze komen er misschien langs!`, 'info', 6000));
         } else {
           lootboxMarkers[b.id].setLatLng([b.lat, b.lng]);
         }
@@ -1618,15 +1650,26 @@ async function useItem(id) {
   fetch('/api/game/' + CODE + '/item', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({item: id})})
     .then(r => r.json()).then(d => {
       if (d.error) { showToast(d.error, 'warn', 6000); return; }
-      renderItems(d.items); VXSound.play('item');
+      renderItems(d.items); VXSound.play(id === 'key' ? 'shelter' : 'item');
       showToast(d.message, 'success', 7000); showNotif(d.message, 5000);
+      setTimeout(pollState, 300);
       if (d.zone_pressure) updateZoneBar(d.zone_pressure);
     }).catch(() => showToast('Gebruiken mislukt', 'error'));
 }
 
-// ---- Schuilkelders (everyone sees them) ----
-let shelterLayers = {}, shelterUntil = 0;
-function renderShelters(list) {
+// ---- Schuilkelders (everyone sees them; with lootboxes in the game a runner needs a key) ----
+let shelterLayers = {}, shelterUntil = 0, shelterHint = '', shelterHintAt = 0, openShelter = null;
+function setOpenShelter(id) {                           // runner: the shelter you opened with your key (null = none)
+  if (id === openShelter) return;
+  if (openShelter !== null && id === null) showToast('Je bent uit de schuilkelder of je sleutel is op. Hij zit weer op slot.', 'info', 7000);
+  openShelter = id;
+  Object.keys(shelterLayers).forEach(k => {
+    const lock = shelterLayers[k][1].getElement()?.querySelector('.pin-lock i');
+    if (lock) lock.className = 'fas ' + (String(id) === k ? 'fa-lock-open' : 'fa-lock');
+  });
+  setTimeout(pollState, 200);                           // the countdown changes by 90 seconds
+}
+function renderShelters(list, locked) {
   if (typeof L === 'undefined' || !map) return;
   const seen = new Set();
   (list || []).forEach(s => {
@@ -1634,15 +1677,25 @@ function renderShelters(list) {
     if (shelterLayers[s.id]) return;
     shelterLayers[s.id] = [
       L.circle([s.lat, s.lng], {radius: s.radius, color: '#14b8a6', fillColor: '#0f766e', fillOpacity: .25, weight: 2, interactive: false}).addTo(map),
-      L.marker([s.lat, s.lng], {icon: L.divIcon({className: '', iconSize: [30, 30], iconAnchor: [15, 15], html: GAME_ICONS.shelter ? `<img class="vx-map-art" src="${GAME_ICONS.shelter}" alt="Schuilkelder">` : '<div class="shelter-pin"><i class="fas fa-house-chimney"></i></div>'})})
-        .addTo(map).bindTooltip('Schuilkelder: hier komt je locatie 90 seconden later bij de hunters', {direction: 'top'})
+      L.marker([s.lat, s.lng], {icon: L.divIcon({className: '', iconSize: [30, 30], iconAnchor: [15, 15], html: (GAME_ICONS.shelter ? `<img class="vx-map-art" src="${GAME_ICONS.shelter}" alt="Schuilkelder">` : '<div class="shelter-pin"><i class="fas fa-house-chimney"></i></div>') + (locked ? '<span class="pin-lock"><i class="fas fa-lock"></i></span>' : '')})})
+        .setZIndexOffset(-1000).addTo(map).bindTooltip(locked ? 'Schuilkelder op slot: runners openen hem met een sleutel uit een box' : 'Schuilkelder: hier komt je locatie 90 seconden later bij de hunters', {direction: 'top'})
     ];
   });
   Object.keys(shelterLayers).forEach(id => { if (!seen.has(String(id))) { shelterLayers[id].forEach(l => map.removeLayer(l)); delete shelterLayers[id]; } });
 }
 function handleShelter(s) {
   if (MY_ROLE !== 'runner') return;
-  if (!s) { shelterUntil = 0; return; }
+  setOpenShelter(s && s.open ? s.id : null);
+  if (!s || s.open) { shelterUntil = 0; return; }
+  if (s.locked) {                                       // say it once per shelter, not on every GPS update at the edge
+    shelterUntil = 0;
+    const hint = s.id + (s.has_key ? ' key' : '');
+    if (hint !== shelterHint || Date.now() - shelterHintAt > 120000) {
+      shelterHint = hint; shelterHintAt = Date.now();
+      showToast(s.has_key ? 'Je staat bij een schuilkelder. Tik op je sleutel om hem te openen.' : 'Deze schuilkelder zit op slot. Zoek eerst een sleutel in een box.', s.has_key ? 'success' : 'info', 8000);
+    }
+    return;
+  }
   shelterUntil = Date.now() + (s.protect_left || 0) * 1000;
   if (s.just_entered) {
     showToast('Je zit in een schuilkelder! Krijgen de hunters in de komende 90 seconden je locatie, dan komt die pas 90 seconden na binnenkomst.', 'success', 9000);
@@ -1666,6 +1719,57 @@ function tickTracked() {
   else el.classList.remove('show');
 }
 setInterval(tickTracked, 1000);
+
+// ---- Running: whoever keeps running is live on the map of the other side ----
+let iAmRunning = false;
+function handleRunning(on) {
+  const el = document.getElementById('runBadge'); if (!el) return;
+  if (on && !iAmRunning) VXSound.play('speed_warning', {cooldown: 20000});
+  iAmRunning = !!on; el.classList.toggle('show', iAmRunning);
+}
+function showRunningHunters() {                         // runner: hunters who run right now
+  if (MY_ROLE !== 'runner' || !map || typeof L === 'undefined') return;
+  const seen = new Set();
+  lastStatePlayers.forEach(p => {
+    if (p.role !== 'hunter' || !p.running || !Number.isFinite(p.lat) || Date.now() - parseServerTime(p.location_observed_at) > 25000) return;
+    seen.add(String(p.id));
+    if (hunterMarkers[p.id]) hunterMarkers[p.id].setLatLng([p.lat, p.lon]);
+    else hunterMarkers[p.id] = L.marker([p.lat, p.lon], {interactive: false, zIndexOffset: 500, icon: mkRoleIcon('hunter', escHtml(p.codename) + ' rent!', true, p.persona && p.persona.image)}).addTo(map);
+  });
+  Object.keys(hunterMarkers).forEach(id => { if (!seen.has(id)) { map.removeLayer(hunterMarkers[id]); delete hunterMarkers[id]; } });
+}
+setInterval(showRunningHunters, 5000);
+
+// ---- Last quarter: locations (and the runners' distance) come twice as often ----
+let finalPhase = null;
+function fmtEvery(sec) { return sec < 60 ? Math.round(sec) + ' seconden' : (Math.round(sec / 6) / 10).toString().replace('.', ',') + ' min'; }
+function handleFinalPhase(d) {
+  const on = !!d.final_phase, started = finalPhase === false && on;
+  finalPhase = on;                                      // after a reload: known, no second announcement
+  if (!started || d.live_tracking || d.is_caught) return;
+  VXSound.play('location_reveal');
+  const msg = MY_ROLE === 'hunter' ? `Laatste kwart! Je krijgt de locaties nu elke ${fmtEvery(d.hunter_interval)}.`
+    : `Laatste kwart! De hunters krijgen je locatie nu elke ${fmtEvery(d.hunter_interval)}.`;
+  showNotif('<i class="fas fa-stopwatch"></i> ' + msg, 9000);
+  showToast(msg + (MY_ROLE === 'runner' && d.show_distance && d.runner_interval ? ` Jij ziet hun afstand elke ${fmtEvery(d.runner_interval)}.` : ''), 'warn', 9000);
+}
+
+// ---- Runner: a hunter says he tagged you, but GPS cannot tell ----
+let askShown = false;
+function showCatchAsk(q) {
+  const el = document.getElementById('catchAsk'); if (!el) return;
+  if (q && !askShown) {
+    document.getElementById('caBy').textContent = q.by_codename || 'Een hunter';
+    VXSound.play('hunter_close');
+  }
+  askShown = !!q; el.classList.toggle('open', askShown);
+}
+function answerCatch(yes) {
+  showCatchAsk(null);
+  fetch('/api/game/' + CODE + '/catch_answer', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({yes})})
+    .then(r => r.json()).then(d => { if (d.error) showToast(d.error, 'warn'); setTimeout(pollState, 300); })
+    .catch(() => showToast('Verbinding weg. Probeer het opnieuw.', 'error'));
+}
 
 // ---- Frozen (runner) ----
 let frozenUntil = 0;
@@ -1743,7 +1847,7 @@ function onGPS(pos,force=false) {
   try { if(map&&typeof L!=='undefined'){
   const col = MY_ROLE === 'hunter' ? '#3b82f6' : '#10b981';
   if (!myMarker) {
-    myMarker = L.marker([lat,lon], {icon: mkRoleIcon(MY_ROLE, 'Jij', true, null)}).addTo(map);
+    myMarker = L.marker([lat,lon], {interactive: false, icon: mkRoleIcon(MY_ROLE, 'Jij', true, null)}).addTo(map);   // a tap goes to the box under you
     myCircle = L.circle([lat,lon], {radius: acc, color: col, fillOpacity: .05, weight: 1}).addTo(map);
     // First GPS fix: always go to your own position (hunters too, never stay on the default map spot)
     map.setView([lat,lon], 17);
@@ -1784,6 +1888,7 @@ function onGPS(pos,force=false) {
       handleShelter(d.shelter);
       if (d.freeze) handleFrozen(d.freeze.left ? {left: d.freeze.left} : null);
     }
+    if (d.success && !d.duplicate) handleRunning(d.running);
     if (MY_ROLE === 'runner' && headstartOver && !isPaused) { VXSound.nearby(d.nearest_hunter); setRadarHot(d.nearest_hunter); }
     (d.hazard_messages || []).forEach(m => showToast(m, 'warn', 8000));
   }).catch(()=>{gpsStatus('stale');if(!gpsLatest||gpsLatest.timestamp<pos.timestamp)gpsLatest=pos;})
@@ -1792,14 +1897,14 @@ function onGPS(pos,force=false) {
 }
 
 // ---- Runner: when do the hunters get my location, and which spot do they see? ----
-let locNextAt = 0, locInterval = 0, locSlot = null, locFlashUntil = 0, hunterView = [], locDelayedAt = 0;
+let locNextAt = 0, locInterval = 0, locSlot = null, locFlashUntil = 0, hunterView = [], locDelayedAt = 0, locSheltered = false;
 function clearHunterView() { hunterView.forEach(l => { try { map.removeLayer(l); } catch (e) {} }); hunterView = []; }
 function updateLocCountdown(d) {
   const el = document.getElementById('locCd'); if (!el || MY_ROLE !== 'runner') return;
   const lv = d.loc_view;
   if (!lv || d.is_caught || d.is_offline || d.is_paused || !d.headstart_over) { locNextAt = 0; el.style.display = 'none'; clearHunterView(); return; }
   locInterval = lv.interval; locNextAt = Date.now() + lv.next_in * 1000;
-  locDelayedAt = lv.delayed_in ? Date.now() + lv.delayed_in * 1000 : 0;
+  locDelayedAt = lv.delayed_in ? Date.now() + lv.delayed_in * 1000 : 0; locSheltered = !!lv.sheltered;
   if (lv.shelter) shelterUntil = Date.now() + (lv.shelter.protect_left || 0) * 1000;
   if (lv.view && map && typeof L !== 'undefined') {
     clearHunterView();
@@ -1809,7 +1914,8 @@ function updateLocCountdown(d) {
     if (locSlot !== null && lv.view.slot !== locSlot) {
       locFlashUntil = Date.now() + 15000;
       VXSound.play('location_reveal', {cooldown: 20000});
-      showToast('De hunters hebben je locatie gekregen (rode stip). Zij lopen daar naartoe. Ren de andere kant op!', 'warn', 9000);
+      showToast('De hunters hebben je locatie gekregen (rode stip). Zij lopen daar naartoe. ' + (RUN_LIVE
+        ? 'Maak dat je wegkomt, maar ren je, dan zien ze je live!' : 'Ren de andere kant op!'), 'warn', 9000);
     }
     locSlot = lv.view.slot;
   }
@@ -1832,8 +1938,8 @@ function tickLocCd() {
     return;
   }
   const flash = Date.now() < locFlashUntil;
-  document.getElementById('lcL').textContent = flash ? 'Hunters hebben je locatie nu!' : (left <= 20 ? 'Gaan zo je locatie zien!' : 'Hunters zien je locatie over');
-  document.getElementById('lcT').textContent = flash ? 'RENNEN!' : fmtMM(left);
+  document.getElementById('lcL').textContent = flash ? 'Hunters hebben je locatie nu!' : (locSheltered ? 'Je schuilt! Hunters zien je pas over' : left <= 20 ? 'Gaan zo je locatie zien!' : (finalPhase ? 'Laatste kwart: ' : '') + 'Hunters zien je locatie over');
+  document.getElementById('lcT').textContent = flash ? (RUN_LIVE ? 'WEGWEZEN!' : 'RENNEN!') : fmtMM(left);      // running shows you live
   document.getElementById('lcFill').style.width = Math.max(0, Math.min(100, left / Math.max(1, locInterval) * 100)) + '%';
   el.classList.toggle('now', flash);
   el.classList.toggle('hot', !flash && left <= 20);
@@ -1949,7 +2055,10 @@ function pollState() {
       if (MY_ROLE === 'runner' && 'my_mission' in d) setMyMission(d.my_mission);
       if (d.mission_note) { showToast(d.mission_note, 'info', 8000); VXSound.play('mission_fail'); }
       renderItems(d.items || []);
-      renderShelters(d.shelters || []);
+      renderShelters(d.shelters || [], d.shelters_locked);
+      handleRunning(d.my_running); handleFinalPhase(d); showCatchAsk(d.catch_ask);
+      const inNeed = showEmergencies(d.emergencies);
+      Object.keys(emergencyPins).forEach(id => { if (!inNeed.has(Number(id))) { emergencyPins[id].remove(); delete emergencyPins[id]; } });
       if (MY_ROLE === 'runner') { handleFrozen(d.my_frozen || null); renderMyDecoy(d.my_decoy); handleTracked(d.my_tracked || 0); }
       gameCatchMode = d.catch_mode || 'tag';
       if (MY_ROLE === 'hunter') {
@@ -1993,6 +2102,7 @@ function pollState() {
 
       // Update markers
       updateMarkers(d.players);
+      showRunningHunters();
       updateLootboxes(d.lootboxes || []);
 
       // same 5 m GPS margin as the location updates (zone_pressure), so the two never disagree
@@ -2054,6 +2164,7 @@ function runnerLocationText(p){
   if(p.is_caught)return 'Gepakt';
   const sight=liveBotSighting(p);
   if(sight)return 'In zicht · '+Math.round(sight.distance)+' m';
+  if(p.running)return 'Rent! Live te zien';
   if(p.is_bot&&!p.gps&&!p.is_offline&&!p.is_paused)return 'Wacht op loopkaart'+(p.last_visible?' · ping '+locationAge(p.last_visible):'');
   if(p.last_visible)return (p.location_live&&!p.is_offline&&!p.is_paused&&p.gps_age!=null&&p.gps_age<=25?'Live: ':'Laatste ping: ')+locationAge(p.last_visible);
   return 'Nog geen vrijgegeven locatie';
@@ -2068,8 +2179,8 @@ function updateMarkers(players) {
     if(!record||!Number.isFinite(record.lat)||!Number.isFinite(record.lon))continue;
     const stale=!sight&&(p.is_offline||p.is_paused||!p.location_live||p.gps_age==null||p.gps_age>30);
     runnerStore[p.id]=p;
-    const markerName=''; // Names and observation age are available in the runner list and action sheet.
-    const icon=mkRoleIcon('runner',markerName,false,p.persona&&p.persona.image,!!sight);
+    const markerName=p.running?'Rent!':''; // Names and observation age are available in the runner list and action sheet.
+    const icon=mkRoleIcon('runner',markerName,!!p.running,p.persona&&p.persona.image,!!sight);
     if(!runnerMarkers[p.id]){
       runnerMarkers[p.id]=L.marker([record.lat,record.lon],{icon,opacity:stale ? .72 : 1})
         .addTo(map).on('click',()=>{if(runnerMarkers[p.id]?._vxOverlap>1)toggleRunnerPanel(true);else openActionModal(p.id);});
@@ -2198,7 +2309,8 @@ function openActionModal(r) {
   actionRunnerName = r.codename || r.username;
   document.getElementById('am-name').textContent = actionRunnerName;
   document.getElementById('am-sub').textContent = (r.real_revealed ? 'Echte naam: '+r.username : 'Echte naam onbekend')+' · '+runnerLocationText(r);
-  document.getElementById('am-target').style.display = r.is_caught ? 'none' : '';
+  const targetBtn = document.getElementById('am-target');        // not there when the target system is off
+  if (targetBtn) targetBtn.style.display = r.is_caught ? 'none' : '';
   const catchBtn = document.getElementById('am-catch');
   if (r.is_caught) {
     catchBtn.style.display = 'none';
@@ -2209,7 +2321,7 @@ function openActionModal(r) {
   } else {
     catchBtn.style.display = '';
     catchBtn.disabled = false;
-    catchBtn.innerHTML = '<i class="fas fa-handcuffs" style="color:var(--danger)"></i> Markeer als gepakt! (binnen 2m)';
+    catchBtn.innerHTML = '<i class="fas fa-handcuffs" style="color:var(--danger)"></i> Getikt! Markeer als gepakt';
   }
   // Show naam raden only when it can actually work
   const guessBtn = document.getElementById('am-guess');
@@ -2314,13 +2426,14 @@ async function doCatch() {
   const name = actionRunnerName;
   closeActionModal();
   if (!runnerId) return;
-  if(!await gpsForAction())return;
+  await gpsForAction(true);                             // no fresh GPS? then the runner gets the question
   fetch('/api/game/' + CODE + '/catch', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({runner_id: runnerId})
   }).then(r => r.json()).then(d => {
     if (d.error) showToast(d.error, 'error');
-    else showToast(d.caught?`${name} gepakt! ${d.remaining} runners over.`:`${name} geraakt! Nog ${d.lives} levens.`, 'success', 6000);
+    else if (d.asked) showToast(d.message, 'warn', 9000);
+    else showToast(d.caught?`${name} gepakt! Nog ${d.remaining} ${d.remaining === 1 ? 'runner' : 'runners'} over.`:`${name} geraakt! Nog ${d.lives} levens.`, 'success', 6000);
   });
 }
 
@@ -2384,17 +2497,17 @@ function renderHunterTargetInfo() {
 function updateNearBadge(d) {
   const el = document.getElementById('nearBadge');
   if (!el) return;
-  if (!d.show_distance) { el.style.display = 'none'; return; }
-  const interval = parseInt(d.runner_interval || 0, 10) || 0;
+  const interval = Number(d.runner_interval) || 0;      // half as long in the last quarter: count from the last update
+  if (!d.show_distance || (!d.live_tracking && !interval)) { el.style.display = 'none'; return; }
   const now = Date.now();
-  if (d.live_tracking || interval <= 0 || !nearestNextAt || now >= nearestNextAt) {
+  if (d.live_tracking || !nearestAt || now >= nearestAt + interval * 1000) {
     nearestLast = d.nearest_hunter;
-    nearestNextAt = interval > 0 ? now + interval * 1000 : 0;
+    nearestAt = now;
   }
   if (nearestLast === null || nearestLast === undefined) return;
   el.style.display = 'block';
   document.getElementById('nearVal').textContent = fmtDist(nearestLast);
-  const left = nearestNextAt ? Math.max(0, Math.ceil((nearestNextAt - now) / 1000)) : 0;
+  const left = Math.max(0, Math.ceil((nearestAt + interval * 1000 - now) / 1000));
   document.getElementById('nearTs').textContent = d.live_tracking ? 'Live' : `Volgende update over ${fmtMM(left)}`;
 }
 
@@ -2492,6 +2605,23 @@ function emergency() {
   if (!confirm('NOODKNOP: Jouw locatie gaat naar iedereen. Doorgaan?')) return;
   fetch('/api/game/' + CODE + '/emergency', {method:'POST'})
     .then(r=>r.json()).then(()=>showToast('Noodlocatie verstuurd!','error',8000));
+}
+
+const emergencySeen = new Set(), emergencyPins = {};
+function showEmergencies(list) {                        // live and with every refresh, so nobody misses it
+  const now = new Set((list || []).map(d => d.user_id));
+  (list || []).forEach(d => {
+    const key = d.user_id + '@' + d.at, here = d.lat !== null && d.lon !== null && map;
+    if (here && emergencyPins[d.user_id]) emergencyPins[d.user_id].setLatLng([d.lat, d.lon]);
+    else if (here) emergencyPins[d.user_id] = L.marker([d.lat, d.lon], {icon: mkIcon('#ff4500', 'NOOD', true), zIndexOffset: 2000}).addTo(map);
+    if (emergencySeen.has(key)) return;
+    emergencySeen.add(key);
+    if (d.user_id === MY_ID) return;
+    VXSound.play('emergency');
+    showNotif(`<i class="fas fa-circle-exclamation"></i> <strong>NOOD: ${escHtml(d.codename)} heeft hulp nodig!</strong>${here ? ' Tik om de plek te zien.' : ''}`,
+      30000, () => { if (here) { mapManuallyMoved = true; map.setView(emergencyPins[d.user_id].getLatLng(), 18); } });
+  });
+  return now;
 }
 
 function updatePowerButton() {
@@ -2944,6 +3074,7 @@ function checkSpeed(speedMs, accuracyM) {
   const kmh = avgMs * 3.6;
   const el = document.getElementById('speedWarn');
   if (!el) return;
+  if (RUN_LIVE && headstartOver) { el.classList.remove('show'); return; }      // 'Je rent! ... zien je nu live' says it all
   // Only warn after a stable rolling average; this avoids false positives while standing still.
   if (speedSamples.length >= 5 && kmh >= 12) {
     el.classList.add('show');
@@ -3025,8 +3156,8 @@ function showEndScreen(data) {
           <div><strong>Rol:</strong> ${escHtml(roleTxt)}</div>
           <div><strong>Gelopen afstand:</strong> ${escHtml(fmtDist(summary.distance || 0))}</div>
           <div><strong>Offline gebruikt:</strong> ${escHtml(summary.offline_used || 0)}x</div>
-          <div><strong>Targets gebruikt:</strong> ${escHtml(summary.targets_used || 0)}x</div>
-          <div><strong>Zelf getarget:</strong> ${escHtml(summary.targeted_count || 0)}x</div>`;
+          ${TARGET_ENABLED ? `<div><strong>Targets gebruikt:</strong> ${escHtml(summary.targets_used || 0)}x</div>
+          <div><strong>Zelf getarget:</strong> ${escHtml(summary.targeted_count || 0)}x</div>` : ''}`;
       }
       // Show new badges
       const badgeWrap = document.getElementById('endBadges');
@@ -3051,237 +3182,176 @@ function showEndScreen(data) {
 }
 
 // â”€â”€ WebSocket â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-let ws, wsRetry = null;
+let ws, wsRetry = null, wsHeard = 0, refreshTimer = null, refreshedAt = 0;
+function refreshSoon(ms = 200) {                        // a burst of messages gives one refresh, at most every 1.5 s
+  if (refreshTimer) return;
+  refreshTimer = setTimeout(() => {
+    refreshTimer = null;
+    if (pollBusy) { refreshSoon(400); return; }
+    refreshedAt = Date.now(); pollState();
+  }, Math.max(ms, refreshedAt + 1500 - Date.now()));
+}
+// What happens in the game, the moment it happens. pollState tells the same a little later, so a lost message does no
+// harm. Who did something himself already got the answer of the server. Names and texts come from players: escHtml!
+const LIVE = {
+  countdown_start(d) { introHandled = true; VXSound.play('intro'); startCountdown(d); },
+  game_started() { sawHeadstart = true; hideCountdownOverlay(); refreshSoon(1200); },
+  game_ended(d) { showEndScreen(d); },
+  chat(d) {
+    if (d.user_id === MY_ID || !['all', 'proxy', MY_ROLE].includes(d.team)) return;
+    VXSound.play('chat', {cooldown: 1500});
+    addChatMsg(d);
+    if (activePanel !== 'chatPanel') showNotif(`<i class="fas fa-comment"></i> <strong>${escHtml(d.display_name || d.codename || d.username)}</strong>: ${escHtml(d.message)}`, 6000, () => togglePanel('chatPanel', 'bb-chat'));
+  },
+  new_post(d) {
+    if (d.user_id === MY_ID) return;
+    VXSound.play('photo', {cooldown: 1500});
+    if (activePanel === 'feedPanel') { loadFeed(); return; }
+    unreadFeed++;
+    ['feedBadge', 'feedDotR', 'feedDotH'].forEach(x => { const el = document.getElementById(x); if (el) { el.textContent = unreadFeed; el.style.display = ''; } });
+    const bb = document.getElementById('bb-feed');
+    if (bb) bb.style.color = 'var(--accent)';
+    showNotif('<i class="fas fa-image"></i> Nieuwe foto geplaatst! Tik om te bekijken.', 6000, () => togglePanel('feedPanel', 'bb-feed'));
+  },
+  photo_review() { if (activePanel === 'feedPanel') loadFeed(); },
+  runner_caught(d) {
+    const by = d.caught_by_codename || 'een hunter';
+    if (d.runner_id === MY_ID) showOutScreen('Je bent gepakt door ' + by + '.');
+    else if (d.caught_by_id !== MY_ID || !['tag', 'freeze', 'lasso'].includes(d.how)) {
+      VXSound.play('caught');
+      showNotif(`${escHtml(d.runner_codename || 'Een runner')} is gepakt door ${escHtml(by)}!`, 7000);
+    }
+    refreshSoon();
+  },
+  life_hit(d) { if (d.user_id === MY_ID) refreshSoon(0); },
+  runner_offline(d, who) {
+    if (MY_ROLE !== 'hunter') return;
+    VXSound.play('offline_start');
+    showToast(`${who} heeft de Offline-knop gebruikt (${fmtMM(d.duration || 0)}).`, 'warn', 8000);
+    refreshSoon();
+  },
+  runner_online(d, who) {
+    if (d.user_id === MY_ID) { isOffline = false; offlineRemaining = 0; offlineEndsAt = 0; VXSound.play('offline_end', {cooldown: 3000}); }
+    else if (MY_ROLE === 'hunter') showToast(`${who} is weer zichtbaar.`, 'info');
+    refreshSoon(500);
+  },
+  lootbox_claimed(d) {
+    if (d.user_id === MY_ID) return;
+    VXSound.play('lootbox_open');
+    showToast(escHtml(d.message), 'info', 5000);
+    refreshSoon();
+  },
+  runner_frozen(d) {
+    if (d.runner_id === MY_ID) handleFrozen({left: d.seconds || 20});
+    else if (MY_ROLE === 'hunter' && d.by_id !== MY_ID) {
+      anyFrozen = true; updateCatchButton(); VXSound.play('freeze');
+      showToast(`${escHtml(d.by_codename || 'Een hunter')} heeft ${escHtml(d.runner_codename || 'een runner')} bevroren! Snel pakken.`, 'info', 6000);
+    }
+    refreshSoon();
+  },
+  runner_tracked(d) {
+    if (d.runner_id === MY_ID) handleTracked(d.seconds || 90);
+    else if (MY_ROLE === 'hunter' && d.by_id !== MY_ID) {
+      VXSound.play('tracked');
+      showToast(`${escHtml(d.by_codename || 'Een hunter')} heeft een tracker op ${escHtml(d.runner_codename || 'een runner')}: ${d.seconds || 90} seconden live!`, 'success', 7000);
+    }
+    refreshSoon();
+  },
+  player_running(d, who) {
+    if (d.role !== MY_ROLE) {
+      VXSound.play('tracked', {cooldown: 20000});
+      showToast(`${who} rent! Live te zien op de kaart.`, MY_ROLE === 'hunter' ? 'success' : 'warn', 6000);
+    }
+    refreshSoon();
+  },
+  catch_ask(d) { if (d.runner_id === MY_ID) showCatchAsk(d); },
+  catch_denied(d) { if (d.hunter_id === MY_ID) showToast(`${escHtml(d.runner_codename || 'De runner')} zegt: niet getikt.`, 'warn', 7000); },
+  emp_blast(d, who) {
+    if ((d.hit_ids || []).includes(MY_ID)) { VXSound.play('item'); showNotif(`EMP van ${who}! Je power moet opnieuw laden.`, 8000); }
+    refreshSoon();
+  },
+  class_power(d, who) {
+    if (d.user_id === MY_ID) return;
+    VXSound.play('power');
+    showNotif(`${who} gebruikt ${escHtml(d.class_name || 'een kracht')}!${d.message ? ' ' + escHtml(d.message) : ''}`, 7000);
+  },
+  hazard_triggered(d) {
+    if (d.owner_id !== MY_ID || d.target_id === MY_ID) return;
+    VXSound.play('hazard');
+    showNotif(escHtml(d.message || 'Je val is geactiveerd.'), 9000);
+  },
+  mission_new(d) {
+    if (MY_ROLE === 'runner' || d.hunters_see) {
+      VXSound.play('mission_new');
+      showToast(MY_ROLE === 'runner' ? 'Nieuwe missie op de kaart! Ga erheen voor extra punten.' : 'Er is een nieuwe runner-missie op de kaart.', 'info', 7000);
+    }
+    refreshSoon();
+  },
+  mission_done(d, who) {
+    if (d.user_id !== MY_ID) { VXSound.play('mission_done'); showToast(`${who} heeft een missie gehaald (+${fmtPts(d.points)}).`, 'info', 6000); }
+    refreshSoon();
+  },
+  mission_gone() { refreshSoon(); },
+  runner_paused(d, who) {
+    pauseActive = isPaused = true; updatePowerButton();
+    if (d.user_id !== MY_ID) { VXSound.play('pause'); showNotif(`${who} heeft gepauzeerd${d.reason ? ': ' + escHtml(d.reason) : '.'}`, 6000); }
+    refreshSoon();
+  },
+  runner_unpaused(d) {
+    pauseActive = isPaused = false; updatePowerButton();
+    if (d.user_id !== MY_ID) { VXSound.play('resume'); showToast('Spel hervat!', 'success'); }
+    refreshSoon();
+  },
+  target_set(d) { if (d.runner_id === MY_ID) updateTargetAlert(d); refreshSoon(); },
+  player_left(d, who) {
+    if (d.user_id === MY_ID) return;
+    VXSound.play('player_left');
+    showNotif(`${who} heeft het spel verlaten.`, 6000);
+    refreshSoon();
+  },
+  runner_promoted(d) {
+    VXSound.play('player_left');
+    if (d.promoted_user_id === MY_ID) { showToast('Jij bent nu Hunter! De kaart wordt bijgewerkt.', 'warn', 9000); setTimeout(() => location.reload(), 2200); return; }
+    showToast(`${escHtml(d.old_codename || 'Een runner')} is nu Hunter en heet ${escHtml(d.new_codename || 'Hunter')}.`, 'warn', 8000);
+    refreshSoon();
+  },
+  emergency(d) { showEmergencies([d]); },
+  zone_warning(d) { if (d.phase !== zoneWarnSeen || (d.revision || 0) !== zoneWarnRevision) announceZoneWarning(d, d.in_sec); },
+  zone_shrunk(d) { if (zonePhaseSeen === null || d.phase > zonePhaseSeen) announceZoneShrunk(d.phase, d.points); else applyZone(d.points); },
+  zone_cancelled() {
+    zonePending = null; zoneWarnSeen = null; clearPf(zonePreview); updateZoneBanner();
+    showToast('Verkleining uitgesteld. Blijf in de huidige groene zone.', 'info', 7000);
+  },
+  zone_final() {
+    zonePending = null; clearPf(zonePreview); updateZoneBanner();
+    if (!zoneFinalSeen) { zoneFinalSeen = true; VXSound.play('zone_shrink'); showToast('Dit is de laatste zone. Hij wordt niet kleiner.', 'info', 7000); }
+  },
+  bot_notice(d) { VXSound.play('chat', {cooldown: 3000}); showToast(escHtml(d.message), 'warn', 9000); },
+  player_zone_out(d, who) {
+    if (d.user_id === MY_ID) { showOutScreen(d.forbidden ? 'Je stond te lang in een verboden gebied.' : 'Je was te lang buiten het speelveld.'); return; }
+    VXSound.play('caught');
+    showNotif(`${who} was te lang buiten het speelveld en is af.`, 7000);
+    refreshSoon();
+  },
+};
 function connectWS() {
   if (wsRetry) { clearTimeout(wsRetry); wsRetry = null; }
   if (ws && ws.readyState <= 1) return;                 // already open or opening
-  const proto = location.protocol==='https:' ? 'wss' : 'ws';
-  ws = new WebSocket(`${proto}://${location.host}/ws/${CODE}`);
-  ws.onmessage = e => {
-    let msg; try{msg=JSON.parse(e.data);}catch{return;}
-    const d=msg.data;
-      switch(msg.event) {
-      case 'countdown_start':
-        introHandled = true; VXSound.play('intro');
-        startCountdown(d); break;
-      case 'game_started':
-        sawHeadstart = true;
-        hideCountdownOverlay();
-        setTimeout(pollState, 1200);
-        break;
-      case 'new_post':
-        VXSound.play('photo', {cooldown: 1500});
-        if (activePanel !== 'feedPanel') {
-          unreadFeed++;
-          ['feedBadge','feedDotR','feedDotH'].forEach(x => {
-            const el = document.getElementById(x);
-            if (el) { el.textContent = unreadFeed; el.style.display = ''; }
-          });
-          const bb = document.getElementById('bb-feed');
-          if (bb) bb.style.color = 'var(--accent)';
-        } else { loadFeed(); }
-        if (activePanel !== 'feedPanel') {
-          showNotif('<i class="fas fa-image"></i> Nieuwe foto geplaatst! Tik om te bekijken.', 6000, () => togglePanel('feedPanel', 'bb-feed'));
-        }
-        break;
-      case 'photo_review':
-        if(activePanel==='feedPanel')loadFeed();
-        break;
-      case 'chat':
-        if (d.user_id === MY_ID) break;
-        // Show if: from same team, or global/proxy, or from self (own msg shown via API)
-        const myTeam = MY_ROLE;
-        const showMsg = d.user_id !== MY_ID && (
-          d.team === 'all' || d.team === 'proxy' || d.team === myTeam
-        );
-        if (showMsg) {
-          VXSound.play('chat', {cooldown: 1500});
-          addChatMsg(d);
-          if (activePanel !== 'chatPanel') {
-            showNotif(`<i class="fas fa-comment"></i> <strong>${escHtml(d.codename||d.username)}</strong>: ${escHtml(d.message)}`, 6000, () => togglePanel('chatPanel', 'bb-chat'));
-          }
-        }
-        break;
-      case 'runner_caught':
-        VXSound.play('caught');
-        showToast(`${d.runner_codename} is gepakt door ${d.caught_by_codename}!`, d.runner_id===MY_ID?'error':'success', 7000);
-        if (d.runner_id === MY_ID) showOutScreen('Je bent gepakt door ' + d.caught_by_codename + '.');
-        showNotif(`${d.runner_codename} gevangen genomen door ${d.caught_by_codename}!`, 7000);
-        break;
-      case 'runner_offline':
-        VXSound.play('offline_start');
-        if (d.user_id === MY_ID) {
-          isOffline = true;
-          offUsesLeft = d.uses_left ?? offUsesLeft;
-          offlineRemaining = d.duration || offlineRemaining;
-          offlineEndsAt = d.offline_until ? parseServerTime(d.offline_until) : Date.now() + (Number(d.duration || 0) * 1000);
-          updateOfflineBtn(Object.assign({}, lastState || {}, {
-            is_offline: true,
-            offline_allowed_now: false,
-            offline_uses_left: offUsesLeft,
-            offline_remaining: offlineRemaining,
-            offline_until: d.offline_until || null,
-          }));
-          showToast(`Offline actief. Nog ${fmtMM(offlineRemaining)}.`, 'warn', 7000);
-        }
-        if(MY_ROLE==='hunter') {
-          const txt = `${d.codename || 'Runner'} heeft de Offline knop gebruikt (${fmtMM(d.duration || 0)})`;
-          showToast(txt, 'warn', 8000);
-          showNotif(txt, 8000);
-          setTimeout(pollState, 150);
-        }
-        break;
-      case 'runner_online':
-        if (d.user_id === MY_ID) { isOffline = false; offlineRemaining = 0; offlineEndsAt = 0; VXSound.play('offline_end', {cooldown: 3000}); }
-        if(MY_ROLE==='hunter') showToast(`${d.codename || 'Runner'} is weer zichtbaar`, 'info');
-        setTimeout(pollState, 500);
-        break;
-      case 'runner_location':
-      case 'hunter_location':
-        setTimeout(pollState, 500);
-        break;
-      case 'lootbox_claimed':
-        if (d.user_id !== MY_ID) VXSound.play('lootbox_open');
-        showToast(d.message || `${d.codename || 'Speler'} opende een dropbox`, d.user_id===MY_ID?'success':'info', 7000);
-        break;
-      case 'runner_frozen':
-        if (d.runner_id === MY_ID) { setTimeout(pollState, 200); handleFrozen({left: d.seconds || 20}); }
-        else if (MY_ROLE === 'hunter') { anyFrozen = true; updateCatchButton(); VXSound.play('freeze'); showToast(`${d.by_codename || 'Een hunter'} heeft ${d.runner_codename || 'een runner'} bevroren! Snel pakken.`, 'info', 6000); }
-        break;
-      case 'runner_tracked':
-        if (d.runner_id === MY_ID) handleTracked(d.seconds || 90);
-        else if (MY_ROLE === 'hunter') {
-          VXSound.play('tracked');
-          showToast(`${d.by_codename || 'Een hunter'} heeft een tracker op ${d.runner_codename || 'een runner'}: ${d.seconds || 90} seconden live!`, 'success', 7000);
-        }
-        setTimeout(pollState, 300);
-        break;
-      case 'emp_blast':
-        VXSound.play('item');
-        if ((d.hit_ids || []).includes(MY_ID)) { showToast(`EMP van ${d.codename || 'een tegenstander'}! Je power moet opnieuw laden.`, 'error', 8000); showNotif('EMP! Je power moet opnieuw laden.', 6000); }
-        setTimeout(pollState, 400);
-        break;
-      case 'mission_gone':
-        setTimeout(pollState, 300);
-        break;
-      case 'class_power':
-        VXSound.play('power');
-        if (d.user_id !== MY_ID) showNotif(`${d.codename || 'Speler'} gebruikt ${d.class_name || 'power'}: ${d.message || ''}`, 7000);
-        break;
-      case 'hazard_triggered':
-        VXSound.play('hazard');
-        if (d.target_id === MY_ID || d.owner_id === MY_ID) {
-          showToast(d.message || 'Val geactiveerd', d.target_id===MY_ID?'error':'warn', 9000);
-          showNotif(d.message || 'Val geactiveerd', 9000);
-        }
-        break;
-      case 'runner_paused':
-        VXSound.play('pause');
-        pauseActive = true;
-        isPaused = true;
-        showNotif(`${d.codename||d.username} heeft gepauzeerd${d.reason?': '+d.reason:''}`, 5000);
-        updatePowerButton();
-        showToast(`${d.codename||d.username} heeft gepauzeerd`, 'info'); break;
-      case 'runner_unpaused':
-        VXSound.play('resume');
-        pauseActive = false;
-        isPaused = false;
-        updatePowerButton();
-        setTimeout(pollState, 300);
-        showToast('Spel hervat!', 'success');
-        break;
-      case 'target_set':
-        if (d.runner_id === MY_ID) {
-          updateTargetAlert({
-            expires_in: d.expires_in || d.duration || 300,
-            expires_at: d.expires_at || null,
-            distance: d.distance || null,
-          });
-          showToast('JIJ BENT GETARGET! Offline geblokkeerd.', 'error', 8000);
-          setTimeout(pollState, 300);
-        } else if (MY_ROLE === 'hunter' && d.hunter_id===MY_ID) {
-          mapTargetId=d.runner_id;mapManuallyMoved=false;updateMarkers(lastStatePlayers);
-          hunterTargetEndsAt = d.expires_at ? parseServerTime(d.expires_at) : Date.now() + ((d.duration || d.expires_in || 300) * 1000);
-          hunterTargetUntil = Math.max(0, Math.ceil((hunterTargetEndsAt - Date.now()) / 1000));
-          hunterTargetDuration = d.duration || hunterTargetUntil || 300;
-          hunterTargetName = d.runner_codename || 'runner';
-          renderHunterTargetInfo();
-          VXSound.play('target_start');
-          showToast(`${d.hunter_codename} heeft target gezet op ${d.runner_codename}`, 'warn', 6000);
-          showNotif(`${d.hunter_codename} heeft target gezet op ${d.runner_codename}!`, 5000);
-        }
-        break;
-      case 'player_left':
-        VXSound.play('player_left');
-        if (d.promoted_user_id) {
-          showToast(`${d.username} heeft het spel verlaten. ${d.promoted_codename || 'Een runner'} is nu Hunter.`, 'warn', 8000);
-          showNotif(`Nieuwe Hunter: ${d.promoted_codename || 'runner'}`, 7000);
-        } else {
-          showToast(`${d.username} heeft het spel verlaten.`, 'warn', 6000);
-          showNotif(`${d.username} heeft het spel verlaten.`, 5000);
-        }
-        break;
-      case 'runner_promoted':
-        VXSound.play('player_left');
-        if (d.promoted_user_id === MY_ID) {
-          showToast('Jij bent gekozen als nieuwe Hunter. Kaart wordt bijgewerkt...', 'warn', 9000);
-          showNotif('Jij bent nu Hunter!', 9000);
-          setTimeout(() => location.reload(), 2200);
-        } else {
-          showToast(`${d.old_codename || d.promoted_username || 'Een runner'} is gekozen als nieuwe Hunter.`, 'warn', 8000);
-          showNotif(`Nieuwe Hunter: ${d.new_codename || d.promoted_username}`, 7000);
-        }
-        break;
-      case 'emergency':
-        VXSound.play('emergency');
-        showToast(`NOOD: ${d.codename} heeft noodknop!`,'error',10000);
-        showNotif(`NOODKNOP: ${d.codename} heeft hulp nodig!`, 10000);
-        if(d.lat && map) L.marker([d.lat,d.lon],{icon:mkIcon('#ff4500','NOOD',true)}).addTo(map);
-        break;
-      case 'life_hit':
-        if(d.user_id===MY_ID){const newHit=d.lives<currentLives;updateLives(d.lives,d.max_lives);if(newHit){VXSound.play('life_hit');showToast('Je hebt een leven verloren! '+d.lives+'/'+d.max_lives,'warn',7000);}if(d.lives===0)showOutScreen('Je hebt geen levens meer.');}
-        pollState();break;
-      case 'game_ended':
-        showEndScreen(d);
-        break;
-      case 'mission_new':
-        VXSound.play('mission_new');
-        if (MY_ROLE === 'runner') showToast(`Nieuwe missie! Ga naar de cirkel en blijf ${d.hold_sec}s binnen voor +${d.points} punten.`, 'info', 9000);
-        else if (d.hunters_see) showToast('Er is een nieuwe runner-missie op de kaart.', 'info', 6000);
-        setTimeout(pollState, 300);
-        break;
-      case 'mission_done':
-        if (d.user_id !== MY_ID) { VXSound.play('mission_done'); showToast(`${d.codename || 'Een runner'} heeft een missie gehaald (+${fmtPts(d.points)})`, 'info', 6000); }
-        setTimeout(pollState, 300);
-        break;
-      case 'zone_warning':
-        if (d.phase !== zoneWarnSeen||(d.revision||0)!==zoneWarnRevision) announceZoneWarning(d, d.in_sec);
-        break;
-      case 'zone_shrunk':
-        if (zonePhaseSeen === null || d.phase > zonePhaseSeen) announceZoneShrunk(d.phase, d.points);
-        else applyZone(d.points);
-        break;
-      case 'zone_cancelled':
-        zonePending=null;zoneWarnSeen=null;clearPf(zonePreview);updateZoneBanner();
-        showToast('Verkleining uitgesteld. Blijf in de huidige groene zone.','info',7000);break;
-      case 'zone_final':
-        zonePending=null;clearPf(zonePreview);updateZoneBanner();
-        if (!zoneFinalSeen) { zoneFinalSeen = true; VXSound.play('zone_shrink'); showToast('Dit is de laatste zone. Hij wordt niet kleiner.', 'info', 7000); }
-        break;
-      case 'bot_notice':
-        VXSound.play('chat', {cooldown: 3000});
-        showToast(d.message, 'warn', 9000); break;
-      case 'player_zone_out':
-        if (d.user_id === MY_ID) showOutScreen(d.forbidden ? 'Je stond te lang in een verboden gebied.' : 'Je was te lang buiten het speelveld.');
-        else VXSound.play('caught');
-        showToast(`${d.codename || 'Speler'} was te lang buiten het speelveld en is af.`, 'warn', 8000);
-        showNotif(`${d.codename || 'Speler'} is af buiten het speelveld.`, 7000);
-        break;
-    }
+  const line = ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/${CODE}`);
+  line.onopen = () => { wsHeard = Date.now(); refreshSoon(); };                 // catch up on what we missed
+  line.onmessage = e => {
+    wsHeard = Date.now();
+    let msg; try { msg = JSON.parse(e.data); } catch { return; }
+    const d = msg.data || {};
+    if (LIVE[msg.event]) LIVE[msg.event](d, escHtml(d.codename || d.username || 'Een speler'));
   };
-  ws.onclose = () => { if (!wsRetry) wsRetry = setTimeout(connectWS, 3000); };
+  line.onclose = () => { if (line === ws && !wsRetry) wsRetry = setTimeout(connectWS, 3000); };
 }
-setInterval(() => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({event: 'ping'})); }, 25000);
+setInterval(() => {
+  if (!ws || ws.readyState !== 1) return;
+  if (Date.now() - wsHeard > 60000) { ws.close(); connectWS(); return; }        // a dead line, after sleeping for instance
+  ws.send(JSON.stringify({event: 'ping'}));
+}, 25000);
 connectWS();
 
 // â”€â”€ Countdown â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -3404,7 +3474,7 @@ setInterval(()=>{
 
 (function stackTopBanners(){
   const st = document.getElementById('topStack'); if (!st) return;
-  ['offBanner', 'locCd', 'trackBadge', 'zoneBanner', 'zoneBar'].forEach(id => { const e = document.getElementById(id); if (e) st.appendChild(e); });
+  ['offBanner', 'locCd', 'trackBadge', 'runBadge', 'zoneBanner', 'zoneBar'].forEach(id => { const e = document.getElementById(id); if (e) st.appendChild(e); });
 })();
 function toggleRunnerPanel(force){
   const panel=document.getElementById('runnerPanel'), btn=document.getElementById('runnerToggle');
@@ -3449,7 +3519,9 @@ setInterval(()=>{
     for(const p of lastStatePlayers)if(p.bot_sighting&&!liveBotSighting(p)){delete p.bot_sighting;expired=true;}
     if(expired){updateMarkers(lastStatePlayers);buildRunnerPanel(lastStatePlayers);}
   }
-  if(++botPollCounter%4===0||(hasRunnerBots&&document.visibilityState==='visible'))pollState();
+  // Somebody is live on the map, or a question is open: seconds matter. No live connection: look twice as often.
+  const live=iAmRunning||askShown||lastState?.live_tracking||lastStatePlayers.some(p=>p.running||p.tracked_left>0);
+  if(++botPollCounter%(ws&&ws.readyState===1?4:2)===0||((hasRunnerBots||live)&&document.visibilityState==='visible'))pollState();
 },2500);
 pollState();
 </script>

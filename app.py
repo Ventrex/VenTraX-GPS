@@ -2,7 +2,7 @@
 VenTrax - Real-time GPS hunting game
 WebSockets: native gevent-websocket (fixes the threading/greenlet conflict)
 """
-import os, json, random, string, math, time, threading, io, base64, html, mimetypes, ipaddress, secrets, re
+import os, json, random, string, math, time, threading, io, base64, html, mimetypes, ipaddress, secrets, re, socket
 from datetime import datetime, timedelta, timezone
 from functools import wraps, lru_cache
 from zipfile import ZipFile, BadZipFile
@@ -25,6 +25,8 @@ import requests as http_requests
 import vxpush
 
 # gevent-websocket (NOT flask-sock â€” that causes greenlet threading conflicts)
+import gevent
+from gevent.queue import Full, Queue
 from geventwebsocket import WebSocketError
 from geventwebsocket.handler import WebSocketHandler
 
@@ -203,38 +205,59 @@ def check_badges_after_game(user_id, game_id):
     return new_badges
 
 class WSHub:
-    """Greenlet-safe WebSocket hub using gevent RLock."""
-    def __init__(self):
-        self._rooms: dict[str, set] = {}
-        # Use gevent RLock â€” works correctly in greenlet context
-        from gevent.lock import RLock
-        self._lock = RLock()
+    """Live messages to the phones in a game. Every phone has its own queue and writer, so a phone that sleeps or has
+    a bad connection never holds up the others. A message may get lost: the screens refresh themselves as well."""
+    QUEUE = 50
+    SEND_SEC = 10
 
-    def join(self, code, ws):
-        with self._lock:
-            self._rooms.setdefault(code, set()).add(ws)
+    def __init__(self):
+        self._rooms = {}                                # code -> {ws: (user id, queue, writer)}
+
+    def join(self, code, ws, user_id=None):
+        """Returns the queue of this phone."""
+        box = Queue(self.QUEUE)
+        self._rooms.setdefault(code, {})[ws] = (user_id, box, gevent.spawn(self._write, code, ws, box))
+        return box
 
     def leave(self, code, ws):
-        with self._lock:
-            self._rooms.get(code, set()).discard(ws)
+        room = self._rooms.get(code, {})
+        writer = room.pop(ws, (None, None, None))[2]
+        if not room:
+            self._rooms.pop(code, None)
+        if writer and writer is not gevent.getcurrent():
+            writer.kill(block=False)
 
-    def broadcast(self, code, event, data):
+    def broadcast(self, code, event, data, only=None):
+        """only: ids of the players who may get it (a team chat, say); left out: everybody in the game."""
         msg = json.dumps({'event': event, 'data': data})
-        dead = set()
-        with self._lock:
-            clients = set(self._rooms.get(code, set()))
-        for ws in clients:
+        for ws, (user_id, box, _) in list(self._rooms.get(code, {}).items()):
+            if only is None or user_id in only:
+                try:
+                    box.put_nowait(msg)
+                except Full:                            # has not read anything for ages
+                    self.hang_up(ws)
+
+    def _write(self, code, ws, box):
+        while True:
+            msg = box.get()
             try:
-                ws.send(msg)
-            except Exception:
-                dead.add(ws)
-        if dead:
-            with self._lock:
-                self._rooms.get(code, set()).difference_update(dead)
+                with gevent.Timeout(self.SEND_SEC):
+                    ws.send(msg)
+            except (Exception, gevent.Timeout):
+                self.leave(code, ws)
+                self.hang_up(ws)
+                return
+
+    @staticmethod
+    def hang_up(ws):
+        """Break the line, also when the phone does not answer any more. Whoever waits for this phone wakes up."""
+        try:
+            ws.handler.socket.shutdown(socket.SHUT_RDWR)
+        except Exception:
+            pass
 
     def count(self, code):
-        with self._lock:
-            return len(self._rooms.get(code, set()))
+        return len(self._rooms.get(code, {}))
 
 hub = WSHub()
 
@@ -258,41 +281,35 @@ def log_activity(event, detail=None, user_id=None, game_id=None, flag=False):
     db.session.add(entry)
     # Don't commit here â€” let caller commit
 
-@app.route('/ws/<code>')
+WS_SILENT_SEC = 70              # a phone says something every 25 s; silent for longer = gone
+
+@app.route('/ws/<code>', websocket=True)                # without websocket=True Werkzeug refuses every live connection
 def ws_game(code):
     ws = request.environ.get('wsgi.websocket')
     if ws is None:
         return 'WebSocket required', 400
+    user_id = current_user.id if current_user.is_authenticated else None
     game = Game.query.filter_by(code=code).first()
-    if not current_user.is_authenticated or not game or not GamePlayer.query.filter_by(game_id=game.id, user_id=current_user.id).first():
+    plays = bool(user_id and game and GamePlayer.query.filter_by(game_id=game.id, user_id=user_id).first())
+    db.session.remove()                                 # stays open for hours: never keep a database connection
+    if not plays:
         ws.close()
         return '', 403
-    hub.join(code, ws)
+    box = hub.join(code, ws, user_id)
     try:
         while True:
-            try:
+            raw = None
+            with gevent.Timeout(WS_SILENT_SEC, False):
                 raw = ws.receive()
-            except WebSocketError:
-                break
             if raw is None:
                 break
-            try:
-                msg = json.loads(raw)
-                if msg.get('event') == 'ping':
-                    try:
-                        game = Game.query.filter_by(code=code).first()
-                        if game and current_user.is_authenticated:
-                            me = GamePlayer.query.filter_by(game_id=game.id, user_id=current_user.id).first()
-                            if me:
-                                me.last_seen = datetime.utcnow()
-                                db.session.commit()
-                    except Exception:
-                        db.session.rollback()
-                    ws.send(json.dumps({'event': 'pong'}))
-            except Exception:
-                pass
+            if not box.full():
+                box.put_nowait('{"event": "pong"}')
+    except WebSocketError:
+        pass
     finally:
         hub.leave(code, ws)
+        hub.hang_up(ws)
     return ''
 
 @app.route('/ws/news')
@@ -740,6 +757,7 @@ from sqlalchemy import event as _sa_event
 
 @_sa_event.listens_for(Game, 'after_delete')
 def _purge_state_of_deleted_game(mapper, connection, target):
+    _GROUNDS.pop(target.code, None)
     connection.execute(SiteSetting.__table__.delete().where(SiteSetting.__table__.c.key.in_(game_state_keys(target.id))))
 
 
@@ -883,8 +901,10 @@ def admin_required(f):
     return d
 
 STALE_PLAYER_MINUTES   = 10   # no sign of life for this long during a game = player is out
-CATCH_MAX_DISTANCE_M   = 2    # hunter must be within this many meters to tag a runner
+CATCH_MAX_DISTANCE_M   = 5    # arm's length plus rounding; the GPS error of both phones comes on top (catch_reach_m)
+CATCH_GPS_SLACK_M      = 20   # at most this much GPS error per phone is allowed for
 CATCH_MIN_PROGRESS_PCT = 50   # tagging only allowed once the game is this far along
+FINAL_PHASE_PCT        = 75   # last quarter: hunters get the locations (and runners the distance) twice as often
 
 def haversine(lat1, lon1, lat2, lon2):
     R = 6371000
@@ -1314,6 +1334,13 @@ def save_game_extras(game, form):
     if dropbox_max_m < dropbox_min_m:
         dropbox_min_m, dropbox_max_m = dropbox_max_m, dropbox_min_m
 
+    def on_unless_off(name):
+        """A switch that is on by default. The form adds a hidden 'off' after the checkbox, so 'switched off' differs
+        from 'this form does not have the switch'."""
+        if name not in form:
+            return True
+        return 'on' in (form.getlist(name) if hasattr(form, 'getlist') else [form.get(name)])
+
     def pick_classes(name):
         valid = [c['id'] for c in class_loadouts_for(name.split('_', 1)[1])]
         raw = form.getlist(name) if hasattr(form, 'getlist') else (form.get(name) or [])
@@ -1332,6 +1359,9 @@ def save_game_extras(game, form):
         'glitch': form.get('feat_glitch') == 'on',
         'echo': form.get('extra_echo') == 'on',
         'shelters': form_int('shelters', 2, 1, 3) if form.get('extra_shelter') == 'on' else 0,
+        'shelter_key': on_unless_off('shelter_key'),
+        'run_live': on_unless_off('run_live'),
+        'final_sprint': on_unless_off('final_sprint'),
         'guest_join': form.get('guest_join') == 'on',
         'snowball_enabled': form.get('snowball_enabled') == 'on',
         'hunter_lives': form_int('hunter_lives', 1, 1, 10),
@@ -1609,16 +1639,62 @@ def playfield_status(game, lat, lng):
         return 'outside'
     return 'forbidden' if forbidden_penetration_m(pf, float(lat), float(lng)) > 0 else 'inside'
 
+def off_field(game, player):
+    """Outside the field or in a forbidden area, further than the GPS error can explain."""
+    return playfield_outside_distance_m(game, player.last_lat, player.last_lon) > zone_margin_m(player.last_accuracy)
+
+def final_phase_at(game):
+    """Game time in seconds at which the last quarter starts, or None when this game does not use it."""
+    if not get_game_extras(game).get('final_sprint', True):
+        return None
+    return (game.duration_minutes or 0) * 60 * FINAL_PHASE_PCT / 100
+
+def in_final_phase(game):
+    at = final_phase_at(game)
+    return at is not None and game.effective_elapsed >= at
+
+def hunter_interval_now(game):
+    """Seconds between two location updates for the hunters (half as long in the last quarter)."""
+    return (int(game.hunter_interval_sec or 0) or 600) / (2 if in_final_phase(game) else 1)
+
+def runner_interval_now(game):
+    """Seconds between two distance updates for the runners (half as long in the last quarter), None = off."""
+    return game.runner_interval_sec / 2 if game.runner_interval_sec and in_final_phase(game) else game.runner_interval_sec
+
+def location_clock(game):
+    """When do the hunters get the runners' locations? Seconds count from the end of the head start.
+    -> elapsed, slot (number of the last update), start (when it was), next (when the next one comes), interval.
+    In the last quarter updates come after half the time: 10 minutes becomes 5."""
+    interval = int(game.hunter_interval_sec or 0)
+    if interval <= 0:
+        interval = 600
+    headstart = int(game.headstart_minutes or 0) * 60
+    elapsed = max(0, int(game.effective_elapsed or 0) - headstart)
+    slot = elapsed // interval
+    clock = {'elapsed': elapsed, 'slot': slot, 'start': slot * interval, 'next': (slot + 1) * interval, 'interval': interval}
+    switch = final_phase_at(game)
+    if switch is None:
+        return clock
+    switch -= headstart
+    last = int(switch // interval)                       # the last update on the old clock ...
+    half = interval / 2
+    first = last * interval + half                       # ... and the first one on the fast clock
+    if first < switch:
+        first += half
+    if elapsed < last * interval:
+        return clock
+    if elapsed < first:
+        return {**clock, 'slot': last, 'start': last * interval, 'next': first, 'interval': first - last * interval}
+    n = int((elapsed - first) // half)
+    return {**clock, 'slot': last + 1 + n, 'start': first + n * half, 'next': first + (n + 1) * half, 'interval': half}
+
 def get_runner_snapshot(game, player):
     if player.last_lat is None or player.last_lon is None:
         return None
     if game.live_tracking:
         return {'lat': player.last_lat, 'lon': player.last_lon, 'live': True, 'slot': None, 'observed_at': utc_iso(player.last_gps_at or player.last_seen)}
-    interval = int(game.hunter_interval_sec or 0)
-    if interval <= 0:
-        interval = 600
-    elapsed = max(0, int(game.effective_elapsed or 0) - int(game.headstart_minutes or 0) * 60)
-    slot = elapsed // interval
+    clock = location_clock(game)
+    elapsed, slot = clock['elapsed'], clock['slot']
     try:
         snapshots = json.loads(SiteSetting.get(_runner_snapshot_key(game.id), '{}') or '{}')
         if not isinstance(snapshots, dict):
@@ -1638,7 +1714,7 @@ def get_runner_snapshot(game, player):
                         'delayed_until': float(pend['at']), 'observed_at': current.get('observed_at') or current.get('captured_at')}
             delayed_slot = slot
         elif current.get('slot') != slot:
-            at = _shelter_delay(game, player, slot, interval, current)
+            at = _shelter_delay(game, player, slot, clock['start'], current)
             if at is not None:
                 current = {**current, 'pending': {'slot': slot, 'at': at}}
                 snapshots[key] = current
@@ -1659,20 +1735,84 @@ def get_runner_snapshot(game, player):
         SiteSetting.set(_runner_snapshot_key(game.id), json.dumps(snapshots))
     return {'lat': current['lat'], 'lon': current['lon'], 'live': False, 'slot': slot, 'observed_at': current.get('observed_at') or current.get('captured_at')}
 
+# -- Running gives you away: whoever keeps running is live on the map of the other side ------------
+RUN_KMH = 10                    # running starts here (also where points per metre start to drop)
+RUN_STOP_KMH = 8                # slower than this is walking again
+RUN_MIN_SEC = 5                 # that long in a row, so one GPS jump does not give anybody away
+RUN_HOLD_SEC = 12               # the other side keeps seeing you this long after the last running update
+RUN_MAX_ACCURACY_M = 35         # worse GPS says nothing about speed
+_RUNS = {}                      # (game id, user id) -> {'since', 'last', 'until', 'spot'}; seconds matter, so memory only
+
+def run_live_on(game):
+    """Not with bikes (cycling is faster than running) and pointless when the hunters see everything live anyway."""
+    return bool(get_game_extras(game).get('run_live', True)) and not game.bike_allowed and not game.live_tracking
+
+def is_running(game, player):
+    return float(_RUNS.get((game.id, player.user_id), {}).get('until', 0)) > _now_ts()
+
+def track_running(game, player, speed_ms, accuracy, moved_m, gap_sec):
+    """Every location update: is this player running? Phones without a speed: use the distance since the last fix."""
+    key = (game.id, player.user_id)
+    if player.is_caught or player.is_paused or not game.is_headstart_over or not run_live_on(game):
+        _RUNS.pop(key, None)
+        return False
+    now = _now_ts()
+    st = _RUNS.setdefault(key, {})
+    kmh = None
+    if accuracy <= RUN_MAX_ACCURACY_M:
+        if speed_ms is not None:
+            kmh = speed_ms_to_kmh(speed_ms)
+        elif 2 <= gap_sec <= 15 and accuracy <= 20:
+            kmh = speed_ms_to_kmh(max(0, moved_m - accuracy / 2) / gap_sec)
+    was = is_running(game, player)
+    if kmh is not None:
+        if kmh >= RUN_KMH or (was and kmh >= RUN_STOP_KMH):
+            if 'since' not in st or now - st.get('last', 0) > 15:
+                st['since'] = now
+            st['last'] = now
+            if was or now - st['since'] >= RUN_MIN_SEC:
+                st['until'] = now + RUN_HOLD_SEC
+        elif kmh < RUN_STOP_KMH:
+            st.pop('since', None)
+    if not is_running(game, player):
+        return False
+    if not player.is_offline:                                   # the offline button still hides you
+        st['spot'] = {'lat': player.last_lat, 'lon': player.last_lon, 'observed_at': utc_iso(player.last_gps_at)}
+        if not was:
+            hub.broadcast(game.code, 'player_running', {'user_id': player.user_id, 'role': player.role,
+                                                        'codename': player.codename or player.user.username})
+    return True
+
+def forget_runs(game):
+    for key in [k for k in _RUNS if k[0] == game.id]:
+        _RUNS.pop(key, None)
+
+def released_spot(game, player):
+    """What the hunters know about a runner: the last location update, or where he was last seen running if that is
+    newer. Without this the marker would jump back to an older spot as soon as the runner walks again."""
+    snap = get_runner_snapshot(game, player)
+    seen = _RUNS.get((game.id, player.user_id), {}).get('spot')
+    if snap and seen and not snap.get('live') and seen['observed_at'] > (snap.get('observed_at') or ''):
+        snap = {**snap, 'lat': seen['lat'], 'lon': seen['lon'], 'observed_at': seen['observed_at']}
+    return snap
+
 def runner_location_view(game, me):
     """Runner: when do the hunters get my location next, and what spot do they see right now?"""
     if me.role != 'runner' or game.live_tracking or not game.is_headstart_over:
         return None
-    iv = int(game.hunter_interval_sec or 0) or 600
-    elapsed = max(0, int(game.effective_elapsed or 0) - int(game.headstart_minutes or 0) * 60)
-    out = {'interval': iv, 'next_in': iv - (elapsed % iv), 'view': None}
-    snap = get_runner_snapshot(game, me) if me.last_lat is not None else None
+    clock = location_clock(game)
+    elapsed = clock['elapsed']
+    out = {'interval': int(clock['interval']), 'next_in': int(math.ceil(clock['next'] - elapsed)), 'view': None}
+    snap = released_spot(game, me) if me.last_lat is not None else None
     if snap:
         out['view'] = {'lat': snap['lat'], 'lon': snap['lon'], 'slot': snap.get('slot')}
         if snap.get('delayed_until'):
             out['delayed_in'] = max(0, int(math.ceil(snap['delayed_until'] - elapsed)))
     sin = (get_game_effects(game).get('shelter_in') or {}).get(str(me.user_id))
-    if sin:
+    if sin and sin.get('key'):
+        if not sin.get('until'):                                      # show the moment they really get it
+            out.update(next_in=out['next_in'] + SHELTER_PROTECT_SEC, interval=out['interval'] + SHELTER_PROTECT_SEC, sheltered=True)
+    elif sin:
         out['shelter'] = {'protect_left': max(0, int(float(sin.get('since') or 0) + SHELTER_PROTECT_SEC - elapsed))}
     return out
 
@@ -1821,29 +1961,109 @@ def _lootbox_center(game):
         return sum(p['lat'] for p in pts) / len(pts), sum(p['lng'] for p in pts) / len(pts)
     return 52.15, 5.38
 
-def _random_lootbox_point(game):
+# -- Boxes, shelters and mission points lie on a path and never in the water (map data, see ground.py) --
+import ground as groundlib
+
+MAP_TILES_URL = os.environ.get('MAP_TILES_URL') or 'https://tiles.openfreemap.org/planet'
+GROUND_WAIT_SEC = 45            # boxes appear when the map is there; after this long without it they come anyway
+GROUND_RETRY_SEC = 90
+GROUND_TRIES = 6
+_GROUNDS = {}                   # game code -> {'ground', 'centre', 'state', 'since', 'tries'}; memory only
+
+def _loot_distances(game):
+    """Without a play field: how far from the players a box may lie (min, max) in metres."""
+    extras = get_game_extras(game)
+    try:
+        min_m, max_m = int(extras.get('dropbox_min_m', 500) or 500), int(extras.get('dropbox_max_m', 1500) or 1500)
+    except (TypeError, ValueError):
+        min_m, max_m = 500, 1500
+    min_m, max_m = max(50, min(5000, min_m)), max(100, min(10000, max_m))
+    return min(min_m, max_m), max(min_m, max_m)
+
+def _ground_bbox(game):
+    """Area of the map this game needs: the play field, or everything within box distance of the players."""
     pf = get_playfield(game)
+    if pf:
+        return botlib.bbox_of([(p['lat'], p['lng']) for p in pf['points']], margin_m=60)
+    if not any(p.last_lat is not None and p.last_lon is not None for p in game.players):
+        return None
+    return botlib.bbox_of([_lootbox_center(game)], margin_m=min(3000, _loot_distances(game)[1]) + 60)
+
+def _load_ground(code, bbox):
+    """Greenlet: download and work out the map in a thread, so the server keeps answering."""
+    import gevent
+    st = _GROUNDS.get(code)
+    if st is None:                                              # the game is over already
+        return
+    try:
+        st['ground'] = gevent.get_hub().threadpool.spawn(groundlib.load, bbox, MAP_TILES_URL, OVERPASS_URL, TERRAIN_CACHE_DIR).get()
+        st['state'] = 'ready'
+    except Exception as e:
+        st['state'] = 'failed'
+        app.logger.warning(f'Map data for game {code} not available (try {st["tries"]}): {e}. Boxes may lie in the water.')
+
+def game_ground(game):
+    """Dry, reachable ground around this game (ground.Ground), or None while it is not known. Starts the download."""
+    if MAP_TILES_URL.lower() == 'off' or game.status != 'active':
+        return None
+    st = _GROUNDS.setdefault(game.code, {'ground': None, 'state': 'new', 'since': _now_ts(), 'tries': 0})
+    pf = get_playfield(game)
+    start = st['state'] == 'new' or (st['state'] == 'failed' and st['tries'] < GROUND_TRIES
+                                     and _now_ts() - st['last_try'] > GROUND_RETRY_SEC)
+    if st['state'] == 'ready' and not pf:                       # no field: follow the players when they walk away
+        centre = _lootbox_center(game)
+        start = botlib.haversine(*centre, *st['centre']) > _loot_distances(game)[1] / 2
+    bbox = _ground_bbox(game) if start else None
+    if bbox:
+        import gevent
+        st.update(state='loading', tries=st['tries'] + 1, last_try=_now_ts(), centre=_lootbox_center(game))
+        gevent.spawn(_load_ground, game.code, bbox)
+    return st['ground']
+
+def ground_pending(game):
+    """True in the first seconds of a game, while the map is still on its way."""
+    if game_ground(game) or game.status != 'active':
+        return False
+    st = _GROUNDS.get(game.code)
+    return bool(st) and st['state'] in ('new', 'loading') and st['tries'] <= 1 and _now_ts() - st['since'] < GROUND_WAIT_SEC
+
+def warm_up_ground(game):
+    """Lobby: fetch the map of the drawn field already, so the boxes are there the moment the game starts."""
+    if MAP_TILES_URL.lower() == 'off' or not get_playfield(game):
+        return
+    import gevent
+    bbox = _ground_bbox(game)
+    def fetch():
+        try:
+            gevent.get_hub().threadpool.spawn(groundlib.fetch, bbox, MAP_TILES_URL, OVERPASS_URL, TERRAIN_CACHE_DIR).get()
+        except Exception as e:
+            app.logger.info(f'Map data not loaded in the lobby yet: {e}')
+    gevent.spawn(fetch)
+
+def _random_lootbox_point(game):
+    """Random spot for a box, shelter or mission: in the field, not in a forbidden area and (map known) on dry ground."""
+    pf = get_playfield(game)
+    ground = game_ground(game)
+    if ground:
+        near = {} if pf else dict(zip(('near', 'min_m', 'max_m'), (_lootbox_center(game), *_loot_distances(game))))
+        spot = ground.spot(*((pf['points'], pf.get('forbidden')) if pf else ()), **near)
+        if spot:
+            return spot
     if pf and len(pf.get('points') or []) >= 3:
         pts = pf['points']
         min_lat = min(p['lat'] for p in pts); max_lat = max(p['lat'] for p in pts)
         min_lng = min(p['lng'] for p in pts); max_lng = max(p['lng'] for p in pts)
-        for _ in range(120):
+        inside = None
+        for _ in range(200):
             lat = random.uniform(min_lat, max_lat)
             lng = random.uniform(min_lng, max_lng)
             if _point_in_poly(lat, lng, pts):
-                return round(lat, 7), round(lng, 7)
-    lat, lng = _lootbox_center(game)
-    extras = get_game_extras(game)
-    try:
-        min_m = int(extras.get('dropbox_min_m', 500) or 500)
-        max_m = int(extras.get('dropbox_max_m', 1500) or 1500)
-    except Exception:
-        min_m, max_m = 500, 1500
-    min_m = max(50, min(5000, min_m))
-    max_m = max(100, min(10000, max_m))
-    if max_m < min_m:
-        min_m, max_m = max_m, min_m
-    return _destination_point(lat, lng, random.uniform(min_m, max_m), random.uniform(0, 360))
+                inside = round(lat, 7), round(lng, 7)
+                if forbidden_penetration_m(pf, lat, lng) <= 0:
+                    return inside
+        if inside:
+            return inside
+    return _destination_point(*_lootbox_center(game), random.uniform(*_loot_distances(game)), random.uniform(0, 360))
 
 THEMED_LOOT = {
     'kerst': ('Cadeaupakket', 'Kerststerren', 'Sneeuwradar', 'Kerstmagie', 'Wintermantel', 'Sneeuwstorm', 'Warme chocolademelk'),
@@ -1874,22 +2094,20 @@ def get_game_lootboxes(game):
         boxes = []
     if isinstance(boxes, dict):
         boxes = boxes.get('boxes', [])
-    pf = get_playfield(game)
+    if ground_pending(game):
+        return []
+    known = game_ground(game) is not None
     if boxes:
-        if pf and len(pf.get('points') or []) >= 3:
-            pts = pf['points']
-            try:
-                all_inside = bool(boxes) and all(
-                    b.get('lat') is not None and b.get('lng') is not None
-                    and _point_in_poly(float(b.get('lat')), float(b.get('lng')), pts)
-                    for b in boxes
-                )
-            except Exception:
-                all_inside = False
-            if not all_inside:
-                boxes = []
-        if boxes:
-            return boxes
+        pf = get_playfield(game)
+        moved = False
+        for b in boxes:                                 # a smaller field, or a spot from before the map was known
+            if not _point_ok(game, pf, float(b['lat']), float(b['lng'])) or (known and not b.get('dry')):
+                b['lat'], b['lng'] = _random_lootbox_point(game)
+                b['dry'] = known
+                moved = True
+        if moved:
+            SiteSetting.set(_lootboxes_key(game.id), json.dumps(boxes))
+        return boxes
     total = int(extras.get('dropboxes_global') or 0) + int(extras.get('dropboxes_per_team') or 0) * 2
     total = max(0, min(13, total))
     teams = (['all'] * int(extras.get('dropboxes_global') or 0) +
@@ -1905,11 +2123,18 @@ def get_game_lootboxes(game):
             'team': team,
             'lat': lat,
             'lng': lng,
+            'dry': known,
             'status': 'available',
             'label': 'Algemeen' if team == 'all' else ('Hunters' if team == 'hunter' else 'Runners'),
         })
     SiteSetting.set(_lootboxes_key(game.id), json.dumps(boxes))
     return boxes
+
+def lootboxes_for(game, player):
+    """The boxes on this player's map. Runners: their own and the general ones. Hunters: all of them, so they know
+    where runners will go; `mine` tells which ones they can open."""
+    return [{**{k: b.get(k) for k in ('id', 'team', 'lat', 'lng', 'label')}, 'mine': b.get('team') in ('all', player.role)}
+            for b in get_game_lootboxes(game) if player.role == 'hunter' or b.get('team') in ('all', 'runner')]
 
 @app.route('/api/game/<code>/lootbox/<int:box_id>/claim', methods=['POST'])
 @login_required
@@ -1940,6 +2165,8 @@ def api_claim_lootbox(code, box_id):
     ]
     if get_playfield(game):
         rewards.append(('medkit', 7))                                # only useful when there is a life bar
+    if me.role == 'runner' and shelters_locked(game):
+        rewards.append(('key', 40))                                  # about one in three boxes
     count = random.choices([1, 2, 3], weights=[65, 28, 7], k=1)[0]
     effects = get_game_effects(game)
     messages = []
@@ -1982,14 +2209,17 @@ def api_claim_lootbox(code, box_id):
             messages.append('zeldzaam schild voor 2 minuten')
             details.append({'type': 'shield', 'title': 'Schild', 'sub': 'Beschermd voor 2 minuten', 'rare': True})
         elif effect in ITEM_INFO:
-            if give_item(effects, current_user.id, effect):
-                rare_reward = rare_reward or effect == 'emp'
-                messages.append(f"{ITEM_INFO[effect]['name']} (knop op de kaart)")
-                details.append({'type': effect, 'title': ITEM_INFO[effect]['name'], 'sub': 'Zit in je zak: gebruik hem met de knop op de kaart', 'rare': effect == 'emp'})
-            else:
+            if not give_item(effects, current_user.id, effect):
                 total_points += 2
                 messages.append(f"+2 punten (je zak met {ITEM_INFO[effect]['name']} zit vol)")
                 details.append({'type': 'points_small', 'title': '+2 punten', 'sub': f"Je zak met {ITEM_INFO[effect]['name']} zit vol", 'rare': False})
+            elif effect == 'key':
+                messages.append('een sleutel voor een schuilkelder')
+                details.append({'type': 'key', 'title': 'Sleutel gevonden!', 'sub': 'Voor een schuilkelder: ga erin staan en tik op de sleutel', 'rare': True})
+            else:
+                rare_reward = rare_reward or effect == 'emp'
+                messages.append(f"{ITEM_INFO[effect]['name']} (knop op de kaart)")
+                details.append({'type': effect, 'title': ITEM_INFO[effect]['name'], 'sub': 'Zit in je zak: gebruik hem met de knop op de kaart', 'rare': effect == 'emp'})
     if total_points:
         me.points += total_points
         current_user.total_points += total_points
@@ -2010,16 +2240,17 @@ def api_claim_lootbox(code, box_id):
         msg = msg.replace(old, new)
 
     new_lat, new_lng = _random_lootbox_point(game)
-    box.update({'lat': new_lat, 'lng': new_lng, 'status': 'available', 'claimed_by': current_user.id})
+    box.update({'lat': new_lat, 'lng': new_lng, 'dry': game_ground(game) is not None, 'status': 'available',
+                'claimed_by': current_user.id})
     SiteSetting.set(_lootboxes_key(game.id), json.dumps(boxes))
     db.session.commit()
     hub.broadcast(code, 'lootbox_claimed', {
         'user_id': current_user.id,
         'codename': me.codename or current_user.username,
         'box_id': box_id,
-        'message': msg,
+        'message': f"{me.codename or current_user.username} heeft een {words['box'].lower()} geopend.",    # not what was in it
     })
-    return jsonify(success=True, message=msg, points=round(me.points, 2), lootboxes=boxes, rewards=details,
+    return jsonify(success=True, message=msg, points=round(me.points, 2), lootboxes=lootboxes_for(game, me), rewards=details,
                    items=items_view(effects, current_user.id, game), mission_done=mission_pts)
 
 def game_icons():
@@ -2049,10 +2280,13 @@ ITEM_INFO = {
     'emp': {'name': 'EMP', 'icon': 'fa-bolt-lightning',
             'desc': 'Zet de powers van tegenstanders binnen 50 m terug op cooldown en ruimt hun vallen op.'},
     'medkit': {'name': 'Medkit', 'icon': 'fa-kit-medical', 'desc': 'Vult je levensbalk meteen helemaal op.'},
+    'key': {'name': 'Sleutel', 'icon': 'fa-key',
+            'desc': 'Opent één keer een schuilkelder. Blijf in de cirkel: je volgende locatie komt dan 90 seconden later bij de hunters.'},
 }
 EMP_RADIUS_M = 50
 DECOY_SEC = 120                 # Lokaas: how long the fake runner stays on the hunters' map
 SHELTER_RADIUS_M = 20
+SHELTER_WOBBLE_M = 15           # opened with a key: GPS wobbling at the edge does not throw you out
 SHELTER_PROTECT_SEC = 90        # a location update that falls within 90 s after entering comes at entering + 90 s
 CATCH_MODES = ('tag', 'lasso', 'freeze')
 CATCH_MODE_NAME = {'tag': 'Tikken', 'lasso': 'Lasso', 'freeze': 'Freezegun'}
@@ -2147,6 +2381,19 @@ def api_use_item(code):
         zs[str(current_user.id)] = it
         SiteSetting.set(_zone_state_key(game.id), json.dumps(zs))
         msg = 'Medkit gebruikt: je leven is weer vol.' + (' Ga wel terug in het veld!' if zp.get('outside') else '')
+    elif item == 'key':
+        if me.role != 'runner': return jsonify(error='Alleen runners kunnen schuilen'), 400
+        if not game.is_headstart_over:
+            return jsonify(error='Wacht tot de voorsprong voorbij is. Je sleutel is bewaard.'), 400
+        shelter = shelter_at(game, me.last_lat, me.last_lon) if me.last_lat is not None else None
+        if not shelter:
+            return jsonify(error=f'Je staat niet bij een schuilkelder (binnen {SHELTER_RADIUS_M} m). Je sleutel is bewaard.'), 400
+        rel = _runner_rel_elapsed(game)
+        cur = (effects.get('shelter_in') or {}).get(str(current_user.id)) or {}
+        if cur.get('id') == shelter['id'] and rel < float(cur.get('until') or math.inf):
+            return jsonify(error='Deze schuilkelder is al open. Je sleutel is bewaard.'), 400
+        effects.setdefault('shelter_in', {})[str(current_user.id)] = {'id': shelter['id'], 'since': rel, 'key': True}
+        msg = f'De schuilkelder is open! Blijf in de cirkel: je volgende locatie komt {SHELTER_PROTECT_SEC} seconden later bij de hunters.'
     else:
         return jsonify(error='Onbekend item'), 400
     effects['items'][str(current_user.id)][item] -= 1
@@ -2165,7 +2412,7 @@ def get_game_shelters(game):
     sh = effects.get('shelters')
     if isinstance(sh, list) and len(sh) == n:
         return sh
-    if game.status != 'active' or not any(p.last_lat is not None for p in game.players):
+    if game.status != 'active' or not any(p.last_lat is not None for p in game.players) or ground_pending(game):
         return []                                                    # wait until we know where the game is
     pf = get_playfield(game)
     spots = []
@@ -2184,6 +2431,14 @@ def get_game_shelters(game):
     save_game_effects(game, effects)
     return spots
 
+def shelters_locked(game):
+    """Shelters need a key from a lootbox. Without lootboxes nobody could find one, so then they are simply open."""
+    ex = get_game_extras(game)
+    return bool(ex.get('shelters') and ex.get('dropboxes') and ex.get('shelter_key')) and not game.live_tracking
+
+def shelter_at(game, lat, lon):
+    return next((s for s in get_game_shelters(game) if haversine(lat, lon, s['lat'], s['lng']) <= s['radius']), None)
+
 def _runner_rel_elapsed(game):
     """Game time since the end of the head start (the clock of the location updates)."""
     return max(0.0, float(game.effective_elapsed or 0) - int(game.headstart_minutes or 0) * 60)
@@ -2199,9 +2454,19 @@ def update_shelter(game, me, lat, lon):
     effects = get_game_effects(game)
     st = effects.setdefault('shelter_in', {})
     key = str(me.user_id)
-    inside = next((s for s in shelters if haversine(lat, lon, s['lat'], s['lng']) <= s['radius']), None)
+    inside = shelter_at(game, lat, lon)
     cur = st.get(key)
     just = False
+    if shelters_locked(game):
+        opened = next((s for s in shelters if cur and s['id'] == cur.get('id')), None)
+        if (opened and rel < float(cur.get('until') or math.inf)
+                and haversine(lat, lon, opened['lat'], opened['lng']) <= opened['radius'] + SHELTER_WOBBLE_M):
+            return {'id': opened['id'], 'open': True}
+        if st.pop(key, None):                                         # walked away, or the key has done its work
+            save_game_effects(game, effects)
+        if not inside:
+            return None
+        return {'id': inside['id'], 'locked': True, 'has_key': bool(player_items(effects, me.user_id).get('key'))}
     if inside and (not cur or cur.get('id') != inside['id']):
         st[key] = {'id': inside['id'], 'since': rel}; just = True
         save_game_effects(game, effects)
@@ -2213,21 +2478,26 @@ def update_shelter(game, me, lat, lon):
     return {'id': inside['id'], 'just_entered': just,
             'protect_left': max(0, int(float(st[key]['since']) + SHELTER_PROTECT_SEC - rel))}
 
-def _shelter_delay(game, player, slot, interval, current):
-    """When the runner sits in a shelter at the moment the hunters would get the location (and entered it
-    less than 90 s before), the update comes 90 s after entering. Never two updates in a row."""
+def _shelter_delay(game, player, slot, boundary, current):
+    """When the runner sits in a shelter at the moment the hunters would get the location (`boundary`) and entered
+    it less than 90 s before, the update comes 90 s after entering. Never two updates in a row.
+    Opened with a key: the update comes 90 s late, however long you waited for it. One key = one update."""
     if game.live_tracking or slot <= 0:
         return None
+    effects = get_game_effects(game)
+    sin = (effects.get('shelter_in') or {}).get(str(player.user_id))
+    since = float((sin or {}).get('since') or 0)
+    if not sin or since > boundary + 2:
+        return None
+    if sin.get('key'):
+        if sin.get('until'):
+            return None
+        sin['until'] = boundary + SHELTER_PROTECT_SEC
+        save_game_effects(game, effects)
+        return sin['until']
     if current.get('delayed_slot') is not None and int(current['delayed_slot']) == slot - 1:
         return None
-    sin = (get_game_effects(game).get('shelter_in') or {}).get(str(player.user_id))
-    if not sin:
-        return None
-    boundary = slot * interval
-    since = float(sin.get('since') or 0)
-    if since > boundary + 2 or boundary - since >= SHELTER_PROTECT_SEC:
-        return None
-    return since + SHELTER_PROTECT_SEC
+    return since + SHELTER_PROTECT_SEC if boundary - since < SHELTER_PROTECT_SEC else None
 
 # ---- Ways of catching -------------------------------------------------------------------------
 def catch_min_progress(game):
@@ -2236,6 +2506,49 @@ def catch_min_progress(game):
 def catch_mode(game):
     m = get_game_extras(game).get('catch_mode') or 'tag'
     return m if m in CATCH_MODES else 'tag'
+
+def catch_reach_m(hunter, runner):
+    """How far apart two phones may be on the map and still count as next to each other. One phone is easily 5 to
+    15 m off, so the accuracy both phones report is added to arm's length (never more than 20 m per phone)."""
+    return CATCH_MAX_DISTANCE_M + sum(min(CATCH_GPS_SLACK_M, 10 if p.last_accuracy is None else max(0, p.last_accuracy))
+                                      for p in (hunter, runner))
+
+def grab_slack_m(hunter, runner):
+    """The same idea for the lasso and the freezegun, which already reach further: at most 10 m extra."""
+    return min(10, ((hunter.last_accuracy or 0) + (runner.last_accuracy or 0)) / 2)
+
+# When GPS cannot tell (bad reception, a phone that slept), the runner answers 'were you tagged?' on the own phone.
+CATCH_ASK_M = 100               # further away than this (plus what you can run since the last fix): just too far
+CATCH_ASK_SEC = 60              # the question stays open this long
+CATCH_NO_SEC = 30               # after 'no' the hunter has to wait this long before asking again
+
+def catch_question(effects, runner_id):
+    """The open question on a runner's phone: {'by': hunter id, 'until': ts}, or None."""
+    q = (effects.get('catch_ask') or {}).get(str(runner_id))
+    return q if q and not q.get('denied') and float(q['until']) > _now_ts() else None
+
+def catch_ask_view(game, effects, me):
+    q = catch_question(effects, me.user_id) if me.role == 'runner' and not me.is_caught else None
+    by = q and GamePlayer.query.filter_by(game_id=game.id, user_id=q['by']).first()
+    return {'by_codename': by.codename or by.user.username, 'left': int(math.ceil(float(q['until']) - _now_ts()))} if by else None
+
+def ask_runner_if_caught(game, me, runner):
+    """Hunter `me` says he tagged `runner`, but GPS cannot confirm it. Put the question on the runner's phone."""
+    effects = get_game_effects(game)
+    now = _now_ts()
+    name = runner.codename or 'de runner'
+    old = (effects.get('catch_ask') or {}).get(str(runner.user_id)) or {}
+    left = int(math.ceil(float(old.get('until') or 0) - now))
+    if left > 0 and old.get('denied'):
+        return jsonify(error=f'{name} zegt dat het niet klopt. Probeer het over {left}s opnieuw.'), 400
+    if left <= 0 or old.get('by') != me.user_id:
+        effects.setdefault('catch_ask', {})[str(runner.user_id)] = {'by': me.user_id, 'until': now + CATCH_ASK_SEC}
+        save_game_effects(game, effects)
+        db.session.commit()
+        hub.broadcast(game.code, 'catch_ask', {'runner_id': runner.user_id, 'hunter_id': me.user_id,
+                                               'by_codename': me.codename, 'seconds': CATCH_ASK_SEC})
+    return jsonify(success=True, asked=True, caught=False,
+                   message=f'De GPS is nu niet precies genoeg. Op de telefoon van {name} staat een vraag: tik daar op Ja.')
 
 
 # Discrete lives are separate from the existing regenerating out-of-zone bar.
@@ -2420,7 +2733,8 @@ def do_catch(game, me, runner, hunter_user, how='tag'):
     if left:
         # Non-final hit: remove one life, clear freezes and grant a brief escape window.
         effects = get_game_effects(game)
-        (effects.get('frozen') or {}).pop(str(runner.user_id), None)
+        for k in ('frozen', 'catch_ask'):
+            (effects.get(k) or {}).pop(str(runner.user_id), None)
         save_game_effects(game, effects)
         db.session.commit()
         hub.broadcast(game.code, 'life_hit', {'user_id': runner.user_id, 'lives': left,
@@ -2437,7 +2751,7 @@ def do_catch(game, me, runner, hunter_user, how='tag'):
         if elapsed_min < 15:
             award_badge(hunter_user.id, 'speed_hunter', game.id)
     effects = get_game_effects(game)
-    for k in ('frozen', 'shelter_in', 'decoys', 'trackers'):
+    for k in ('frozen', 'shelter_in', 'decoys', 'trackers', 'catch_ask'):
         (effects.get(k) or {}).pop(str(runner.user_id), None)
     save_game_effects(game, effects)
     db.session.commit()
@@ -2447,6 +2761,7 @@ def do_catch(game, me, runner, hunter_user, how='tag'):
         'runner_codename': runner.codename,
         'runner_username': runner.user.username,
         'caught_by': hunter_user.username,
+        'caught_by_id': hunter_user.id,
         'caught_by_codename': me.codename,
         'how': how,
     })
@@ -2485,7 +2800,7 @@ def api_catch_action(code):
         return jsonify(error=f'Vangen kan pas vanaf {catch_min_progress(game)}% van de speeltijd.'), 400
     if me.last_lat is None or gps_age(me) is None or gps_age(me)>CATCH_GPS_FRESH_SEC:
         return jsonify(error='Wacht op actuele GPS'),400
-    if playfield_status(game,me.last_lat,me.last_lon) in ('outside','forbidden'):
+    if off_field(game, me):
         return jsonify(error='Blijf in het veilige speelveld'),400
     mode = catch_mode(game)
     action = (request.get_json(silent=True) or {}).get('action')
@@ -2496,12 +2811,13 @@ def api_catch_action(code):
     cands = _catch_candidates(game, me)
 
     frozen = [(d, p) for d, p in cands if freeze_view(effects, p.user_id)]
-    if action == 'grab' or (action == 'freeze' and mode == 'freeze' and frozen and frozen[0][0] <= FREEZE_GRAB_M):
+    grab_m = FREEZE_GRAB_M + (grab_slack_m(me, frozen[0][1]) if frozen else 0)
+    if action == 'grab' or (action == 'freeze' and mode == 'freeze' and frozen and frozen[0][0] <= grab_m):
         # one button: a frozen runner within reach is grabbed, otherwise the freezegun fires
         if not frozen:
             return jsonify(error='Er is geen bevroren runner. Bevries eerst iemand.'), 400
         d, runner = frozen[0]
-        if d > FREEZE_GRAB_M:
+        if d > grab_m:
             return jsonify(error=f'Nog {round(d)} m. Kom binnen {FREEZE_GRAB_M} m van de bevroren runner.'), 400
         remaining = do_catch(game, me, runner, current_user, how='freeze')
         return jsonify(success=True, caught=runner.is_caught, remaining=remaining,
@@ -2520,7 +2836,8 @@ def api_catch_action(code):
         if not inrange:
             return jsonify(error=f'Geen runner binnen {LASSO_RANGE_M} m.'), 400
         d, runner = inrange[0]
-        chance = 1.0 if d <= LASSO_SURE_M else 1.0 - (d - LASSO_SURE_M) / (LASSO_RANGE_M - LASSO_SURE_M) * (1 - LASSO_MIN_CHANCE)
+        sure = LASSO_SURE_M + grab_slack_m(me, runner)
+        chance = 1.0 if d <= sure else 1.0 - (d - sure) / (LASSO_RANGE_M - sure) * (1 - LASSO_MIN_CHANCE)
         effects.setdefault('catch_cd', {})[key] = now + LASSO_COOLDOWN_SEC
         save_game_effects(game, effects)
         if random.random() < chance:
@@ -2544,7 +2861,7 @@ def api_catch_action(code):
     effects.setdefault('catch_cd', {})[key] = now + FREEZE_COOLDOWN_SEC
     save_game_effects(game, effects)
     hub.broadcast(code, 'runner_frozen', {'runner_id': runner.user_id, 'runner_codename': runner.codename,
-                                          'by_codename': me.codename, 'seconds': FREEZE_SEC})
+                                          'by_id': me.user_id, 'by_codename': me.codename, 'seconds': FREEZE_SEC})
     return jsonify(success=True, frozen=True, cooldown=FREEZE_COOLDOWN_SEC, seconds=FREEZE_SEC,
                    message=f'Bevroren! Je hebt {FREEZE_SEC}s om binnen {FREEZE_GRAB_M} m te komen en op Pakken te drukken.')
 
@@ -2693,7 +3010,7 @@ def api_class_power(code):
         msg = f'Raak! {runner.codename or "De runner"} heeft een tracker: alle hunters zien hem {TRACKER_SEC} seconden live.'
         public_msg = f'Tracker-dart op {runner.codename or "een runner"}: hunters zien hem {TRACKER_SEC} seconden live!'
         hub.broadcast(code, 'runner_tracked', {'runner_id': runner.user_id, 'runner_codename': runner.codename,
-                                               'by_codename': me.codename, 'seconds': TRACKER_SEC})
+                                               'by_id': me.user_id, 'by_codename': me.codename, 'seconds': TRACKER_SEC})
         payload.update({'type': 'tracker', 'runner_id': runner.user_id, 'expires_in': TRACKER_SEC})
 
     elif cid == 'lokvogel':
@@ -2715,7 +3032,7 @@ def api_class_power(code):
         'user_id': current_user.id,
         'codename': me.codename or current_user.username,
         'class_name': cls.get('name'),
-        'message': public_msg or msg,
+        'message': public_msg,                                       # msg may hold a secret (where somebody is, a mine)
     })
     return jsonify(success=True, message=msg, cooldown=cooldown_sec, **payload)
 
@@ -4058,6 +4375,7 @@ def new_game():
         creator_gp.codename = assign_codename(creator_gp.role, game.id)       # needs the chosen theme
         save_game_template_for_user(current_user.id, game)
         db.session.commit()
+        warm_up_ground(game)
         # Generate QR code
         generate_qr(game.code, app.config['BASE_URL'])
         return redirect(url_for('lobby', code=game.code))
@@ -4375,6 +4693,7 @@ def lobby(code):
     join_url = f"{app.config['BASE_URL']}/join?code={code}"
     return render_template('lobby.html', class_loadouts=CLASS_LOADOUTS, game=game, me=me, players=players,
                            qr_file=qr_file, join_url=join_url,
+                           run_live=run_live_on(game), final_sprint=final_phase_at(game) is not None,
                            game_extras=get_game_extras(game), push_key=vxpush.settings()[0] if vxpush.enabled() else "", **game_sound_ctx(game))
 
 def game_settings_dict(game):
@@ -4475,6 +4794,7 @@ def game_dashboard(code):
     missions = photo_missions_for_game(game, me.role)
     sound_ctx=game_sound_ctx(game)
     return render_template('game_dashboard.html', game=game, me=me, missions=missions, game_icons=game_icons(),
+                           run_live=run_live_on(game), lootboxes_on=bool(get_game_extras(game).get('dropboxes')),
                            playfield=get_playfield(game),
                            my_class=get_player_class(game, current_user.id),
                            CATCH_MIN_PROGRESS_PCT=catch_min_progress(game),
@@ -4714,11 +5034,6 @@ def api_state(code):
                     'codename': op.codename,
                     'forced': True,
                 })
-                if op.last_lat is not None and op.last_lon is not None:
-                    hub.broadcast(code, 'runner_location', {
-                        'user_id': op.user_id,
-                        'forced_online': True,
-                    })
 
     effects = get_game_effects(game)
     players = []
@@ -4758,7 +5073,7 @@ def api_state(code):
         if (me.role == 'hunter' and p.role == 'runner' and game.is_headstart_over
                 and not p.is_offline and not (pause_active or p.is_paused) and not p.is_caught
                 and p.last_lat is not None):
-            snap = get_runner_snapshot(game, p)
+            snap = released_spot(game, p)
             if snap:
                 pd['lat'] = snap['lat']; pd['lon'] = snap['lon']
                 pd['location_live'] = bool(snap.get('live'))
@@ -4771,14 +5086,17 @@ def api_state(code):
                 pd['lat'], pd['lon'] = _destination_point(pd['lat'], pd['lon'], 90, (p.user_id * 47) % 360)
                 pd['glitched'] = True
             tracked = tracker_left(effects, p.user_id)
-            if tracked:                                                 # tracker-dart: the real spot, live
+            running = is_running(game, p)
+            if tracked or running:                                      # tracker-dart or running: the real spot, live
                 pd['lat'], pd['lon'] = p.last_lat, p.last_lon
                 pd['location_live'] = True
-                pd['tracked_left'] = tracked
+                pd['running'] = running
                 pd['location_observed_at'] = utc_iso(p.last_gps_at or p.last_seen)
                 pd.pop('glitched', None); pd.pop('location_delayed', None)
+            if tracked:
+                pd['tracked_left'] = tracked
             decoy = (effects.get('decoys') or {}).get(str(p.user_id))
-            if decoy and not tracked and float(decoy.get('until') or 0) > _now_ts() and 'lat' in pd:
+            if decoy and not tracked and not running and float(decoy.get('until') or 0) > _now_ts() and 'lat' in pd:
                 fake = {'lat': decoy['lat'], 'lon': decoy['lng']}
                 if decoy.get('swap'):                                  # which of the two is real? you can't tell
                     pd['alt'] = {'lat': pd['lat'], 'lon': pd['lon']}
@@ -4792,6 +5110,10 @@ def api_state(code):
         if me.role == 'runner' and p.role == 'hunter' and p.last_lat and me.last_lat:
             pd['distance_to'] = round(haversine(me.last_lat, me.last_lon,
                                                  p.last_lat, p.last_lon))
+        if (me.role == 'runner' and p.role == 'hunter' and not p.is_caught and not (pause_active or p.is_paused)
+                and p.last_lat is not None and is_running(game, p)):    # a running hunter is live for the runners
+            pd.update(lat=p.last_lat, lon=p.last_lon, running=True, location_live=True,
+                      location_observed_at=utc_iso(p.last_gps_at))
 
         # Always store only the position(s) already authorised for hunters, including
         # active game effects. Never materialise a new position during offline/pause.
@@ -4862,16 +5184,19 @@ def api_state(code):
         pause_remaining=0,
         offline_allowed_now=offline_allowed_now,
         # game config
-        hunter_interval=game.hunter_interval_sec,
-        runner_interval=game.runner_interval_sec,
+        hunter_interval=hunter_interval_now(game),
+        runner_interval=runner_interval_now(game),
+        final_phase=in_final_phase(game),
+        my_running=is_running(game, me) and not me.is_offline and not pause_active,
         target_enabled=game.target_enabled,
         offline_button=game.offline_button,
         live_tracking=game.live_tracking,
         pause_allowed=game.pause_allowed,
         show_distance=game.show_distance,
         feat_emergency=game.feat_emergency,
+        emergencies=emergencies(game),
         team_mode=game.team_mode,
-        lootboxes=get_game_lootboxes(game),
+        lootboxes=lootboxes_for(game, me),
         my_class=get_player_class(game, current_user.id),
         class_cooldown=class_cooldown_remaining(game, current_user.id),
         hazards=[h for h in effects.get('hazards', []) if h.get('owner_id') == current_user.id],
@@ -4881,9 +5206,11 @@ def api_state(code):
         mission_note=pop_mission_note(game, current_user.id) if mission_config(game) else None,
         items=items_view(effects, current_user.id, game),
         shelters=get_game_shelters(game),
+        shelters_locked=shelters_locked(game),
         catch_mode=catch_mode(game),
         catch_cooldown=max(0, int(math.ceil(float((effects.get('catch_cd') or {}).get(str(current_user.id), 0) or 0) - _now_ts()))),
         my_frozen=freeze_view(effects, current_user.id),
+        catch_ask=catch_ask_view(game, effects, me),
         my_tracked=tracker_left(effects, current_user.id) if me.role == 'runner' else 0,
         my_decoy=(lambda dcy: {'lat': dcy['lat'], 'lon': dcy['lng'], 'left': int(float(dcy['until']) - _now_ts())}
                   if dcy and float(dcy.get('until') or 0) > _now_ts() else None)((effects.get('decoys') or {}).get(str(current_user.id))),
@@ -4963,6 +5290,8 @@ def finish_game(game, reason='manual', broadcast=True):
         p.pause_reason = None
     db.session.commit()
     _clear_gps(game)
+    forget_runs(game)
+    _GROUNDS.pop(game.code, None)
     for p in game.players:
         _last_ping_at.pop((game.id, p.user_id), None)
     if broadcast:
@@ -5089,6 +5418,7 @@ def api_location(code):
     gps_gap = (acquired-me.last_gps_at).total_seconds() if me.last_gps_at else 0
     recovering = gps_gap > 35
     old_position = (me.last_lat, me.last_lon) if me.last_lat is not None and me.last_lon is not None else None
+    moved_m = haversine(*old_position, lat, lon) if old_position else 0
     if me.is_caught:
         return jsonify(success=True, eliminated=True, points=round(me.points, 2), distance=round(me.distance))
     if me.last_lat is not None and me.last_lon is not None and not me.is_paused and acc <= 50:
@@ -5109,6 +5439,7 @@ def api_location(code):
     me.last_accuracy = acc; me.last_speed_ms = speed_ms
     me.last_seen = datetime.utcnow(); me.gps_enabled = True
     me.last_gps_at = acquired
+    running = track_running(game, me, speed_ms, acc, moved_m, gps_gap)
     _maybe_log_location_ping(game, current_user.id, lat, lon)
     hazard_messages = check_hazard_triggers(game, me, code)
     outside_m = playfield_outside_distance_m(game, lat, lon)
@@ -5152,12 +5483,6 @@ def api_location(code):
                        hazard_messages=hazard_messages, eliminated=True,
                        zone_pressure=get_zone_pressure(game, current_user.id)), 410
 
-    if me.role == 'runner' and not me.is_caught and not me.is_offline and not me.is_paused:
-        hub.broadcast(code, 'runner_location',
-                      {'user_id': current_user.id})
-    elif me.role == 'hunter' and not me.is_caught:
-        hub.broadcast(code, 'hunter_location',
-                      {'user_id': current_user.id})
     nearest_hunter = None
     if me.role == 'runner' and not me.is_caught:
         dists = [haversine(lat, lon, p.last_lat, p.last_lon)
@@ -5174,7 +5499,7 @@ def api_location(code):
         app.logger.exception('mission progress failed')
     return jsonify(success=True, points=round(me.points, 2), distance=round(me.distance, 1),
                    hazard_messages=hazard_messages, nearest_hunter=nearest_hunter, mission=mission,
-                   mission_note=mission_note, freeze=freeze, shelter=shelter,
+                   mission_note=mission_note, freeze=freeze, shelter=shelter, running=running and not me.is_offline,
                    eliminated=eliminated, zone_pressure=get_zone_pressure(game, current_user.id))
 
 @app.route('/api/game/<code>/offline', methods=['POST'])
@@ -5366,18 +5691,49 @@ def api_catch_runner(code):
     if runner.is_caught: return jsonify(error='Al gepakt'), 400
     if me.is_caught or me.is_paused or get_game_pause_state(game).get('active'): return jsonify(error='Nu niet beschikbaar'), 400
     if hit_protected(runner): return jsonify(error='Runner heeft even bescherming'), 400
-    if me.last_lat is None or me.last_lon is None or runner.last_lat is None or runner.last_lon is None:
-        return jsonify(error='Locatie onbekend, probeer opnieuw'), 400
-    if any(gps_age(p) is None or gps_age(p)>CATCH_GPS_FRESH_SEC for p in (me,runner)):
-        return jsonify(error='Wacht op actuele GPS van beide spelers'),400
-    if any(playfield_status(game,p.last_lat,p.last_lon) in ('outside','forbidden') for p in (me,runner)):
+    located = [p for p in (me, runner) if p.last_lat is not None and p.last_lon is not None]
+    if any(off_field(game, p) for p in located):
         return jsonify(error='Blijf in het veilige speelveld'),400
-    dist = haversine(me.last_lat, me.last_lon, runner.last_lat, runner.last_lon)
-    if dist > CATCH_MAX_DISTANCE_M:
-        return jsonify(error=f'Te ver weg ({round(dist)}m) - kom binnen {CATCH_MAX_DISTANCE_M}m van de runner.'), 400
+    ages = [gps_age(p) for p in (me, runner)]
+    known = len(located) == 2 and None not in ages
+    dist = haversine(me.last_lat, me.last_lon, runner.last_lat, runner.last_lon) if known else None
+    if not (known and max(ages) <= CATCH_GPS_FRESH_SEC and dist <= catch_reach_m(me, runner)):
+        if runner.user.is_bot or (known and dist > CATCH_ASK_M + 3 * max(ages)):
+            return jsonify(error='Nog te ver weg. Je moet naast de runner staan.'), 400
+        return ask_runner_if_caught(game, me, runner)
 
     remaining = do_catch(game, me, runner, current_user, how='tag')
     return jsonify(success=True, caught=runner.is_caught, lives=lives_remaining(runner), remaining=remaining)
+
+@app.route('/api/game/<code>/catch_answer', methods=['POST'])
+@login_required
+def api_catch_answer(code):
+    """The runner answers the question 'were you tagged?' (see ask_runner_if_caught)."""
+    game = Game.query.filter_by(code=code).first_or_404()
+    me   = GamePlayer.query.filter_by(game_id=game.id, user_id=current_user.id).first()
+    if not me or me.role != 'runner': return jsonify(error='Alleen runners'), 403
+    if game.status != 'active' or me.is_caught or get_game_pause_state(game).get('active'):
+        return jsonify(error='Nu niet beschikbaar'), 400
+    effects = get_game_effects(game)
+    q = catch_question(effects, me.user_id)
+    hunter = q and GamePlayer.query.filter_by(game_id=game.id, user_id=q['by'], role='hunter', is_caught=False).first()
+    if not hunter: return jsonify(error='De vraag is verlopen'), 400
+    if (request.get_json(silent=True) or {}).get('yes') is True:
+        do_catch(game, hunter, me, hunter.user, how='confirm')
+        return jsonify(success=True, caught=bool(me.is_caught), lives=lives_remaining(me))
+    q.update(denied=True, until=_now_ts() + CATCH_NO_SEC)
+    save_game_effects(game, effects)
+    db.session.commit()
+    hub.broadcast(code, 'catch_denied', {'hunter_id': hunter.user_id, 'runner_codename': me.codename})
+    return jsonify(success=True, caught=False)
+
+EMERGENCY_MIN = 10               # so long everybody sees who needs help, and where
+
+def emergencies(game):
+    """Players who pressed the emergency button in the last minutes, with the spot where they are now."""
+    since = datetime.utcnow() - timedelta(minutes=EMERGENCY_MIN)
+    return [{'user_id': p.user_id, 'codename': p.codename or p.user.username, 'at': utc_iso(p.emergency_at),
+             'lat': p.last_lat, 'lon': p.last_lon} for p in game.players if p.emergency_at and p.emergency_at > since]
 
 @app.route('/api/game/<code>/emergency', methods=['POST'])
 @login_required
@@ -5387,14 +5743,10 @@ def api_emergency(code):
     me   = GamePlayer.query.filter_by(game_id=game.id, user_id=current_user.id).first()
     if not me: return jsonify(error='Niet in spel'), 403
     me.emergency_at = datetime.utcnow(); db.session.commit()
-    hub.broadcast(code, 'emergency', {
-        'user_id': current_user.id,
-        'username': current_user.username,
-        'codename': me.codename,
-        'lat': me.last_lat,
-        'lon': me.last_lon,
-        'message': 'ðŸš¨ NOODKNOP INGEDRUKT â€” Ga naar deze persoon!',
-    })
+    for e in emergencies(game):
+        if e['user_id'] == me.user_id:
+            hub.broadcast(code, 'emergency', e)
+            notify_zone_push(game, f'nood-{me.user_id}', f"NOOD: {e['codename']} heeft hulp nodig! Open het spel om de plek te zien.")
     return jsonify(success=True)
 
 @app.route('/api/game/<code>/end', methods=['POST'])
@@ -5436,7 +5788,8 @@ def api_chat(code):
         'time': msg.created_at.strftime('%H:%M'),
         'user_id': current_user.id,
     }
-    hub.broadcast(code, 'chat', chat_data)
+    hub.broadcast(code, 'chat', chat_data, only=None if team in ('all', 'proxy') else
+                  {p.user_id for p in game.players if p.role == team})
     return jsonify(success=True, msg=chat_data)
 
 
@@ -5521,7 +5874,7 @@ def create_post(code):
         approved=None,
     )
     db.session.add(post); db.session.commit()
-    hub.broadcast(code, 'new_post', serialize_post(post, current_user.id))
+    hub.broadcast(code, 'new_post', {'id': post.id, 'user_id': current_user.id})
     return jsonify(success=True, post=serialize_post(post, current_user.id))
 
 @app.route('/api/game/<code>/posts')
@@ -5786,6 +6139,7 @@ def api_leave_game(code):
         hub.broadcast(code, 'player_left', {
             'user_id': current_user.id,
             'username': current_user.username,
+            'codename': me.codename,
             'promoted_user_id': promoted.user_id if promoted else None,
             'promoted_codename': promoted.codename if promoted else None,
             'remaining_hunters': active_hunters,
@@ -7336,6 +7690,12 @@ def _spot_from(game, lat, lng, min_m, max_m):
     """A reachable spot min_m..max_m from (lat, lng), inside the field and out of forbidden areas.
     In a small field it comes closer; it never returns a spot outside the field or in a forbidden area."""
     pf = get_playfield(game)
+    ground = game_ground(game)
+    if ground:
+        for scale in (1.0, 0.6, 0.35, 0.2, 0.1):
+            spot = ground.spot((pf or {}).get('points'), (pf or {}).get('forbidden'), (lat, lng), min_m * scale, max_m * scale)
+            if spot:
+                return spot
     for scale in (1.0, 0.6, 0.35, 0.2, 0.1):
         for _ in range(15):
             dlat, dlng = _destination_point(lat, lng, random.uniform(min_m * scale, max_m * scale), random.uniform(0, 360))
@@ -7357,7 +7717,7 @@ def _field_reach_m(game, lat, lng):
 def get_game_missions(game, announce=True):
     """Shared mission points (created / replaced when needed). Time runs on game time, so a pause freezes them."""
     cfg = mission_config(game)
-    if not cfg or game.status != 'active' or not game.is_headstart_over:
+    if not cfg or game.status != 'active' or not game.is_headstart_over or ground_pending(game):
         return []
     st = _load_missions(game)
     now = game.effective_elapsed
@@ -8552,6 +8912,14 @@ def init_db():
         if not Changelog.query.filter_by(version='3.3.0').first():
             db.session.add(Changelog(version='3.3.0', title='Personages, themas per seizoen, wolken en reparaties', type='feature',
                           body='- Kaart springt niet meer naar Amersfoort: hunters starten op hun eigen plek en de kaart volgt je ook na offline\n- Klokjes en aftelling zichtbaar (cijfers gebruiken nu altijd het leesbare lettertype)\n- Geluid: een melding als je nog op het scherm moet tikken\n- Zone-wolken: doorzichtig, giftig en met ronde hoeken\n- Afbeeldingen per thema (Admin > Afbeeldingen)\n- Personages per thema en rol, te kiezen in de lobby (Admin > Personages)\n- Nieuwe themas: Pasen, Sinterklaas, Kerst, Oud & Nieuw, Koningsdag, Zomer, Neon Cyber'))
+            db.session.commit()
+        if not Changelog.query.filter_by(version='3.4.0').first():
+            db.session.add(Changelog(version='3.4.0', title='Jachtseizoen: rennen, laatste kwart, boxen en pakken', type='feature',
+                          body='- Rennen = live zichtbaar: wie rent staat live op de kaart van de tegenstanders, runners en hunters\n- Laatste kwart: vanaf 75% van de speeltijd komen locaties en afstanden 2x zo vaak (10 minuten wordt 5)\n- Pakken lukt weer als je naast elkaar staat: het spel houdt rekening met de GPS-afwijking. Twijfelt de GPS, dan krijgt de runner de vraag of het klopt\n- Boxen, schuilkelders en missiepunten liggen op paden en niet meer in het water of een verboden zone\n- Runners zien hun eigen boxen en die voor iedereen. Hunters zien alles: groen is van hen, geel voor iedereen, rood van de runners\n- Schuilkelders zitten op slot: runners vinden een sleutel in een box\n- Staat het target-systeem uit, dan is de target-knop ook echt weg'))
+            db.session.commit()
+        if not Changelog.query.filter_by(version='3.4.1').first():
+            db.session.add(Changelog(version='3.4.1', title='Noodknop en meldingen komen direct aan', type='fix',
+                          body='- Noodknop: iedereen krijgt nu echt een melding en ziet 10 minuten lang waar je bent. Eerst kwam dit bij niemand aan\n- Directe verbinding hersteld: chat, "is gepakt", pauze, foto\'s en wie er rent zie je meteen in plaats van na enkele seconden\n- Teamchat gaat alleen naar je eigen team\n- Lobby: wie erbij komt of klaar is, zie je direct'))
             db.session.commit()
         # Seed game catalog if empty
         if GameCatalog.query.count() == 0:

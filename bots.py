@@ -23,6 +23,7 @@ import json
 import math
 import os
 import random
+import threading
 import time
 from array import array
 
@@ -166,17 +167,40 @@ def overpass_query(bbox):
         ');out geom;')
 
 
-def fetch_elements(bbox, overpass_url, cache_dir=None, ttl=7 * 86400, http_post=None, timeout=60):
-    """Overpass JSON elements for a bbox, cached on disk (the same play field is reused for days)."""
-    key = hashlib.sha1(('v2' + overpass_query(bbox)).encode()).hexdigest()[:20]
-    path = os.path.join(cache_dir, f'{key}.json') if cache_dir else None
-    if path and os.path.isfile(path) and time.time() - os.path.getmtime(path) < ttl:
+def disk_cached(cache_dir, key, make, ttl=7 * 86400):
+    """Map elements of make(), kept on disk: the same play field is reused for days. Without cache_dir: just make()."""
+    if not cache_dir:
+        return make()
+    path = os.path.join(cache_dir, hashlib.sha1(('v2' + key).encode()).hexdigest()[:20] + '.json')
+    if os.path.isfile(path) and time.time() - os.path.getmtime(path) < ttl:
         with open(path, encoding='utf-8') as fh:
             return json.load(fh)
+    elements = make()
+    os.makedirs(cache_dir, exist_ok=True)
+    try:
+        for old in os.scandir(cache_dir):                             # fields nobody plays any more
+            if time.time() - old.stat().st_mtime > 4 * ttl:
+                os.remove(old.path)
+    except OSError:                                                   # another game was cleaning up as well
+        pass
+    part = f'{path}.{os.getpid()}-{threading.get_ident()}'            # never leave half a file for another game
+    with open(part, 'w', encoding='utf-8') as fh:
+        json.dump(elements, fh)
+    os.replace(part, path)
+    return elements
+
+
+def fetch_elements(bbox, overpass_url, cache_dir=None, ttl=7 * 86400, http_post=None, timeout=60, query=None):
+    """Overpass JSON elements for a bbox, cached on disk."""
+    query = query or overpass_query(bbox)
+    return disk_cached(cache_dir, query, lambda: _ask_overpass(overpass_url, query, http_post, timeout), ttl)
+
+
+def _ask_overpass(overpass_url, query, http_post, timeout):
     if http_post is None:
         import requests
         http_post = requests.post
-    resp = http_post(overpass_url, data={'data': overpass_query(bbox)}, timeout=timeout,
+    resp = http_post(overpass_url, data={'data': query}, timeout=timeout,
                      headers={'User-Agent': 'VenTrax-GPS bots (self-hosted game)'})
     resp.raise_for_status()
     data=resp.json()
@@ -185,10 +209,6 @@ def fetch_elements(bbox, overpass_url, cache_dir=None, ttl=7 * 86400, http_post=
     elements = data['elements']
     if not elements:
         raise ValueError('No map data returned')
-    if path:
-        os.makedirs(cache_dir, exist_ok=True)
-        with open(path, 'w', encoding='utf-8') as fh:
-            json.dump(elements, fh)
     return elements
 
 
