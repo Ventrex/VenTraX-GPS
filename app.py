@@ -2,7 +2,7 @@
 VenTrax - Real-time GPS hunting game
 WebSockets: native gevent-websocket (fixes the threading/greenlet conflict)
 """
-import os, json, random, string, math, time, threading, io, base64, html, mimetypes, ipaddress, secrets, re
+import os, json, random, string, math, time, threading, io, base64, html, mimetypes, ipaddress, secrets, re, socket
 from datetime import datetime, timedelta, timezone
 from functools import wraps, lru_cache
 from zipfile import ZipFile, BadZipFile
@@ -25,6 +25,8 @@ import requests as http_requests
 import vxpush
 
 # gevent-websocket (NOT flask-sock â€” that causes greenlet threading conflicts)
+import gevent
+from gevent.queue import Full, Queue
 from geventwebsocket import WebSocketError
 from geventwebsocket.handler import WebSocketHandler
 
@@ -203,38 +205,59 @@ def check_badges_after_game(user_id, game_id):
     return new_badges
 
 class WSHub:
-    """Greenlet-safe WebSocket hub using gevent RLock."""
-    def __init__(self):
-        self._rooms: dict[str, set] = {}
-        # Use gevent RLock â€” works correctly in greenlet context
-        from gevent.lock import RLock
-        self._lock = RLock()
+    """Live messages to the phones in a game. Every phone has its own queue and writer, so a phone that sleeps or has
+    a bad connection never holds up the others. A message may get lost: the screens refresh themselves as well."""
+    QUEUE = 50
+    SEND_SEC = 10
 
-    def join(self, code, ws):
-        with self._lock:
-            self._rooms.setdefault(code, set()).add(ws)
+    def __init__(self):
+        self._rooms = {}                                # code -> {ws: (user id, queue, writer)}
+
+    def join(self, code, ws, user_id=None):
+        """Returns the queue of this phone."""
+        box = Queue(self.QUEUE)
+        self._rooms.setdefault(code, {})[ws] = (user_id, box, gevent.spawn(self._write, code, ws, box))
+        return box
 
     def leave(self, code, ws):
-        with self._lock:
-            self._rooms.get(code, set()).discard(ws)
+        room = self._rooms.get(code, {})
+        writer = room.pop(ws, (None, None, None))[2]
+        if not room:
+            self._rooms.pop(code, None)
+        if writer and writer is not gevent.getcurrent():
+            writer.kill(block=False)
 
-    def broadcast(self, code, event, data):
+    def broadcast(self, code, event, data, only=None):
+        """only: ids of the players who may get it (a team chat, say); left out: everybody in the game."""
         msg = json.dumps({'event': event, 'data': data})
-        dead = set()
-        with self._lock:
-            clients = set(self._rooms.get(code, set()))
-        for ws in clients:
+        for ws, (user_id, box, _) in list(self._rooms.get(code, {}).items()):
+            if only is None or user_id in only:
+                try:
+                    box.put_nowait(msg)
+                except Full:                            # has not read anything for ages
+                    self.hang_up(ws)
+
+    def _write(self, code, ws, box):
+        while True:
+            msg = box.get()
             try:
-                ws.send(msg)
-            except Exception:
-                dead.add(ws)
-        if dead:
-            with self._lock:
-                self._rooms.get(code, set()).difference_update(dead)
+                with gevent.Timeout(self.SEND_SEC):
+                    ws.send(msg)
+            except (Exception, gevent.Timeout):
+                self.leave(code, ws)
+                self.hang_up(ws)
+                return
+
+    @staticmethod
+    def hang_up(ws):
+        """Break the line, also when the phone does not answer any more. Whoever waits for this phone wakes up."""
+        try:
+            ws.handler.socket.shutdown(socket.SHUT_RDWR)
+        except Exception:
+            pass
 
     def count(self, code):
-        with self._lock:
-            return len(self._rooms.get(code, set()))
+        return len(self._rooms.get(code, {}))
 
 hub = WSHub()
 
@@ -258,41 +281,35 @@ def log_activity(event, detail=None, user_id=None, game_id=None, flag=False):
     db.session.add(entry)
     # Don't commit here â€” let caller commit
 
-@app.route('/ws/<code>')
+WS_SILENT_SEC = 70              # a phone says something every 25 s; silent for longer = gone
+
+@app.route('/ws/<code>', websocket=True)                # without websocket=True Werkzeug refuses every live connection
 def ws_game(code):
     ws = request.environ.get('wsgi.websocket')
     if ws is None:
         return 'WebSocket required', 400
+    user_id = current_user.id if current_user.is_authenticated else None
     game = Game.query.filter_by(code=code).first()
-    if not current_user.is_authenticated or not game or not GamePlayer.query.filter_by(game_id=game.id, user_id=current_user.id).first():
+    plays = bool(user_id and game and GamePlayer.query.filter_by(game_id=game.id, user_id=user_id).first())
+    db.session.remove()                                 # stays open for hours: never keep a database connection
+    if not plays:
         ws.close()
         return '', 403
-    hub.join(code, ws)
+    box = hub.join(code, ws, user_id)
     try:
         while True:
-            try:
+            raw = None
+            with gevent.Timeout(WS_SILENT_SEC, False):
                 raw = ws.receive()
-            except WebSocketError:
-                break
             if raw is None:
                 break
-            try:
-                msg = json.loads(raw)
-                if msg.get('event') == 'ping':
-                    try:
-                        game = Game.query.filter_by(code=code).first()
-                        if game and current_user.is_authenticated:
-                            me = GamePlayer.query.filter_by(game_id=game.id, user_id=current_user.id).first()
-                            if me:
-                                me.last_seen = datetime.utcnow()
-                                db.session.commit()
-                    except Exception:
-                        db.session.rollback()
-                    ws.send(json.dumps({'event': 'pong'}))
-            except Exception:
-                pass
+            if not box.full():
+                box.put_nowait('{"event": "pong"}')
+    except WebSocketError:
+        pass
     finally:
         hub.leave(code, ws)
+        hub.hang_up(ws)
     return ''
 
 @app.route('/ws/news')
@@ -2231,7 +2248,7 @@ def api_claim_lootbox(code, box_id):
         'user_id': current_user.id,
         'codename': me.codename or current_user.username,
         'box_id': box_id,
-        'message': msg,
+        'message': f"{me.codename or current_user.username} heeft een {words['box'].lower()} geopend.",    # not what was in it
     })
     return jsonify(success=True, message=msg, points=round(me.points, 2), lootboxes=lootboxes_for(game, me), rewards=details,
                    items=items_view(effects, current_user.id, game), mission_done=mission_pts)
@@ -2744,6 +2761,7 @@ def do_catch(game, me, runner, hunter_user, how='tag'):
         'runner_codename': runner.codename,
         'runner_username': runner.user.username,
         'caught_by': hunter_user.username,
+        'caught_by_id': hunter_user.id,
         'caught_by_codename': me.codename,
         'how': how,
     })
@@ -2843,7 +2861,7 @@ def api_catch_action(code):
     effects.setdefault('catch_cd', {})[key] = now + FREEZE_COOLDOWN_SEC
     save_game_effects(game, effects)
     hub.broadcast(code, 'runner_frozen', {'runner_id': runner.user_id, 'runner_codename': runner.codename,
-                                          'by_codename': me.codename, 'seconds': FREEZE_SEC})
+                                          'by_id': me.user_id, 'by_codename': me.codename, 'seconds': FREEZE_SEC})
     return jsonify(success=True, frozen=True, cooldown=FREEZE_COOLDOWN_SEC, seconds=FREEZE_SEC,
                    message=f'Bevroren! Je hebt {FREEZE_SEC}s om binnen {FREEZE_GRAB_M} m te komen en op Pakken te drukken.')
 
@@ -2992,7 +3010,7 @@ def api_class_power(code):
         msg = f'Raak! {runner.codename or "De runner"} heeft een tracker: alle hunters zien hem {TRACKER_SEC} seconden live.'
         public_msg = f'Tracker-dart op {runner.codename or "een runner"}: hunters zien hem {TRACKER_SEC} seconden live!'
         hub.broadcast(code, 'runner_tracked', {'runner_id': runner.user_id, 'runner_codename': runner.codename,
-                                               'by_codename': me.codename, 'seconds': TRACKER_SEC})
+                                               'by_id': me.user_id, 'by_codename': me.codename, 'seconds': TRACKER_SEC})
         payload.update({'type': 'tracker', 'runner_id': runner.user_id, 'expires_in': TRACKER_SEC})
 
     elif cid == 'lokvogel':
@@ -3014,7 +3032,7 @@ def api_class_power(code):
         'user_id': current_user.id,
         'codename': me.codename or current_user.username,
         'class_name': cls.get('name'),
-        'message': public_msg or msg,
+        'message': public_msg,                                       # msg may hold a secret (where somebody is, a mine)
     })
     return jsonify(success=True, message=msg, cooldown=cooldown_sec, **payload)
 
@@ -5016,11 +5034,6 @@ def api_state(code):
                     'codename': op.codename,
                     'forced': True,
                 })
-                if op.last_lat is not None and op.last_lon is not None:
-                    hub.broadcast(code, 'runner_location', {
-                        'user_id': op.user_id,
-                        'forced_online': True,
-                    })
 
     effects = get_game_effects(game)
     players = []
@@ -5181,6 +5194,7 @@ def api_state(code):
         pause_allowed=game.pause_allowed,
         show_distance=game.show_distance,
         feat_emergency=game.feat_emergency,
+        emergencies=emergencies(game),
         team_mode=game.team_mode,
         lootboxes=lootboxes_for(game, me),
         my_class=get_player_class(game, current_user.id),
@@ -5469,12 +5483,6 @@ def api_location(code):
                        hazard_messages=hazard_messages, eliminated=True,
                        zone_pressure=get_zone_pressure(game, current_user.id)), 410
 
-    if me.role == 'runner' and not me.is_caught and not me.is_offline and not me.is_paused:
-        hub.broadcast(code, 'runner_location',
-                      {'user_id': current_user.id})
-    elif me.role == 'hunter' and not me.is_caught:
-        hub.broadcast(code, 'hunter_location',
-                      {'user_id': current_user.id})
     nearest_hunter = None
     if me.role == 'runner' and not me.is_caught:
         dists = [haversine(lat, lon, p.last_lat, p.last_lon)
@@ -5719,6 +5727,14 @@ def api_catch_answer(code):
     hub.broadcast(code, 'catch_denied', {'hunter_id': hunter.user_id, 'runner_codename': me.codename})
     return jsonify(success=True, caught=False)
 
+EMERGENCY_MIN = 10               # so long everybody sees who needs help, and where
+
+def emergencies(game):
+    """Players who pressed the emergency button in the last minutes, with the spot where they are now."""
+    since = datetime.utcnow() - timedelta(minutes=EMERGENCY_MIN)
+    return [{'user_id': p.user_id, 'codename': p.codename or p.user.username, 'at': utc_iso(p.emergency_at),
+             'lat': p.last_lat, 'lon': p.last_lon} for p in game.players if p.emergency_at and p.emergency_at > since]
+
 @app.route('/api/game/<code>/emergency', methods=['POST'])
 @login_required
 def api_emergency(code):
@@ -5727,14 +5743,10 @@ def api_emergency(code):
     me   = GamePlayer.query.filter_by(game_id=game.id, user_id=current_user.id).first()
     if not me: return jsonify(error='Niet in spel'), 403
     me.emergency_at = datetime.utcnow(); db.session.commit()
-    hub.broadcast(code, 'emergency', {
-        'user_id': current_user.id,
-        'username': current_user.username,
-        'codename': me.codename,
-        'lat': me.last_lat,
-        'lon': me.last_lon,
-        'message': 'ðŸš¨ NOODKNOP INGEDRUKT â€” Ga naar deze persoon!',
-    })
+    for e in emergencies(game):
+        if e['user_id'] == me.user_id:
+            hub.broadcast(code, 'emergency', e)
+            notify_zone_push(game, f'nood-{me.user_id}', f"NOOD: {e['codename']} heeft hulp nodig! Open het spel om de plek te zien.")
     return jsonify(success=True)
 
 @app.route('/api/game/<code>/end', methods=['POST'])
@@ -5776,7 +5788,8 @@ def api_chat(code):
         'time': msg.created_at.strftime('%H:%M'),
         'user_id': current_user.id,
     }
-    hub.broadcast(code, 'chat', chat_data)
+    hub.broadcast(code, 'chat', chat_data, only=None if team in ('all', 'proxy') else
+                  {p.user_id for p in game.players if p.role == team})
     return jsonify(success=True, msg=chat_data)
 
 
@@ -5861,7 +5874,7 @@ def create_post(code):
         approved=None,
     )
     db.session.add(post); db.session.commit()
-    hub.broadcast(code, 'new_post', serialize_post(post, current_user.id))
+    hub.broadcast(code, 'new_post', {'id': post.id, 'user_id': current_user.id})
     return jsonify(success=True, post=serialize_post(post, current_user.id))
 
 @app.route('/api/game/<code>/posts')
@@ -6126,6 +6139,7 @@ def api_leave_game(code):
         hub.broadcast(code, 'player_left', {
             'user_id': current_user.id,
             'username': current_user.username,
+            'codename': me.codename,
             'promoted_user_id': promoted.user_id if promoted else None,
             'promoted_codename': promoted.codename if promoted else None,
             'remaining_hunters': active_hunters,
@@ -8902,6 +8916,10 @@ def init_db():
         if not Changelog.query.filter_by(version='3.4.0').first():
             db.session.add(Changelog(version='3.4.0', title='Jachtseizoen: rennen, laatste kwart, boxen en pakken', type='feature',
                           body='- Rennen = live zichtbaar: wie rent staat live op de kaart van de tegenstanders, runners en hunters\n- Laatste kwart: vanaf 75% van de speeltijd komen locaties en afstanden 2x zo vaak (10 minuten wordt 5)\n- Pakken lukt weer als je naast elkaar staat: het spel houdt rekening met de GPS-afwijking. Twijfelt de GPS, dan krijgt de runner de vraag of het klopt\n- Boxen, schuilkelders en missiepunten liggen op paden en niet meer in het water of een verboden zone\n- Runners zien hun eigen boxen en die voor iedereen. Hunters zien alles: groen is van hen, geel voor iedereen, rood van de runners\n- Schuilkelders zitten op slot: runners vinden een sleutel in een box\n- Staat het target-systeem uit, dan is de target-knop ook echt weg'))
+            db.session.commit()
+        if not Changelog.query.filter_by(version='3.4.1').first():
+            db.session.add(Changelog(version='3.4.1', title='Noodknop en meldingen komen direct aan', type='fix',
+                          body='- Noodknop: iedereen krijgt nu echt een melding en ziet 10 minuten lang waar je bent. Eerst kwam dit bij niemand aan\n- Directe verbinding hersteld: chat, "is gepakt", pauze, foto\'s en wie er rent zie je meteen in plaats van na enkele seconden\n- Teamchat gaat alleen naar je eigen team\n- Lobby: wie erbij komt of klaar is, zie je direct'))
             db.session.commit()
         # Seed game catalog if empty
         if GameCatalog.query.count() == 0:
