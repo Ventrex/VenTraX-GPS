@@ -21,6 +21,7 @@ def appmodule(tmp_path, monkeypatch):
     monkeypatch.setenv("MAIL_USERNAME", "")  # mail disabled unless a test opts in
     monkeypatch.setenv("TURNSTILE_SECRET_KEY", "test-turnstile-secret")
     monkeypatch.setenv("BASE_URL", "http://localhost:5001")
+    monkeypatch.setenv("OVERPASS_URL", "off")  # no map downloads; tests that need a map bring their own
 
     if "app" in sys.modules:
         del sys.modules["app"]

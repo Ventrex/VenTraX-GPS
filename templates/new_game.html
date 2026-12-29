@@ -354,6 +354,16 @@ details.more summary::-webkit-details-marker{display:none}
           </div>
           <p class="pts-note">Per telefoon / deelnemend team, 1–10 levens. In de lobby pas je dit per team aan. De bestaande zonebalk staat hier los van.</p>
         </div></details>
+      <details class="panel wz-setting" id="sprintPanel">
+        <summary><span class="panel-ic" style="--c:var(--accent)"><i class="fas fa-person-running"></i></span><span class="setting-name">Rennen &amp; laatste kwart</span></summary>
+        <div class="wz-setting-body">
+          <div class="set" style="border-top:none;padding-top:0"><div class="set-tx"><div class="set-t">Rennen = live zichtbaar {{ ibtn('Rennen', 'Wie een paar seconden achter elkaar rent (vanaf 10 km per uur), staat live op de kaart van de tegenstanders. Dat geldt voor runners en hunters. Loop je weer rustig, dan verdwijn je na ongeveer 12 seconden. Tijdens de voorsprong en als je offline bent ziet niemand je. Werkt niet als fietsen mag.') }}</div>
+            <div class="set-s">Tegenstanders zien je live zolang je rent</div></div>
+            <label class="switch"><input type="checkbox" name="run_live" checked><span class="slider"></span></label><input type="hidden" name="run_live" value="off"></div>
+          <div class="set"><div class="set-tx"><div class="set-t">Laatste kwart: 2x zo snel {{ ibtn('Laatste kwart', 'Vanaf driekwart van de speeltijd wordt de wachttijd gehalveerd. Bij een spel van 1 uur is dat na 45 minuten: krijgen hunters elke 10 minuten een locatie, dan wordt dat elke 5 minuten. De afstand die runners zien gaat ook 2x zo snel, bijvoorbeeld van 3 minuten naar 1,5 minuut.') }}</div>
+            <div class="set-s">Locatie voor hunters en afstand voor runners komen 2x zo vaak</div></div>
+            <label class="switch"><input type="checkbox" name="final_sprint" checked><span class="slider"></span></label><input type="hidden" name="final_sprint" value="off"></div>
+        </div></details>
       <details class="panel wz-setting" data-advanced-rule>
         <summary><span class="panel-ic" style="--c:var(--hunter)"><i class="fas fa-crosshairs"></i></span><span class="setting-name">Hunter-regels</span></summary>
         <div class="wz-setting-body">
@@ -371,9 +381,9 @@ details.more summary::-webkit-details-marker{display:none}
         </div>
 
         <div class="fld">
-          <label>Manier van vangen {{ ibtn('Manier van vangen', 'Tikken: de hunter moet binnen 2 meter komen. Lasso: de hunter gooit naar de dichtste runner binnen 20 meter. Dichtbij is altijd raak, verder weg is het een gok; daarna moet de lasso 1 minuut laden. Freezegun: de hunter bevriest de dichtste runner binnen 25 meter. Die moet 20 seconden blijven staan (wegrennen = gepakt) en de hunter moet binnen 8 meter komen om te pakken. Lasso en freezegun voorkomen dat kinderen in paniek wegrennen zonder op te letten.') }}</label>
+          <label>Manier van vangen {{ ibtn('Manier van vangen', 'Tikken: de hunter moet de runner echt aantikken. Het spel houdt rekening met de afwijking van de GPS; twijfelt de GPS, dan krijgt de runner de vraag of het klopt. Lasso: de hunter gooit naar de dichtste runner binnen 20 meter. Dichtbij is altijd raak, verder weg is het een gok; daarna moet de lasso 1 minuut laden. Freezegun: de hunter bevriest de dichtste runner binnen 25 meter. Die moet 20 seconden blijven staan (wegrennen = gepakt) en de hunter moet binnen 8 meter komen om te pakken. Lasso en freezegun voorkomen dat kinderen in paniek wegrennen zonder op te letten.') }}</label>
           <div class="picks three" id="catchPicks">
-            {% for val, title, desc, ico in [('tag','Tikken','Binnen 2 m komen','fa-hand'),('lasso','Lasso','Gooien binnen 20 m','fa-circle-notch'),('freeze','Freezegun','Bevriezen binnen 25 m','fa-snowflake')] %}
+            {% for val, title, desc, ico in [('tag','Tikken','Echt aantikken','fa-hand'),('lasso','Lasso','Gooien binnen 20 m','fa-circle-notch'),('freeze','Freezegun','Bevriezen binnen 25 m','fa-snowflake')] %}
             <label class="pick small {{ 'sel' if val == 'tag' }}" style="--c:var(--hunter)" onclick="setTimeout(()=>markPicks('catch_mode'))">
               <input type="radio" name="catch_mode" value="{{ val }}" style="display:none" {{ 'checked' if val == 'tag' }}>
               <div class="{{ 'bg' if img('img_catch_' ~ val) else 'ph' }}" data-vx-picture="img_catch_{{ val }}" {% if img('img_catch_' ~ val) %}style="background-image:url('{{ img('img_catch_' ~ val) }}')"{% endif %}><i class="fas {{ ico }}" {% if img('img_catch_' ~ val) %}style="display:none"{% endif %}></i></div>
@@ -548,6 +558,9 @@ details.more summary::-webkit-details-marker{display:none}
           <div class="two" style="margin-top:12px">
             <div class="fld"><label>Aantal op de kaart</label><select name="shelters" class="form-control"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option></select></div>
           </div>
+          <div class="set"><div class="set-tx"><div class="set-t">Op slot: sleutel nodig {{ ibtn('Sleutel', 'Runners vinden sleutels in lootboxen (ongeveer in 1 op de 3). Ga in de cirkel van de schuilkelder staan en tik op de sleutel. Zolang je blijft staan, komt je volgende locatie 90 seconden later bij de hunters. Elke sleutel werkt één keer. Zonder lootboxen zijn schuilkelders altijd open.') }}</div>
+            <div class="set-s">Runners vinden een sleutel in een lootbox. Zonder lootboxen zijn schuilkelders gewoon open.</div></div>
+            <label class="switch"><input type="checkbox" name="shelter_key" checked><span class="slider"></span></label><input type="hidden" name="shelter_key" value="off"></div>
           <div class="pts-note">Een runner in de kelder krijgt zijn locatie 90 seconden later door aan de hunters. Hunters weten waar de kelders zijn, dus het kan ook een val zijn!</div>
         </div>
         <div id="dropboxOpts" style="display:none;margin-top:18px">
@@ -560,7 +573,7 @@ details.more summary::-webkit-details-marker{display:none}
             <div class="fld"><label>Min. afstand (zonder speelveld)</label><input name="dropbox_min_m" type="number" min="50" max="5000" value="500" class="form-control"></div>
             <div class="fld"><label>Max. afstand (zonder speelveld)</label><input name="dropbox_max_m" type="number" min="100" max="10000" value="1500" class="form-control"></div>
           </div>
-          <div class="pts-note">Met een speelveld vallen de dropboxes binnen het veld. Zonder speelveld gelden de afstanden rond de spelers.</div>
+          <div class="pts-note">Met een speelveld vallen de boxen binnen het veld, anders op deze afstand van de spelers. Ze liggen op paden en rustige straten, niet in het water. Runners zien hun eigen boxen en die voor iedereen. Hunters zien alles: groen is van hen, geel voor iedereen, rood van de runners.</div>
         </div>
       </div></details>
       <details class="panel wz-setting" id="photoMissionsPanel">
@@ -715,7 +728,7 @@ function markPicks(name){
   document.querySelectorAll(`input[name=${name}]`).forEach(r=>{const p=r.closest('.pick'); if(p) p.classList.toggle('sel', r.checked);});
 }
 const EXTRA_HELP={
-  extra_dropboxes:{title:'Lootboxen',intro:'Loop naar een lootbox voor jouw team of voor iedereen (binnen 10 meter). Je krijgt willekeurig 1 tot 3 beloningen. Daarna verschijnt de box ergens anders.',hunter:'Vind de dichtstbijzijnde runner met Intel, laad je class-kracht op of verzamel bonuspunten.',runner:'Vind de dichtstbijzijnde hunter met Intel, bescherm jezelf met een schild of laad je class-kracht op.',loot:true},
+  extra_dropboxes:{title:'Lootboxen',intro:'Loop naar een lootbox voor jouw team of voor iedereen (binnen 10 meter). Je krijgt willekeurig 1 tot 3 beloningen. Daarna verschijnt de box ergens anders.',hunter:'Jij ziet alle boxen: groen is van jullie, geel voor iedereen, rood van de runners. Vind de dichtstbijzijnde runner met Intel, laad je class-kracht op of verzamel bonuspunten.',runner:'Vind de dichtstbijzijnde hunter met Intel, bescherm jezelf met een schild of laad je class-kracht op.',loot:true},
   extra_landmine:{title:'Digitale landmijn',intro:'Een Bomexpert kan een digitale val plaatsen of een vijandige mijn ontmantelen. Geen echte materialen nodig. Een tegenstander binnen 35 m kan 8 punten verliezen.',hunter:'Leg een digitale val voor runners.',runner:'Leg een digitale val voor hunters die je volgen.'},
   extra_laser:{title:'Laser detectie',intro:'Een Laserwachter plaatst een digitale detector. Een tegenstander binnen 35 m zorgt voor een melding, zonder puntenverlies. Geen echte laser.',hunter:'Ontdek wanneer een runner in de buurt komt.',runner:'Krijg een waarschuwing als een hunter dichtbij de detector komt.'},
   extra_tripwire:{title:'Tripwire',intro:'Een Saboteur kan binnen 10 m van een lootbox een digitale val plaatsen. Een tegenstander die dichtbij komt kan 3 punten verliezen. Geen echt draad of obstakel!',hunter:'Verras runners die loot willen verzamelen.',runner:'Verras hunters die op zoek zijn naar loot.'},
@@ -730,12 +743,13 @@ const LOOT_HELP=[
   ['img_loot_cooldown','Power','Je speciale class-kracht is meteen weer klaar.'],
   ['img_loot_shield','Schild','2 minuten bescherming tegen vangen, sneeuwballen en puntenverlies door digitale vallen. Werkt niet buiten de zone.'],
   ['img_loot_emp','EMP','Zet krachten van tegenstanders binnen 50 m terug op cooldown en ruimt hun digitale vallen op.'],
-  ['img_loot_medkit','Medkit','Vult je levensbalk. Alleen beschikbaar met een speelveld.']
+  ['img_loot_medkit','Medkit','Vult je levensbalk. Alleen beschikbaar met een speelveld.'],
+  ['','Sleutel','Alleen voor runners: opent één keer een schuilkelder die op slot zit.']
 ];
 function showExtraInfo(name){
   const help=EXTRA_HELP[name];if(!help)return;
   const previews=THEME_PREVIEWS[document.getElementById('soundThemeSelect').value]?.images||{};
-  const lootRows=LOOT_HELP.map(([key,label,desc])=>'<span class="loot-help-row">'+(previews[key]?'<img class="loot-help-art" alt="" src="'+previews[key]+'">':'')+'<span class="loot-help-copy"><strong>'+label+'</strong>'+desc+'</span></span>').join('');
+  const lootRows=LOOT_HELP.map(([key,label,desc])=>'<span class="loot-help-row">'+(previews[key]?'<img class="loot-help-art" alt="" src="'+previews[key]+'">':key?'':'<i class="fas fa-key loot-help-art" style="display:grid;place-items:center;font-size:24px;color:#d97706"></i>')+'<span class="loot-help-copy"><strong>'+label+'</strong>'+desc+'</span></span>').join('');
   showTooltip(help.title,help.intro+'<br><br><strong>🎯 Hunters</strong><br>'+help.hunter+'<br><br><strong>💨 Runners</strong><br>'+help.runner+(help.loot?'<br><br><strong>Wat zit erin? (Beide teams)</strong><br>'+lootRows:''));
 }
 document.addEventListener('DOMContentLoaded',()=>{
@@ -1109,6 +1123,7 @@ function applyGameTemplate(idx){
   setFormValue('extra_echo', e.echo);
   setFormValue('extra_shelter', (e.shelters||0)>0); if(e.shelters) setFormValue('shelters', e.shelters);
   tog('shelterOpts', document.querySelector('[name=extra_shelter]'));
+  ['run_live','final_sprint','shelter_key'].forEach(n=>setFormValue(n, e[n]!==false));       // on unless switched off
   if(e.catch_mode) setFormValue('catch_mode', e.catch_mode);
   setFormValue('guest_join', e.guest_join !== false); setFormValue('snowball_enabled', !!e.snowball_enabled);
   setFormValue('hunter_lives', e.hunter_lives ?? 3); setFormValue('runner_lives', e.runner_lives ?? 1);
@@ -1428,7 +1443,7 @@ function buildSummary(){
   const hunterSel=document.getElementById('hunterIvSel');
   const hunterTxt=hunterSel?.value==='custom'?(document.querySelector('[name=hunter_interval_custom]')?.value||'?')+' sec':hunterSel?.options[hunterSel.selectedIndex]?.text||'-';
   const runnerSel=document.getElementById('runnerIvSel');
-  const runnerTxt=runnerSel?.value==='off'?'Uitgeschakeld':runnerSel?.value==='custom'?(document.querySelector('[name=runner_interval_custom]')?.value||'?')+' sec':runnerSel?.options[runnerSel.selectedIndex]?.text||'-';
+  const runnerTxt=!document.getElementById('showDist')?.checked?'Uit':document.getElementById('liveTrk')?.checked?'Live':runnerSel?.value==='off'?'Uit':runnerSel?.value==='custom'?(document.querySelector('[name=runner_interval_custom]')?.value||'?')+' sec':runnerSel?.options[runnerSel.selectedIndex]?.text||'-';
   const on=id=>!!document.getElementById(id)?.checked;
   const nm=n=>!!document.querySelector(`[name=${n}]`)?.checked;
   const theme=document.getElementById('soundThemeSelect')?.selectedOptions[0]?.textContent||'-';
@@ -1453,11 +1468,12 @@ function buildSummary(){
       <div class="chips">
         ${chip('Target-systeem','',on('tgEn'))}${chip('Afstand tonen','',on('showDist'))}${chip('Live afstand','',on('liveTrk'))}
         ${chip('Offline-knop','',on('offBtn'))}${chip('Pauze','',on('pauseAllw'))}${chip('Team-offline',"",document.querySelector('[name=team_mode]')?.value==='on')}
+        ${chip('Rennen = live zichtbaar','',nm('run_live'))}${chip('Laatste kwart 2x zo snel','',nm('final_sprint'))}
       </div>
       <div class="sum-grid" style="margin-top:12px">
         ${box('Hunters zien runners',e(hunterTxt))}
         ${box('Runners zien afstand',e(runnerTxt))}
-        ${box('Vangen',({tag:'Tikken (2 m)',lasso:'Lasso (20 m)',freeze:'Freezegun (25 m)'})[document.querySelector('[name=catch_mode]:checked')?.value||'tag'])}
+        ${box('Vangen',({tag:'Tikken',lasso:'Lasso (20 m)',freeze:'Freezegun (25 m)'})[document.querySelector('[name=catch_mode]:checked')?.value||'tag'])}
       </div>
       <div class="sum-sec">Extra's</div>
       <div class="chips">${extras.map(([n,l])=>chip(l,'',nm(n))).join('')}</div>

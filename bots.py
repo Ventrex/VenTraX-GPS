@@ -166,9 +166,10 @@ def overpass_query(bbox):
         ');out geom;')
 
 
-def fetch_elements(bbox, overpass_url, cache_dir=None, ttl=7 * 86400, http_post=None, timeout=60):
+def fetch_elements(bbox, overpass_url, cache_dir=None, ttl=7 * 86400, http_post=None, timeout=60, query=None):
     """Overpass JSON elements for a bbox, cached on disk (the same play field is reused for days)."""
-    key = hashlib.sha1(('v2' + overpass_query(bbox)).encode()).hexdigest()[:20]
+    query = query or overpass_query(bbox)
+    key = hashlib.sha1(('v2' + query).encode()).hexdigest()[:20]
     path = os.path.join(cache_dir, f'{key}.json') if cache_dir else None
     if path and os.path.isfile(path) and time.time() - os.path.getmtime(path) < ttl:
         with open(path, encoding='utf-8') as fh:
@@ -176,7 +177,7 @@ def fetch_elements(bbox, overpass_url, cache_dir=None, ttl=7 * 86400, http_post=
     if http_post is None:
         import requests
         http_post = requests.post
-    resp = http_post(overpass_url, data={'data': overpass_query(bbox)}, timeout=timeout,
+    resp = http_post(overpass_url, data={'data': query}, timeout=timeout,
                      headers={'User-Agent': 'VenTrax-GPS bots (self-hosted game)'})
     resp.raise_for_status()
     data=resp.json()

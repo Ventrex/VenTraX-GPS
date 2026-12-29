@@ -26,3 +26,6 @@ static/audio/themes/*
 
 # Kaarttegels voor het missieverslag (cache)
 instance/tiles/
+
+# Kaartdata van OpenStreetMap (cache)
+instance/terrain/
