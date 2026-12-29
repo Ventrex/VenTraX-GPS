@@ -8,7 +8,9 @@ import random
 
 M_LAT = 111320.0
 MIN_RADIUS_M = 350.0          # the last field: never smaller than this mean radius (runners must still be able to hide)
+TINY_FIELD_M = 50.0           # an automatic last field is never smaller than this
 FINAL_HOLD_SEC = 300          # the last field stays for at least the last 5 minutes of the game
+NEAR_M = 150                  # further outside the field than this: not taking part, the zone does not wait for you
 
 
 def _kx(lat):
@@ -23,6 +25,28 @@ def mean_radius_m(points):
     c = centroid(points)
     kx = _kx(c[0])
     return sum(math.hypot((p['lat'] - c[0]) * M_LAT, (p['lng'] - c[1]) * kx) for p in points) / len(points)
+
+
+def smallest_radius(start_m, wanted_m):
+    """Mean radius of the last field; wanted_m 0 = automatic: half the field you started with (350 m at most).
+    A field hardly bigger than wanted_m would never shrink (a quick field of 300 m, minimum 350 m): automatic too."""
+    if wanted_m and start_m >= wanted_m * 1.15:
+        return float(wanted_m)
+    return min(MIN_RADIUS_M, max(TINY_FIELD_M, start_m / 2))
+
+
+def outside_m(p, points):
+    """How far a player is outside the field (0 = inside)."""
+    return 0.0 if point_in_polygon(p['lat'], p['lng'], points) else _edge_distance_m(p['lat'], p['lng'], points)
+
+
+def _moved(players, metres, rng):
+    """All players the same bit aside. With two players the exact middle would tell where the other one is."""
+    if not players or not metres:
+        return players
+    angle, d = rng.uniform(0, 2 * math.pi), rng.uniform(.4, 1) * metres
+    north, east = math.sin(angle) * d / M_LAT, math.cos(angle) * d / _kx(players[0]['lat'])
+    return [{'lat': p['lat'] + north, 'lng': p['lng'] + east} for p in players]
 
 
 def point_in_polygon(lat, lng, points):
@@ -233,6 +257,7 @@ def travel_seconds(points, target, forbidden, players, walk_kmh=4, safety_sec=60
     """Estimate a safe route inside the current playable geometry, in local metres.
     Never assume a railway can be crossed. None means no known safe route.
     A detour allowance accounts for paths not represented in the polygons.
+    Who is outside the field (or in a red area) first walks back to the nearest safe spot.
     """
     from shapely.geometry import Polygon, Point, LineString
     from shapely.ops import unary_union, nearest_points
@@ -245,23 +270,27 @@ def travel_seconds(points, target, forbidden, players, walk_kmh=4, safety_sec=60
     new = Polygon([xy(p) for p in target])
     obstacles = []
     for f in forbidden or []:
-        if f['type'] == 'circle':
-            obstacles.append(Point(xy(f)).buffer(float(f['radius'])+2))
+        if f['type'] == 'circle':                     # 16 corners just outside the circle: quick to work out
+            obstacles.append(Point(xy(f)).buffer((float(f['radius'])+2)/math.cos(math.pi/16), quad_segs=4))
         elif f['type'] == 'line':
             obstacles.append(LineString([xy(p) for p in f['points']]).buffer(float(f['width'])/2+2))
     safe = old.difference(unary_union(obstacles))
-    components = [safe] if safe.geom_type == 'Polygon' else list(safe.geoms)
+    components = [g for g in getattr(safe, 'geoms', [safe]) if g.geom_type == 'Polygon' and not g.is_empty]
+    if not components:
+        return None
     longest = 0
     for player in players:
         start = Point(xy(player))
-        # Player already outside: keep the current field if no safe way can be established.
-        component = next((g for g in components if g.geom_type == 'Polygon' and g.covers(start)), None)
-        if component is None:
-            return None
+        component = min(components, key=start.distance)
+        back = start.distance(component)
+        if back:                                          # a metre inside: exactly on the edge counts as outside
+            inset = component.buffer(-1)
+            start = nearest_points(start, component if inset.is_empty else inset)[1]
         goal_area = component.intersection(new.buffer(-2))
         if goal_area.is_empty:
             return None
         if goal_area.covers(start):
+            longest = max(longest, back)
             continue
         goal = nearest_points(start, goal_area)[1]
         if component.covers(LineString([start, goal])):
@@ -271,10 +300,8 @@ def travel_seconds(points, target, forbidden, players, walk_kmh=4, safety_sec=60
             vertices = [start.coords[0], goal.coords[0]]
             for ring in [component.exterior, *component.interiors]:
                 vertices.extend(list(ring.coords)[:-1])
-            if len(vertices) > 180:
-                return None
             distances = {0: 0.0}
-            queue = [(0.0, 0)]
+            queue = [(0.0, 0)] if len(vertices) <= 180 else []
             length = None
             while queue:
                 dist, i = heapq.heappop(queue)
@@ -292,16 +319,17 @@ def travel_seconds(points, target, forbidden, players, walk_kmh=4, safety_sec=60
                     if vertices[i] == v or component.covers(LineString([vertices[i], v])):
                         distances[j] = d
                         heapq.heappush(queue, (d, j))
-            if length is None:
-                return None
-        longest = max(longest, length)
+            if length is None:                            # too much to work out. There is a way: allow twice the distance
+                length = 2 * start.distance(goal)
+        longest = max(longest, back + length)
     return math.ceil(longest * 1.35 / (walk_kmh / 3.6) + safety_sec)
 
 
 def step(state, elapsed, cfg, points, rng=None, forbidden=None, players=None):
     """Advance the shrink schedule.
     state: {'phase': int, 'pending': None | {'phase', 'points', 'center', 'at'}}   (stored by the caller)
-    cfg:   headstart_sec, first_sec, interval_sec, warning_sec, factor  (+ optional min_radius_m, duration_sec, final_hold_sec)
+    cfg:   headstart_sec, first_sec, interval_sec, warning_sec, factor  (+ optional min_radius_m, duration_sec,
+           final_hold_sec, spread: how far the new centre may lie from the middle of the players, as part of the radius)
     -> (state, events)   events: ('warn', info) / ('shrink', info) / ('final', info)"""
     state = dict(state or {})
     state.setdefault('phase', 0)
@@ -316,7 +344,10 @@ def step(state, elapsed, cfg, points, rng=None, forbidden=None, players=None):
     if nxt == 1:
         lead = min(lead, cfg['first_sec'] // 2)       # the first announcement may not come before the headstart ends
     pending = state['pending']
-    min_r = cfg.get('min_radius_m', MIN_RADIUS_M)
+    if not state['phase']:
+        state.setdefault('start_m', mean_radius_m(points))
+    min_r = smallest_radius(state.get('start_m') or mean_radius_m(points), cfg.get('min_radius_m', MIN_RADIUS_M))
+    players = [p for p in players or [] if outside_m(p, points) <= NEAR_M]
     hold = cfg.get('final_hold_sec', FINAL_HOLD_SEC)
 
     previous_tick = state.get('last_tick')
@@ -349,22 +380,33 @@ def step(state, elapsed, cfg, points, rng=None, forbidden=None, players=None):
         if elapsed >= max(t_shrink - lead, state.get('retry_at', 0)):
             cur = mean_radius_m(points)
             too_late = bool(cfg.get('duration_sec')) and t_shrink > cfg['duration_sec'] - hold
-            if cur <= min_r * 1.02 or too_late:
+            if cur <= min_r * 1.05 or too_late:
                 state['final'] = True
                 events.append(('final', {'phase': state['phase']}))
                 return state, events
             factor = max(cfg['factor'], min_r / cur)      # never below the minimum: the last step is smaller
-            new_pts, center = shrink_polygon(points, factor, rng, forbidden=forbidden, players=players)
-            if new_pts == points or mean_radius_m(new_pts) < min_r * .95:
-                state['final'] = True
-                events.append(('final', {'phase': state['phase']}))
-                return state, events
-            if dynamic:
+            found, walking = None, None
+            rng = rng or random.Random()
+            for around in (_moved(players, cfg.get('spread', 0) * cur, rng), [], []):   # or else a spot all can walk to
+                new_pts, center = shrink_polygon(points, factor, rng, forbidden=forbidden, players=around)
+                if new_pts == points or mean_radius_m(new_pts) < min_r * .95:
+                    continue
+                found = (new_pts, center)
+                if not dynamic:
+                    break
                 try:
-                    walking = travel_seconds(points, new_pts, forbidden, players or [],
+                    walking = travel_seconds(points, new_pts, forbidden, players,
                                              cfg.get('walk_kmh', 4), cfg.get('safety_sec', 60))
                 except (ValueError, KeyError, TypeError):
                     walking = None
+                if walking is not None:
+                    break
+            if not found:
+                state['final'] = True
+                events.append(('final', {'phase': state['phase']}))
+                return state, events
+            new_pts, center = found
+            if dynamic:
                 if walking is None:
                     # Do not make a player cross an excluded corridor. Retry later without shrinking.
                     state['retry_at'] = elapsed + 30

@@ -1386,7 +1386,7 @@ def save_game_extras(game, form):
         'zone_first_min': form_int('zone_first_min', 10, 1, 120),
         'zone_interval_min': form_int('zone_interval_min', 8, 2, 60),
         'zone_shrink_pct': form_int('zone_shrink_pct', 30, 10, 60),
-        'zone_min_m': form_int('zone_min_m', 350, 50, 1000),
+        'zone_min_m': form_int('zone_min_m', 350, 50, 1000) if form.get('zone_min_m', '0') != '0' else 0,   # 0 = automatic
         'zone_transition_min': form_int('zone_transition_min', 3, 3, 15),
     }
     if extras['game_style'] == 'zombie':
@@ -8098,6 +8098,7 @@ def mission_on_lootbox(game, me, user):
 import zone as zonelib
 
 ZONE_TICK = 5.0
+ZONE_PLAYER_SEC = 600           # a phone that was silent for longer does not count: the zone goes on without it
 ZONE_LOOPS = set()
 
 def _zone_shrink_key(game_id):
@@ -8116,7 +8117,8 @@ def zone_config(game):
         'walk_kmh': 4, 'safety_sec': 60,
         'warning_sec': int(ex.get('zone_interval_min', 8)) * 30,     # announced halfway: time to walk to the new centre
         'factor': math.sqrt(1.0 - int(ex.get('zone_shrink_pct', 30)) / 100.0),      # 30% = the AREA gets 30% smaller
-        'min_radius_m': float(ex.get('zone_min_m', 350)),
+        'min_radius_m': float(ex.get('zone_min_m') or 0),
+        'spread': .25,
         'duration_sec': (game.duration_minutes or 0) * 60,
         'final_hold_sec': 300,
     }
@@ -8167,63 +8169,77 @@ def start_zone_loop(code):
     gevent.spawn(_zone_loop, code)
 
 def _zone_loop(code):
+    """One round every few seconds. A round that fails (busy database, odd field) never stops the zone for good."""
     import gevent
+    failed = 0
     try:
-        while True:
+        while failed < 100:                                          # only errors for 8 minutes: give up
             gevent.sleep(ZONE_TICK)
             with app.app_context():
-                game = Game.query.filter_by(code=code).first()
-                if not game or game.status != 'active':
-                    break
-                cfg = zone_config(game)
-                if not cfg:
-                    break
-                if get_game_pause_state(game).get('active'):
-                    continue
-                pf = ensure_zone_playfield(game)
-                if not pf:
-                    continue
-                spots = [{'lat': p.last_lat, 'lng': p.last_lon} for p in game.players
-                         if not p.is_caught and p.last_lat is not None and p.last_lon is not None]
-                state, events = zonelib.step(zone_state(game), game.effective_elapsed, cfg, pf['points'],
-                                             forbidden=pf.get('forbidden'), players=spots)
-                # Warn hidden/stale clients at most once per threshold; no coordinates in push.
-                pending=state.get('pending')
-                if pending:
-                    left=pending['at']-game.effective_elapsed
-                    sent=pending.setdefault('push_thresholds',[])
-                    due=[t for t in (120,60,30) if 0<left<=t and t not in sent]
-                    if due:
-                        sent.extend(due)
-                        notify_zone_push(game, f'zone-{pending["phase"]}', f'Nieuwe zone over ongeveer {max(1,math.ceil(left))} seconden. Open het spel en ga via veilige paden naar de oranje zone.')
-                # Both changes in one transaction (SiteSetting.set commits immediately).
-                def stage_setting(key, value):
-                    row = db.session.get(SiteSetting, key)
-                    if row: row.value = value
-                    else: db.session.add(SiteSetting(key=key, value=value))
-                stage_setting(_zone_shrink_key(game.id), json.dumps(state))
-                for kind, info in events:
-                    if kind == 'shrink':
-                        pf = {**pf, 'points': info['points']}
-                        stage_setting(_playfield_key(game.id), json.dumps(pf))
-                db.session.commit()
-                for kind, info in events:
-                    if kind == 'warn':
-                        hub.broadcast(code, 'zone_warning', info)
-                        notify_zone_push(game, f'zone-{info["phase"]}', 'Er komt een kleinere zone. Open het spel om de kaart en looptijd te bekijken.')
-                    elif kind == 'shrink':
-                        log_activity('zone_shrunk', f"phase {info['phase']}", game_id=game.id)
-                        db.session.commit()
-                        hub.broadcast(code, 'zone_shrunk', info)
-                        notify_zone_push(game, f'zone-{info["phase"]}', 'De nieuwe zone is actief. Open het spel en controleer of je veilig binnen de groene grens bent.')
-                    elif kind == 'cancel':
-                        hub.broadcast(code,'zone_cancelled',info)
-                    elif kind == 'final':
-                        hub.broadcast(code, 'zone_final', info)
-    except Exception:
-        app.logger.exception(f'zone loop for {code} crashed')
+                try:
+                    if not _zone_round(code):
+                        break
+                    failed = 0
+                except Exception:
+                    db.session.rollback()
+                    failed += 1
+                    if failed in (1, 100):
+                        app.logger.exception(f'zone round for {code} failed ({failed}x in a row)')
     finally:
         ZONE_LOOPS.discard(code)
+
+def _zone_round(code):
+    """Announce or shrink when it is time. False: the game is over or has no shrinking zone."""
+    game = Game.query.filter_by(code=code).first()
+    if not game or game.status != 'active':
+        return False
+    cfg = zone_config(game)
+    if not cfg:
+        return False
+    if get_game_pause_state(game).get('active'):
+        return True
+    pf = ensure_zone_playfield(game)
+    if not pf:
+        return True
+    spots = [{'lat': p.last_lat, 'lng': p.last_lon} for p in game.players
+             if not p.is_caught and p.last_lat is not None and p.last_lon is not None
+             and (datetime.utcnow() - (p.last_gps_at or p.last_seen or datetime.min)).total_seconds() < ZONE_PLAYER_SEC]
+    state, events = zonelib.step(zone_state(game), game.effective_elapsed, cfg, pf['points'],
+                                 forbidden=pf.get('forbidden'), players=spots)
+    # Warn hidden/stale clients at most once per threshold; no coordinates in push.
+    pending=state.get('pending')
+    if pending:
+        left=pending['at']-game.effective_elapsed
+        sent=pending.setdefault('push_thresholds',[])
+        due=[t for t in (120,60,30) if 0<left<=t and t not in sent]
+        if due:
+            sent.extend(due)
+            notify_zone_push(game, f'zone-{pending["phase"]}', f'Nieuwe zone over ongeveer {max(1,math.ceil(left))} seconden. Open het spel en ga via veilige paden naar de oranje zone.')
+    # Both changes in one transaction (SiteSetting.set commits immediately).
+    def stage_setting(key, value):
+        row = db.session.get(SiteSetting, key)
+        if row: row.value = value
+        else: db.session.add(SiteSetting(key=key, value=value))
+    stage_setting(_zone_shrink_key(game.id), json.dumps(state))
+    for kind, info in events:
+        if kind == 'shrink':
+            pf = {**pf, 'points': info['points']}
+            stage_setting(_playfield_key(game.id), json.dumps(pf))
+    db.session.commit()
+    for kind, info in events:
+        if kind == 'warn':
+            hub.broadcast(code, 'zone_warning', info)
+            notify_zone_push(game, f'zone-{info["phase"]}', 'Er komt een kleinere zone. Open het spel om de kaart en looptijd te bekijken.')
+        elif kind == 'shrink':
+            log_activity('zone_shrunk', f"phase {info['phase']}", game_id=game.id)
+            db.session.commit()
+            hub.broadcast(code, 'zone_shrunk', info)
+            notify_zone_push(game, f'zone-{info["phase"]}', 'De nieuwe zone is actief. Open het spel en controleer of je veilig binnen de groene grens bent.')
+        elif kind == 'cancel':
+            hub.broadcast(code,'zone_cancelled',info)
+        elif kind == 'final':
+            hub.broadcast(code, 'zone_final', info)
+    return True
 
 # -- Bots -----------------------------------------------------------------------
 import bots as botlib
@@ -8920,6 +8936,10 @@ def init_db():
         if not Changelog.query.filter_by(version='3.4.1').first():
             db.session.add(Changelog(version='3.4.1', title='Noodknop en meldingen komen direct aan', type='fix',
                           body='- Noodknop: iedereen krijgt nu echt een melding en ziet 10 minuten lang waar je bent. Eerst kwam dit bij niemand aan\n- Directe verbinding hersteld: chat, "is gepakt", pauze, foto\'s en wie er rent zie je meteen in plaats van na enkele seconden\n- Teamchat gaat alleen naar je eigen team\n- Lobby: wie erbij komt of klaar is, zie je direct'))
+            db.session.commit()
+        if not Changelog.query.filter_by(version='3.4.2').first():
+            db.session.add(Changelog(version='3.4.2', title='Krimpende zone krimpt weer', type='fix',
+                          body='- Kleine velden krimpen nu ook. Een snel veld van 300 meter stond meteen op "laatste zone", omdat het kleinste veld 350 meter was\n- Kleinste veld staat standaard op automatisch: tot de helft van je veld\n- Een speler buiten het veld of zonder GPS houdt de zone niet meer tegen\n- De nieuwe zone komt rond de spelers\n- Van de lobby naar het spel vraagt je telefoon de locatie niet opnieuw'))
             db.session.commit()
         # Seed game catalog if empty
         if GameCatalog.query.count() == 0:
