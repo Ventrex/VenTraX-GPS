@@ -54,6 +54,9 @@ Open `http://localhost:5001` in je browser. De eerste persoon die zich registree
 - **Eerlijke punten**: `compute_multipliers()` geeft hunters en runners elk een eigen multiplier.
 - Afbeeldingen voor rollen, moeilijkheid, extra's, stijlen en classes upload je in Admin > Afbeeldingen; lettertypes per thema in Admin > Thema's & geluiden.
 
+## One2track-horloge (proef)
+Meet of een One2track-horloge snel genoeg is om als runner mee te doen: `bash scripts/one2track-test.sh`. Uitleg in [docs/ONE2TRACK.md](docs/ONE2TRACK.md).
+
 ## Lokaal draaien
 
 ```bash
