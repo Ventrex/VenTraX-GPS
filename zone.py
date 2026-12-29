@@ -10,6 +10,9 @@ M_LAT = 111320.0
 MIN_RADIUS_M = 350.0          # the last field: never smaller than this mean radius (runners must still be able to hide)
 TINY_FIELD_M = 50.0           # an automatic last field is never smaller than this
 FINAL_HOLD_SEC = 300          # the last field stays for at least the last 5 minutes of the game
+AUTO_GAP_SEC = 300            # automatic schedule: at least this long between two shrinks ...
+AUTO_LEAD_SEC = 600           # ... and announced at most this long before
+SMALLEST_REST = .6            # one shrink leaves at least this part of the radius
 MAX_CORNERS = 700             # of the field with its red areas; more would take too long to work out
 NEAR_M = 150                  # further outside the field than this: not taking part, the zone does not wait for you
 
@@ -329,28 +332,78 @@ def travel_seconds(points, target, forbidden, players, walk_kmh=4, safety_sec=60
     return math.ceil(longest * 1.35 / (walk_kmh / 3.6) + safety_sec)
 
 
+def next_shrink(state, cfg, radius_m, min_r):
+    """-> (when the next shrink is due, how long before that everybody hears it, mean radius after it). Times in seconds
+    of play time. The one place that decides this: the game, the phones and the plan in the form all use it.
+    interval_sec 0 = automatic: what is left to shrink is spread over what is left of the game. So a shrink that came late
+    (somebody had to walk far) is made up for, and the steps are bigger when there is no time for all of them."""
+    phase, last, gap = state.get('phase', 0), state.get('last_shrink_at'), cfg['interval_sec']
+    due, lead, factor = cfg['headstart_sec'] + cfg['first_sec'], cfg.get('warning_sec', 0), cfg['factor']
+    radius_m = max(radius_m, min_r)
+    if cfg.get('step_m'):                                                # equal steps, not (much) more than step_m
+        steps = max(math.ceil((radius_m - min_r) / cfg['step_m'] - .1), math.ceil(math.log(min_r / radius_m) / math.log(SMALLEST_REST)))
+    else:
+        steps = math.ceil(math.log(min_r * 1.05 / radius_m) / math.log(factor))
+    if gap:
+        if not phase:
+            lead = min(lead, cfg['first_sec'] // 2)                      # not announced before the headstart ends
+        elif 'transition_min_sec' in cfg and last is not None:
+            due = last + gap
+        else:
+            due += phase * gap
+    else:
+        walk, length = cfg.get('transition_min_sec', 0) + 30, cfg['duration_sec']            # 30: never late by a few seconds
+        shortest = max(AUTO_GAP_SEC, walk)
+        end = length - max(2 * cfg.get('final_hold_sec', FINAL_HOLD_SEC), length // 10)      # some time to spare
+        if phase:
+            last = due if last is None else last
+            steps = max(1, min(steps, (end - last + 60) // shortest))                        # 60: one that was seconds late
+            gap = max(shortest, (end - last) // steps)
+            due = last + gap
+        else:
+            steps, gap = min(steps, 1 + max(0, end - due + 60) // shortest), cfg['first_sec']
+        lead = min(gap, max(walk, min(AUTO_LEAD_SEC, gap // 2)))
+    radius = radius_m - (radius_m - min_r) / max(1, steps)
+    if not cfg.get('step_m'):
+        radius = min(radius, radius_m * factor)
+    return due, lead, max(min_r, radius, radius_m * min(SMALLEST_REST, factor))
+
+
+def plan(cfg, start_m):
+    """What is known beforehand: [(announced at, shrinks at, radius after it)] and the radius of the last field.
+    In the game a shrink comes later when somebody needs more time to walk."""
+    min_r = smallest_radius(start_m, cfg.get('min_radius_m', MIN_RADIUS_M))
+    state, radius_m, rows, tick = {}, start_m, [], 5                     # the game looks every 5 seconds: always a bit late
+    while radius_m > min_r * 1.05 and len(rows) < 100:
+        due, lead, radius = next_shrink(state, cfg, radius_m, min_r)
+        at = max(due, due - lead + tick + cfg.get('transition_min_sec', 0))
+        if at > cfg['duration_sec'] - cfg.get('final_hold_sec', FINAL_HOLD_SEC):
+            break
+        radius_m = radius
+        rows.append((due - lead, at, radius_m))
+        state = {'phase': len(rows), 'last_shrink_at': at + tick}
+    return rows, min_r
+
+
 def step(state, elapsed, cfg, points, rng=None, forbidden=None, players=None):
     """Advance the shrink schedule.
     state: {'phase': int, 'pending': None | {'phase', 'points', 'center', 'at'}}   (stored by the caller)
-    cfg:   headstart_sec, first_sec, interval_sec, warning_sec, factor  (+ optional min_radius_m, duration_sec,
-           final_hold_sec, spread: how far the new centre may lie from the middle of the players, as part of the radius)
+    cfg:   headstart_sec, first_sec, interval_sec (0 = automatic, needs duration_sec), warning_sec, factor or step_m
+           (+ optional min_radius_m, duration_sec, final_hold_sec, spread: how far the new centre may lie from the
+           middle of the players, as part of the radius)
     -> (state, events)   events: ('warn', info) / ('shrink', info) / ('final', info)"""
     state = dict(state or {})
     state.setdefault('phase', 0)
     state.setdefault('pending', None)
     events = []
     nxt = state['phase'] + 1
-    t_shrink = cfg['headstart_sec'] + cfg['first_sec'] + (nxt - 1) * cfg['interval_sec']
     dynamic = 'transition_min_sec' in cfg
-    if dynamic and state.get('last_shrink_at') is not None:
-        t_shrink = state['last_shrink_at'] + cfg['interval_sec']
-    lead = cfg['warning_sec']
-    if nxt == 1:
-        lead = min(lead, cfg['first_sec'] // 2)       # the first announcement may not come before the headstart ends
     pending = state['pending']
+    cur = mean_radius_m(points)
     if not state['phase']:
-        state.setdefault('start_m', mean_radius_m(points))
-    min_r = smallest_radius(state.get('start_m') or mean_radius_m(points), cfg.get('min_radius_m', MIN_RADIUS_M))
+        state.setdefault('start_m', cur)
+    min_r = smallest_radius(state.get('start_m') or cur, cfg.get('min_radius_m', MIN_RADIUS_M))
+    t_shrink, lead, new_m = next_shrink(state, cfg, cur, min_r)
     players = [p for p in players or [] if outside_m(p, points) <= NEAR_M]
     hold = cfg.get('final_hold_sec', FINAL_HOLD_SEC)
 
@@ -381,14 +434,13 @@ def step(state, elapsed, cfg, points, rng=None, forbidden=None, players=None):
     if pending is None:
         if state.get('final'):
             return state, events
-        if elapsed >= max(t_shrink - lead, state.get('retry_at', 0)):
-            cur = mean_radius_m(points)
-            too_late = bool(cfg.get('duration_sec')) and t_shrink > cfg['duration_sec'] - hold
-            if cur <= min_r * 1.05 or too_late:
+        last = cur <= min_r * 1.05 or bool(cfg.get('duration_sec')) and t_shrink > cfg['duration_sec'] - hold
+        if elapsed >= max(t_shrink - lead, state.get('retry_at', 0)) or last and state['phase']:   # say so at once
+            if last:
                 state['final'] = True
                 events.append(('final', {'phase': state['phase']}))
                 return state, events
-            factor = max(cfg['factor'], min_r / cur)      # never below the minimum: the last step is smaller
+            factor = new_m / cur
             found, walking = None, None
             rng = rng or random.Random()
             for around in (_moved(players, cfg.get('spread', 0) * cur, rng), [], []):   # or else a spot all can walk to

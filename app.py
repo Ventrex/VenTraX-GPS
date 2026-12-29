@@ -1321,6 +1321,14 @@ def class_sides(c):
 def class_loadouts_for(side):
     return [c for c in CLASS_LOADOUTS if side in class_sides(c)]
 
+def zone_step(value):
+    """How much smaller the zone gets each time, as the form sends it: '50' = metres, '30%' = share of the area."""
+    value = str(value or '').strip()
+    number = int(value.rstrip('%')) if value.rstrip('%').isdecimal() else 0
+    if value.endswith('%'):
+        return {'zone_step_m': 0, 'zone_shrink_pct': max(10, min(60, number))}
+    return {'zone_step_m': max(10, min(500, number or 50)), 'zone_shrink_pct': 30}
+
 def save_game_extras(game, form):
     def form_int(name, default, lo, hi):
         try:
@@ -1384,8 +1392,8 @@ def save_game_extras(game, form):
         'mission_hunters_see': form.get('mission_hunters_see', 'on') == 'on' if 'mission_hunters_see' in form else True,
         'shrinking_zone': form.get('shrinking_zone') == 'on',
         'zone_first_min': form_int('zone_first_min', 10, 1, 120),
-        'zone_interval_min': form_int('zone_interval_min', 8, 2, 60),
-        'zone_shrink_pct': form_int('zone_shrink_pct', 30, 10, 60),
+        'zone_interval_min': form_int('zone_interval_min', 0, 0, 60),      # 0 = automatic: spread over the whole game
+        **zone_step(form.get('zone_step')),                                # zone_step_m 0 = use zone_shrink_pct
         'zone_min_m': form_int('zone_min_m', 350, 50, 1000) if form.get('zone_min_m', '0') != '0' else 0,   # 0 = automatic
         'zone_transition_min': form_int('zone_transition_min', 3, 3, 15),
     }
@@ -8107,21 +8115,43 @@ def _zone_shrink_key(game_id):
 def zone_config(game):
     """Shrinking-zone settings of a game, or None when it is off."""
     ex = get_game_extras(game)
-    if not ex.get('shrinking_zone'):
-        return None
+    return zone_settings(ex, game.duration_minutes or 0, game.headstart_minutes) if ex.get('shrinking_zone') else None
+
+def zone_settings(ex, duration_min, headstart_min):
+    """The options of a game as zone.py wants them."""
+    every = int(ex.get('zone_interval_min', 8)) if duration_min else 8
     return {
-        'headstart_sec': game.headstart_minutes * 60,
+        'headstart_sec': int(headstart_min * 60),
         'first_sec': int(ex.get('zone_first_min', 10)) * 60,
-        'interval_sec': int(ex.get('zone_interval_min', 8)) * 60,
+        'interval_sec': every * 60,                                  # 0 = automatic
         'transition_min_sec': max(3, int(ex.get('zone_transition_min', 3))) * 60,
         'walk_kmh': 4, 'safety_sec': 60,
-        'warning_sec': int(ex.get('zone_interval_min', 8)) * 30,     # announced halfway: time to walk to the new centre
+        'warning_sec': every * 30,                                   # announced halfway: time to walk to the new centre
+        'step_m': int(ex.get('zone_step_m') or 0),
         'factor': math.sqrt(1.0 - int(ex.get('zone_shrink_pct', 30)) / 100.0),      # 30% = the AREA gets 30% smaller
         'min_radius_m': float(ex.get('zone_min_m') or 0),
         'spread': .25,
-        'duration_sec': (game.duration_minutes or 0) * 60,
+        'duration_sec': int(duration_min * 60),
         'final_hold_sec': 300,
     }
+
+@app.route('/api/zone_plan')
+@login_required
+def api_zone_plan():
+    """Shown while making a game: what the zone will do, by the very rules the game uses."""
+    def num(name, default, lo, hi):
+        try:
+            return max(lo, min(hi, float(request.args.get(name) or default)))
+        except ValueError:
+            return default
+    ex = {'zone_first_min': num('first', 10, 1, 120), 'zone_interval_min': num('interval', 0, 0, 60),
+          'zone_transition_min': num('transition', 3, 3, 15), 'zone_min_m': num('min', 0, 0, 1000),
+          **zone_step(request.args.get('step'))}
+    minutes = num('duration', 120, 5, 300)                           # the same limits as new_game
+    start_m = num('radius', 600, 10, 50000)                          # without a field: a circle of 600 m around the players
+    rows, smallest = zonelib.plan(zone_settings(ex, minutes, min(num('headstart', 5, 0, 30), minutes // 3)), start_m)
+    return jsonify(start=round(start_m), smallest=round(smallest),
+                   rows=[{'warn': round(warn / 60), 'at': round(at / 60), 'radius': round(r)} for warn, at, r in rows])
 
 def zone_state(game):
     try:
@@ -8136,13 +8166,12 @@ def zone_info(game):
     if not cfg:
         return None
     st = zone_state(game)
-    nxt = st.get('phase', 0) + 1
-    t_next = cfg['headstart_sec'] + cfg['first_sec'] + (nxt - 1) * cfg['interval_sec']
     pending = st.get('pending')
-    if st.get('last_shrink_at') is not None:
-        t_next = st['last_shrink_at'] + cfg['interval_sec']
     if pending:
         t_next = pending['at']
+    else:
+        now_m = zonelib.mean_radius_m((get_playfield(game) or {}).get('points') or zonelib.regular_polygon(0, 0, 600))
+        t_next = zonelib.next_shrink(st, cfg, now_m, zonelib.smallest_radius(st.get('start_m') or now_m, cfg['min_radius_m']))[0]
     return {'phase': st.get('phase', 0), 'final': bool(st.get('final')),
             'next_in': None if st.get('final') else max(0, int(t_next - game.effective_elapsed)),
             'pending': ({'phase': pending['phase'], 'points': pending['points'], 'center': pending['center'], 'revision':pending.get('revision',0)}
@@ -8940,6 +8969,10 @@ def init_db():
         if not Changelog.query.filter_by(version='3.4.2').first():
             db.session.add(Changelog(version='3.4.2', title='Krimpende zone krimpt weer', type='fix',
                           body='- Kleine velden krimpen nu ook. Een snel veld van 300 meter stond meteen op "laatste zone", omdat het kleinste veld 350 meter was\n- Kleinste veld staat standaard op automatisch: tot de helft van je veld\n- Een speler buiten het veld of zonder GPS houdt de zone niet meer tegen\n- De nieuwe zone komt rond de spelers\n- Van de lobby naar het spel vraagt je telefoon de locatie niet opnieuw'))
+            db.session.commit()
+        if not Changelog.query.filter_by(version='3.4.3').first():
+            db.session.add(Changelog(version='3.4.3', title='Zone krimpt verdeeld over het hele spel', type='feature',
+                          body='- De krimpende zone wordt verdeeld over het hele spel. Eerst was een veld van 300 meter na 39 minuten al op zijn kleinst, ook als je 2 uur speelde\n- De rand schuift in meters naar binnen: standaard ongeveer 50 meter per keer. Procenten kan ook nog\n- Bij een groot veld worden de stappen vanzelf groter, zodat het kleinste veld aan het eind gehaald wordt\n- Moest iemand ver lopen en krimpt de zone later? Dan halen de volgende krimpen dat weer in\n- Bij Nieuw Spel zie je precies wanneer de zone krimpt'))
             db.session.commit()
         # Seed game catalog if empty
         if GameCatalog.query.count() == 0:
